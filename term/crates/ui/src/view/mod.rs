@@ -11,6 +11,9 @@ mod find;
 #[cfg(test)]
 mod find_tests;
 mod ime;
+mod input_editor;
+#[cfg(test)]
+mod input_editor_tests;
 mod line_edit;
 #[cfg(test)]
 mod line_edit_tests;
@@ -37,6 +40,7 @@ use futures::StreamExt as _;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+pub(crate) use input_editor::key_bindings as input_key_bindings;
 pub(crate) use render::{TabKind, tab_label};
 
 pub(crate) const PADDING: f32 = 6.0;
@@ -74,6 +78,8 @@ pub struct TermView {
     selection_text: Option<String>,
     /// Selection in the command being typed (see `line_edit`).
     line_sel: Option<crate::line_edit::LineSelection>,
+    /// The command editors at the panes' prompts (see `input_editor`).
+    pub(crate) input: input_editor::InputEditors,
     selecting: bool,
     /// Lines of the selected pane seen during the drag (copied on mouse-up).
     seen: SeenLines,
@@ -203,6 +209,7 @@ impl TermView {
             selection: None,
             selection_text: None,
             line_sel: None,
+            input: Default::default(),
             selecting: false,
             seen: SeenLines::default(),
             drag_pointer: None,
@@ -276,6 +283,7 @@ impl TermView {
                 };
                 self.app.on_event(event);
                 if let Some(block) = frame {
+                    self.input_frame(block);
                     self.on_drag_frame(block);
                     self.focused_frame(block, cx);
                     self.find_on_frame(block, cx);
@@ -545,6 +553,12 @@ impl TermView {
         // ⌘ shortcuts normally arrive as actions (see `actions`); this also
         // covers hosts that did not call `ferrumterm_ui::init`.
         self.cursor_on = true;
+        if let Some(used) = self.redirect_to_input(&event.keystroke, window, cx) {
+            if used {
+                cx.stop_propagation();
+            }
+            return;
+        }
         if self.ime_marked.is_none() && self.edit_line(&event.keystroke) {
             cx.stop_propagation();
             self.after_change(cx);

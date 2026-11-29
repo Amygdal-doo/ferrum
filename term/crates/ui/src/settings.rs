@@ -222,6 +222,10 @@ pub struct TermSettings {
     /// Load FerrumTerm's shell integration into new zsh and fish shells
     /// (command blocks).
     pub shell_integration: bool,
+    /// At a shell prompt (shell integration), commands are typed in
+    /// FerrumTerm's editor at the bottom of the pane (as in Warp) instead
+    /// of the shell's own line.
+    pub input_editor: bool,
 }
 
 impl Default for TermSettings {
@@ -244,6 +248,7 @@ impl Default for TermSettings {
             scrollback: DEFAULT_SCROLLBACK,
             bell: Bell::Visual,
             shell_integration: true,
+            input_editor: true,
         }
     }
 }

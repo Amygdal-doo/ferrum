@@ -509,6 +509,18 @@ impl Render for TerminalSettingsView {
                         s.shell_integration,
                         |s, on| s.shell_integration = on,
                     ))
+                    .row(switch_row(
+                        "input-editor",
+                        "Command editor",
+                        Some(
+                            "At a prompt, type commands in an editor at the bottom of the pane, \
+                             as in Warp: select with Shift+arrows and the mouse, ⇧⏎ for a new \
+                             line, ↑ for history; Tab hands the command to the shell to complete. \
+                             Needs shell integration.",
+                        ),
+                        s.input_editor,
+                        |s, on| s.input_editor = on,
+                    ))
                     .footnote(
                         "Executable and arguments; quotes group arguments. Applies to new \
                          terminals, tabs and splits. SSH hosts use their own shell.",

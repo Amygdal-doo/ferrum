@@ -6,7 +6,7 @@
 //! completion, history and widgets work as before.
 
 use crate::selection::{Cell, Selection};
-use ferrumterm_protocol::{BlockId, Frame, Input};
+use ferrumterm_protocol::{BlockId, CommandMark, Frame, Input};
 use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
 
@@ -63,22 +63,42 @@ pub fn motion(key: &str, alt: bool, cmd: bool) -> Option<Motion> {
     })
 }
 
-/// The command typed in `frame`; `None` unless its shell waits for one
-/// (no shell integration, a command running, a full-screen program, or
-/// scrolled back). Empty when nothing was typed yet.
+/// The command whose prompt is up, by the shell integration's marks alone
+/// (a prompt redraw may hide the cursor): `None` while a command runs, in
+/// a full-screen program, or without shell integration.
 #[must_use]
-pub fn typed_line(frame: &Frame) -> Option<TypedLine> {
+pub fn waiting_command(frame: &Frame) -> Option<&CommandMark> {
+    if frame.alt_screen {
+        return None;
+    }
+    frame
+        .commands
+        .last()
+        .filter(|c| c.output.is_none() && !c.running)
+}
+
+/// The command whose prompt the shell shows while it waits for one;
+/// `None` without shell integration, while a command runs, in a
+/// full-screen program, or scrolled back.
+#[must_use]
+pub fn prompt_command(frame: &Frame) -> Option<&CommandMark> {
     if frame.alt_screen || frame.mouse || frame.display_offset != 0 {
         return None;
     }
     let cursor = frame.cursor?;
     let command = frame.commands.last()?;
-    let at_prompt = command.output.is_none()
+    (command.output.is_none()
         && !command.running
-        && (command.top..=command.bottom).contains(&cursor.row);
-    if !at_prompt {
-        return None;
-    }
+        && (command.top..=command.bottom).contains(&cursor.row))
+    .then_some(command)
+}
+
+/// The command typed in `frame`; `None` unless its shell waits for one
+/// (see [`prompt_command`]). Empty when nothing was typed yet.
+#[must_use]
+pub fn typed_line(frame: &Frame) -> Option<TypedLine> {
+    let command = prompt_command(frame)?;
+    let cursor = frame.cursor?;
     let Some((first_row, first_col)) = command.input else {
         return Some(TypedLine {
             chars: Vec::new(),

@@ -39,6 +39,7 @@ mod events;
 mod find;
 mod folders;
 mod git_pane;
+mod history;
 mod input;
 mod line_edit;
 mod options;

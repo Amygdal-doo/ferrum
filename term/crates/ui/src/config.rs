@@ -31,6 +31,7 @@ pub struct ConfigFile {
     pub bell: Option<Bell>,
     pub theme: Option<String>,
     pub shell_integration: Option<bool>,
+    pub input_editor: Option<bool>,
 }
 
 /// `option_as_meta`: `true` / `false`, or `"auto"`, `"left"`, `"right"`.
@@ -100,6 +101,9 @@ impl ConfigFile {
         if let Some(on) = self.shell_integration {
             settings.shell_integration = on;
         }
+        if let Some(on) = self.input_editor {
+            settings.input_editor = on;
+        }
     }
 }
 
@@ -163,6 +167,9 @@ pub fn render(settings: &TermSettings) -> String {
         "# Mark prompts and commands in new zsh and fish shells (command blocks);".to_owned(),
         "# for bash: eval \"$(fterm shell-integration bash)\" in ~/.bashrc.".to_owned(),
         format!("shell_integration = {}", settings.shell_integration),
+        "# Type commands in FerrumTerm's editor at the bottom of the pane (Warp-style);".to_owned(),
+        "# false: in the shell's own line.".to_owned(),
+        format!("input_editor = {}", settings.input_editor),
     ];
     let mut text = lines.join("\n");
     text.push('\n');
@@ -205,6 +212,7 @@ mod tests {
             bell: Bell::System,
             theme: "nord".into(),
             shell_integration: false,
+            input_editor: false,
             ..TermSettings::default()
         };
         let text = render(&settings);

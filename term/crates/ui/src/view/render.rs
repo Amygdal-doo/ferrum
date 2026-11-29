@@ -556,6 +556,7 @@ impl Render for TermView {
             .bg(palette.background)
             .child(panes_area)
             .children(self.render_command_bars(cx))
+            .children(self.render_input_editors(window, cx))
             .children(self.render_find_bar(cx))
             .when_some(self.incompatible.clone(), |area, why| {
                 area.child(self.render_incompatible(why, cx))

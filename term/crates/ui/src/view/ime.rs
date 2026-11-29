@@ -48,10 +48,13 @@ impl gpui::EntityInputHandler for TermView {
         &mut self,
         _: Option<Range<usize>>,
         text: &str,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.ime_marked = None;
+        if self.insert_into_input(text, window, cx) {
+            return;
+        }
         if text.is_empty() {
             cx.notify();
             return;

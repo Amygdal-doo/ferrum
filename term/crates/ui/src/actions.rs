@@ -138,6 +138,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     BINDINGS
         .iter()
         .map(|(keys, shortcut)| binding(keys, *shortcut))
+        .chain(crate::view::input_key_bindings())
         .collect()
 }
 
@@ -156,8 +157,11 @@ impl TermView {
                 _ => {}
             }
         }
-        if !self.focus_handle.is_focused(window) {
+        if !(self.focus_handle.is_focused(window) || self.input_focused(window, cx)) {
             cx.propagate();
+            return;
+        }
+        if shortcut == Shortcut::Paste && self.paste_into_input(window, cx) {
             return;
         }
         match shortcut {
@@ -187,6 +191,10 @@ mod tests {
                 "{keys}"
             );
         }
-        assert_eq!(key_bindings().len(), BINDINGS.len());
+        // Plus the command editor's keys (see `view::input_editor`).
+        assert_eq!(
+            key_bindings().len(),
+            BINDINGS.len() + crate::view::input_key_bindings().len()
+        );
     }
 }

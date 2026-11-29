@@ -120,6 +120,7 @@ pub(crate) fn paint_terminal(
         .filter(|(_, at)| at.elapsed() < crate::view::BELL_FLASH)
         .map(|(block, _)| block);
     let collapsed = view.collapsed.clone();
+    let input_heights = view.input.heights.clone();
     let selected_command = view.selected_command;
     let no_folds = std::collections::HashSet::new();
     let mut row_maps = std::collections::HashMap::new();
@@ -164,8 +165,13 @@ pub(crate) fn paint_terminal(
             let focused = pane.block == focused_block;
             if let Some(frame) = &pane.frame {
                 let pane_bounds = Bounds::new(pane_origin, pane_size);
-                let rows =
+                let mut rows =
                     blocks::visible_rows(frame, collapsed.get(&pane.block).unwrap_or(&no_folds));
+                // The command editor takes the pane's bottom (see `view::input_editor`).
+                if let Some(height) = input_heights.get(&pane.block) {
+                    let slots = usize::from(pane.rect.rows.saturating_sub(*height));
+                    rows = blocks::rows_above_input(frame, rows, slots);
+                }
                 let shown = |row: u16| rows.iter().position(|r| *r == row);
                 window.with_content_mask(
                     Some(gpui::ContentMask {

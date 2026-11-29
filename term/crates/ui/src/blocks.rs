@@ -23,6 +23,27 @@ pub(crate) fn visible_rows(frame: &Frame, collapsed: &HashSet<u64>) -> Vec<u16> 
         .collect()
 }
 
+/// The rows a pane shows above its command editor, which takes the pane's
+/// bottom: `visible` without the prompt being edited (the editor stands in
+/// for it), the newest `slots` of them; scrolled back, the top `slots`.
+#[must_use]
+pub(crate) fn rows_above_input(frame: &Frame, visible: Vec<u16>, slots: usize) -> Vec<u16> {
+    let live = frame.display_offset == 0;
+    let prompt = crate::line_edit::waiting_command(frame)
+        .filter(|_| live)
+        .map(|c| c.top);
+    let mut rows: Vec<u16> = visible
+        .into_iter()
+        .filter(|r| prompt.is_none_or(|top| *r < top))
+        .collect();
+    if live {
+        rows.drain(..rows.len().saturating_sub(slots));
+    } else {
+        rows.truncate(slots);
+    }
+    rows
+}
+
 /// The command frame row `row` belongs to.
 #[must_use]
 pub(crate) fn at_row(frame: &Frame, row: u16) -> Option<&CommandMark> {
@@ -152,5 +173,28 @@ mod tests {
         assert_eq!(jump(&at_three, &commands, Jump::Next), Some((Some(4), -10)));
         let at_top = frame(30, 30, Vec::new());
         assert_eq!(jump(&at_top, &commands, Jump::Previous), None);
+    }
+
+    #[test]
+    fn rows_above_the_editor_leave_out_the_prompt() {
+        // Rows 0-4: a finished command; 5-6: the prompt, cursor on row 6.
+        let mut f = frame(0, 0, vec![mark(1, 0, 4, Some(1)), mark(2, 5, 6, None)]);
+        f.commands[1].exit = None;
+        f.cursor = Some(ferrumterm_protocol::Cursor {
+            row: 6,
+            col: 2,
+            shape: ferrumterm_protocol::CursorShape::Block,
+        });
+        let all = (0..8).collect::<Vec<u16>>();
+        assert_eq!(rows_above_input(&f, all.clone(), 6), vec![0, 1, 2, 3, 4]);
+        // Less room: the newest rows, right above the editor.
+        assert_eq!(rows_above_input(&f, all.clone(), 3), vec![2, 3, 4]);
+        // A command running: nothing is left out.
+        f.commands[1].running = true;
+        f.commands[1].output = Some(6);
+        assert_eq!(rows_above_input(&f, all.clone(), 3), vec![5, 6, 7]);
+        // Scrolled back: the top of what is shown.
+        let scrolled = frame(30, 4, Vec::new());
+        assert_eq!(rows_above_input(&scrolled, all, 3), vec![0, 1, 2]);
     }
 }

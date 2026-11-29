@@ -150,7 +150,7 @@ impl TermView {
         true
     }
 
-    fn send_keys(&self, block: BlockId, input: Vec<Input>) {
+    pub(super) fn send_keys(&self, block: BlockId, input: Vec<Input>) {
         if !input.is_empty() {
             self.app.send(Request::Input {
                 target: Some(block.to_string()),
