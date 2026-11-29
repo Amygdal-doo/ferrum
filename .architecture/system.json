@@ -1,0 +1,268 @@
+{
+  "name": "ferrum",
+  "tagline": "Describe what this system does in one line",
+  "overview": "Start with the clients and the data, then add the services between them. Double-click a database to describe its tables.",
+  "provider": "generic",
+  "layers": [
+    {
+      "id": "clients",
+      "name": "Clients",
+      "color": 6514417
+    },
+    {
+      "id": "edge",
+      "name": "Edge & security",
+      "color": 959977
+    },
+    {
+      "id": "services",
+      "name": "Services",
+      "color": 2278750
+    },
+    {
+      "id": "async",
+      "name": "Async & streaming",
+      "color": 11032055
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "color": 15485081
+    },
+    {
+      "id": "platform",
+      "name": "Platform & operations",
+      "color": 15381256
+    }
+  ],
+  "nodes": [
+    {
+      "id": "web",
+      "name": "Web app",
+      "kind": "web-client",
+      "tech": "react",
+      "layer": "clients",
+      "slot": 0.0,
+      "description": "",
+      "database": null,
+      "deploy": {
+        "target": "device",
+        "image": null,
+        "replicas": null,
+        "selector": null,
+        "port": null
+      },
+      "items": [],
+      "style": {
+        "color": null,
+        "fill": null,
+        "border": null,
+        "border_widths": null,
+        "radius": null,
+        "above": null,
+        "below": null,
+        "body": null,
+        "icon": null
+      }
+    },
+    {
+      "id": "gateway",
+      "name": "API gateway",
+      "kind": "api-gateway",
+      "tech": null,
+      "layer": "edge",
+      "slot": 0.0,
+      "description": "",
+      "database": null,
+      "deploy": {
+        "target": "managed",
+        "image": null,
+        "replicas": null,
+        "selector": null,
+        "port": null
+      },
+      "items": [],
+      "style": {
+        "color": null,
+        "fill": null,
+        "border": null,
+        "border_widths": null,
+        "radius": null,
+        "above": null,
+        "below": null,
+        "body": null,
+        "icon": null
+      }
+    },
+    {
+      "id": "api",
+      "name": "API service",
+      "kind": "service",
+      "tech": "rust",
+      "layer": "services",
+      "slot": null,
+      "description": "",
+      "database": null,
+      "deploy": {
+        "target": "pod",
+        "image": "registry.local/api:1.0",
+        "replicas": 2,
+        "selector": null,
+        "port": 8080
+      },
+      "items": [],
+      "style": {
+        "color": null,
+        "fill": null,
+        "border": null,
+        "border_widths": null,
+        "radius": null,
+        "above": null,
+        "below": null,
+        "body": null,
+        "icon": null
+      }
+    },
+    {
+      "id": "db",
+      "name": "Main database",
+      "kind": "sql-db",
+      "tech": "postgresql",
+      "layer": "data",
+      "slot": null,
+      "description": "",
+      "database": "main",
+      "deploy": {
+        "target": "managed",
+        "image": null,
+        "replicas": null,
+        "selector": null,
+        "port": null
+      },
+      "items": [],
+      "style": {
+        "color": null,
+        "fill": null,
+        "border": null,
+        "border_widths": null,
+        "radius": null,
+        "above": null,
+        "below": null,
+        "body": null,
+        "icon": null
+      }
+    },
+    {
+      "id": "react-native",
+      "name": "React Native",
+      "kind": "mobile-client",
+      "tech": "react-native",
+      "layer": "clients",
+      "slot": 1.0,
+      "description": "",
+      "database": null,
+      "deploy": null,
+      "items": [],
+      "style": {
+        "color": null,
+        "fill": null,
+        "border": null,
+        "border_widths": null,
+        "radius": null,
+        "above": null,
+        "below": null,
+        "body": null,
+        "icon": null
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "web",
+      "to": "gateway",
+      "style": "request",
+      "label": "HTTPS",
+      "from_side": null,
+      "to_side": null,
+      "color": null,
+      "width": null
+    },
+    {
+      "from": "gateway",
+      "to": "api",
+      "style": "rpc",
+      "label": null,
+      "from_side": null,
+      "to_side": null,
+      "color": null,
+      "width": null
+    },
+    {
+      "from": "api",
+      "to": "db",
+      "style": "request",
+      "label": "SQL",
+      "from_side": null,
+      "to_side": null,
+      "color": null,
+      "width": null
+    },
+    {
+      "from": "gateway",
+      "to": "react-native",
+      "style": "request",
+      "label": null,
+      "from_side": "right",
+      "to_side": "bottom",
+      "color": null,
+      "width": null
+    }
+  ],
+  "concepts": [],
+  "functional": [],
+  "non_functional": [],
+  "apis": [],
+  "sockets": [],
+  "databases": [
+    {
+      "id": "main",
+      "name": "Main database",
+      "tables": [
+        {
+          "name": "users",
+          "note": "Who can sign in",
+          "columns": [
+            {
+              "name": "id",
+              "type": "uuid",
+              "primary": true,
+              "nullable": false,
+              "references": null
+            },
+            {
+              "name": "email",
+              "type": "text",
+              "primary": false,
+              "nullable": false,
+              "references": null
+            },
+            {
+              "name": "created_at",
+              "type": "timestamptz",
+              "primary": false,
+              "nullable": false,
+              "references": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "flows": [],
+  "reliability": [],
+  "cluster": {
+    "context": null,
+    "namespace": "default"
+  },
+  "custom_techs": []
+}
