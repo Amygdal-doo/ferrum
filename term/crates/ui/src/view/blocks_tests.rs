@@ -41,7 +41,7 @@ impl Render for Host {
     }
 }
 
-fn wait_for(
+pub(super) fn wait_for(
     term: &Entity<TermView>,
     cx: &mut VisualTestContext,
     what: &str,
@@ -60,7 +60,7 @@ fn wait_for(
     }
 }
 
-fn commands(t: &TermView) -> Vec<CommandMark> {
+pub(super) fn commands(t: &TermView) -> Vec<CommandMark> {
     t.app
         .focused()
         .and_then(|b| t.app.frames.get(&b))
@@ -77,10 +77,12 @@ fn typed(t: &mut TermView, block: BlockId, line: &str) {
 
 /// A view (with the Agent pane when `agent`) whose focused tab is an
 /// interactive zsh in the empty `home`: only FerrumTerm's integration.
-fn zsh_view<'a>(
+/// `session` names its session (one per test).
+pub(super) fn zsh_view<'a>(
     cx: &'a mut TestAppContext,
     home: &std::path::Path,
     agent: bool,
+    session: &str,
 ) -> (Entity<TermView>, &'a mut VisualTestContext, BlockId) {
     cx.executor().allow_parking();
     cx.update(|cx| {
@@ -96,11 +98,7 @@ fn zsh_view<'a>(
         ..TermViewOptions::default()
     }
     .cwd(home)
-    .session_name(if agent {
-        "ask-agent-test"
-    } else {
-        "blocks-test"
-    })
+    .session_name(session)
     .attach_to_server(false)
     .agent(agent.then(|| home.join("agent")));
     let (host, cx) = cx.add_window_view(|window, cx| Host {
@@ -141,7 +139,7 @@ fn commands_fold_copy_run_again_and_jump(cx: &mut TestAppContext) {
         return;
     }
     let home = tempfile::tempdir().expect("tempdir");
-    let (term, cx, block) = zsh_view(cx, home.path(), false);
+    let (term, cx, block) = zsh_view(cx, home.path(), false, "blocks-test");
     term.update(cx, |t, _| {
         typed(t, block, "echo one; false");
         typed(t, block, "printf 'a\\nb\\nc\\n'");
@@ -229,7 +227,7 @@ fn ask_agent_attaches_a_failed_command(cx: &mut TestAppContext) {
         return;
     }
     let home = tempfile::tempdir().expect("tempdir");
-    let (term, cx, block) = zsh_view(cx, home.path(), true);
+    let (term, cx, block) = zsh_view(cx, home.path(), true, "ask-agent-test");
     term.update(cx, |t, _| {
         typed(t, block, "echo boom; exit-code() { return 3 }; exit-code")
     });

@@ -72,6 +72,17 @@ macro_rules! shortcut_actions {
             root$(.on_action(cx.listener(|view: &mut TermView, _: &$action, window: &mut Window, cx| {
                 view.shortcut_action($shortcut, window, cx);
             })))*
+            // ⌘X / ⌘A in the command being typed (see `view::line_edit`).
+            .on_action(cx.listener(|view: &mut TermView, _: &ferrum_ui::menus::EditCut, window: &mut Window, cx| {
+                if !view.focus_handle.is_focused(window) || !view.cut_line(cx) {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|view: &mut TermView, _: &ferrum_ui::menus::EditSelectAll, window: &mut Window, cx| {
+                if !view.focus_handle.is_focused(window) || !view.select_all_line(cx) {
+                    cx.propagate();
+                }
+            }))
             // The menu bar's Edit › Copy / Paste.
             .on_action(cx.listener(|view: &mut TermView, _: &ferrum_ui::menus::EditCopy, window: &mut Window, cx| {
                 view.shortcut_action(Shortcut::Copy, window, cx);

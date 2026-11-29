@@ -29,6 +29,9 @@ const ID_PREFIX: &str = "fterm-cmd:";
 pub enum Mark {
     /// The prompt starts.
     Prompt,
+    /// Another part of the same prompt starts (`P`, e.g. zsh's right
+    /// prompt, drawn after the command line was marked).
+    PromptPart,
     /// The command line starts (the prompt ended).
     Input,
     /// The command runs: its output starts. Carries the command line.
@@ -86,6 +89,10 @@ impl Commands {
                 // a second integration): the same command.
                 let reuse = self.records.back().filter(|r| !r.ran).map(|r| r.id);
                 let id = reuse.unwrap_or_else(|| self.start());
+                self.set_zone(Some((id, Zone::Prompt)), term);
+            }
+            Mark::PromptPart => {
+                let id = self.current_or_start();
                 self.set_zone(Some((id, Zone::Prompt)), term);
             }
             Mark::Input => {
@@ -191,6 +198,7 @@ impl Commands {
             let Some((id, zone)) = zone else { continue };
             let row = r as u16;
             let input = input_col(&grid[Line(line)], grid.columns(), id).map(|c| (row, c));
+            let input_end = input_end_col(&grid[Line(line)], grid.columns(), id).map(|c| (row, c));
             match out.last_mut() {
                 Some(m) if m.id == id => {
                     m.bottom = row;
@@ -199,6 +207,9 @@ impl Commands {
                     }
                     if m.input.is_none() {
                         m.input = input;
+                    }
+                    if input_end.is_some() {
+                        m.input_end = input_end;
                     }
                 }
                 _ => {
@@ -213,6 +224,7 @@ impl Commands {
                         running: record.is_some_and(|r| r.running),
                         command: record.and_then(|r| r.command.clone()).unwrap_or_default(),
                         input,
+                        input_end,
                     });
                 }
             }
@@ -317,6 +329,15 @@ fn input_col(row: &alacritty_terminal::grid::Row<Cell>, cols: usize, id: u64) ->
     })
 }
 
+/// The column after the last cell of `row` holding command `id`'s typed
+/// command line.
+fn input_end_col(row: &alacritty_terminal::grid::Row<Cell>, cols: usize, id: u64) -> Option<u16> {
+    (0..cols).rev().find_map(|c| {
+        let link = row[Column(c)].hyperlink()?;
+        (parse_id(link.id())? == (id, Zone::Input)).then_some(c as u16 + 1)
+    })
+}
+
 /// An unmarked row continues the row above; after the command line, it
 /// is output.
 fn inherit(above: Option<(u64, Zone)>) -> Option<(u64, Zone)> {
@@ -367,6 +388,7 @@ fn parse_body(body: &[u8]) -> Option<Mark> {
     let mut parts = rest.split(';');
     Some(match parts.next()? {
         "A" => Mark::Prompt,
+        "P" => Mark::PromptPart,
         "B" => Mark::Input,
         "C" => Mark::Output(parts.find_map(|p| {
             if let Some(url) = p.strip_prefix("cmdline_url=") {
@@ -490,6 +512,7 @@ mod tests {
             Some(Mark::Output(Some("ls -l".into())))
         );
         assert_eq!(parse_body(b"133;B"), Some(Mark::Input));
+        assert_eq!(parse_body(b"133;P;k=r"), Some(Mark::PromptPart));
         assert_eq!(parse_body(b"8;id=x;https://a"), None, "a link starting");
         assert_eq!(parse_body(b"7501;state=done"), None);
     }

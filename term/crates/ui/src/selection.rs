@@ -52,6 +52,9 @@ pub struct Selection {
     pub block: BlockId,
     pub anchor: Cell,
     pub head: Cell,
+    /// `head` is the cell after the selection (a selection in the typed
+    /// command, see `line_edit`), not its last cell (a mouse drag).
+    pub exclusive: bool,
 }
 
 /// A pane's hit rectangle in window px: `(block, x, y, width, height)`.
@@ -77,6 +80,7 @@ impl Selection {
             block,
             anchor: at,
             head: at,
+            exclusive: false,
         }
     }
 
@@ -101,7 +105,11 @@ impl Selection {
             return None;
         }
         let from = if row == start.row { start.col } else { 0 };
-        let to = if row == end.row { end.col + 1 } else { cols };
+        let to = match (row == end.row, self.exclusive) {
+            (true, true) => end.col,
+            (true, false) => end.col + 1,
+            (false, _) => cols,
+        };
         (from < to).then_some((from, to.min(cols)))
     }
 
@@ -176,6 +184,7 @@ mod tests {
                 row: head.0,
                 col: head.1,
             },
+            exclusive: false,
         }
     }
 

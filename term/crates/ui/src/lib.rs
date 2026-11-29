@@ -40,6 +40,7 @@ mod find;
 mod folders;
 mod git_pane;
 mod input;
+mod line_edit;
 mod options;
 mod paint;
 mod project;

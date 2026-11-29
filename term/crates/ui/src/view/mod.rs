@@ -11,6 +11,9 @@ mod find;
 #[cfg(test)]
 mod find_tests;
 mod ime;
+mod line_edit;
+#[cfg(test)]
+mod line_edit_tests;
 mod render;
 mod search;
 #[cfg(test)]
@@ -69,6 +72,8 @@ pub struct TermView {
     pub(crate) selection: Option<Selection>,
     /// Text under the selection when the drag ended (what ⌘C copies).
     selection_text: Option<String>,
+    /// Selection in the command being typed (see `line_edit`).
+    line_sel: Option<crate::line_edit::LineSelection>,
     selecting: bool,
     /// Lines of the selected pane seen during the drag (copied on mouse-up).
     seen: SeenLines,
@@ -197,6 +202,7 @@ impl TermView {
             double_shift: Default::default(),
             selection: None,
             selection_text: None,
+            line_sel: None,
             selecting: false,
             seen: SeenLines::default(),
             drag_pointer: None,
@@ -481,7 +487,7 @@ impl TermView {
         match action {
             Action::Shortcut(Shortcut::Paste) => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    self.clear_selection();
+                    self.delete_line_selection();
                     self.app.paste(text);
                 }
             }
@@ -491,6 +497,10 @@ impl TermView {
                 }
             }
             action => {
+                if matches!(action, Action::Send(Input::Text(_))) {
+                    // Typing replaces the selected part of the command.
+                    self.delete_line_selection();
+                }
                 if matches!(action, Action::Send(_)) {
                     self.clear_selection();
                     self.selected_command = None;
@@ -535,6 +545,11 @@ impl TermView {
         // ⌘ shortcuts normally arrive as actions (see `actions`); this also
         // covers hosts that did not call `ferrumterm_ui::init`.
         self.cursor_on = true;
+        if self.ime_marked.is_none() && self.edit_line(&event.keystroke) {
+            cx.stop_propagation();
+            self.after_change(cx);
+            return;
+        }
         let option_alt =
             event.keystroke.modifiers.alt && input::option_is_alt(cx.keyboard_layout().id());
         if let Some(action) = input::translate(&event.keystroke, option_alt) {
@@ -553,6 +568,7 @@ impl TermView {
             .cell_under(x, y, None)
             .map(|(block, cell)| Selection::new(block, cell));
         self.selection_text = None;
+        self.line_sel = None;
         self.selecting = self.selection.is_some();
         self.seen.clear();
         self.drag_pointer = Some((x, y));
@@ -611,6 +627,7 @@ impl TermView {
             }
             None => self.clear_selection(),
         }
+        self.adopt_mouse_selection();
         cx.notify();
     }
 
@@ -662,6 +679,7 @@ impl TermView {
     fn clear_selection(&mut self) {
         self.selection = None;
         self.selection_text = None;
+        self.line_sel = None;
         self.selecting = false;
         self.drag_pointer = None;
         self.seen.clear();

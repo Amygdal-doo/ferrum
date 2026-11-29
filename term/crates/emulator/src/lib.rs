@@ -337,6 +337,19 @@ mod tests {
     }
 
     #[test]
+    fn a_right_prompt_is_not_the_typed_command() {
+        let mut t = Terminal::new(30, 4);
+        // zsh: left prompt, command line mark, right prompt (marked as a
+        // prompt part), back to the command line, then typing.
+        t.feed(b"\x1b]133;A\x07~ $ \x1b]133;B\x07");
+        t.feed(b"\x1b[20C\x1b]133;P;k=r\x0712:00\x1b]133;B\x07\x1b[25D");
+        t.feed(b"ls");
+        let command = t.frame().commands.last().cloned().expect("a command");
+        assert_eq!(command.input, Some((0, 4)));
+        assert_eq!(command.input_end, Some((0, 6)), "not the right prompt");
+    }
+
+    #[test]
     fn marks_where_the_typed_command_starts() {
         let mut t = Terminal::new(20, 4);
         t.feed(b"\x1b]133;A\x07~ $ \x1b]133;B\x07");

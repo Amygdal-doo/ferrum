@@ -38,6 +38,26 @@ _fterm_si_preexec() {
   printf '\e]133;C;cmdline_url=%s\a' "$(_fterm_si_url "$1")"
 }
 
-autoload -Uz add-zsh-hook
+# Marks the prompt in PS1 itself, so a redrawn prompt (a theme's
+# reset-prompt) is marked again, and the right prompt as a prompt part
+# (it is drawn after the command line starts). Runs after the other
+# precmd hooks, as themes set PS1 in theirs.
+_fterm_si_mark_prompt() {
+  local a=$'%{\e]133;A\a%}' b=$'%{\e]133;B\a%}' r=$'%{\e]133;P;k=r\a%}'
+  PS1=$a${${PS1#$a}%$b}$b
+  [[ -n ${RPS1-} ]] && RPS1=$r${${RPS1#$r}%$b}$b
+  # Stay the last hook: themes add theirs after this file is loaded.
+  precmd_functions=(${precmd_functions:#_fterm_si_mark_prompt} _fterm_si_mark_prompt)
+}
+
+# The command line starts where the line editor starts (after the whole
+# prompt), also for prompts set after precmd.
+_fterm_si_line_init() {
+  print -rn -- $'\e]133;B\a' 2>/dev/null >/dev/tty
+}
+
+autoload -Uz add-zsh-hook add-zle-hook-widget
 add-zsh-hook precmd _fterm_si_precmd
+add-zsh-hook precmd _fterm_si_mark_prompt
 add-zsh-hook preexec _fterm_si_preexec
+add-zle-hook-widget line-init _fterm_si_line_init

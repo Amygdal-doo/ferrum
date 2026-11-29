@@ -70,6 +70,10 @@ pub struct CommandMark {
     /// once something was typed (server revision 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<(u16, u16)>,
+    /// The cell after the last one of the typed command line, `(row,
+    /// col)` (a right prompt after it is not part of it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_end: Option<(u16, u16)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

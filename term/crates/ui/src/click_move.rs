@@ -39,6 +39,11 @@ pub fn keys(frame: &Frame, row: u16, col: u16) -> Option<(&'static str, usize)> 
         .rev()
         .find(|(_, ch)| !ch.is_whitespace())
         .map_or(0, |(c, ch)| c + ch.width().unwrap_or(1) as u16)
+        .min(match command.input_end {
+            // A right prompt after the command line is not part of it.
+            Some((r, c)) if r == row => c,
+            _ => u16::MAX,
+        })
         .max(cursor.col);
     let target = col.clamp(start.min(end), end);
     let between = |from: u16, to: u16| {
