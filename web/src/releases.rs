@@ -147,9 +147,11 @@ impl Installer {
 }
 
 /// Download URL of `installer` from the newest release of the app whose tags
-/// are `<release_id>-v<version>`. GitHub lists releases newest first, so the
-/// first match wins. Drafts never count; pre-releases only with
-/// `prereleases` (every app but the launcher is still in alpha).
+/// are `<release_id>-v<version>`. The highest version wins: GitHub's order
+/// is not the release order (releases made from one commit share a date and
+/// then sort by tag name, so `0.9.0` comes before `0.12.0`). Drafts never
+/// count; pre-releases only with `prereleases` (every app but the launcher
+/// is still in alpha).
 pub fn newest_installer(
     json: &str,
     release_id: &str,
@@ -161,13 +163,45 @@ pub fn newest_installer(
     releases
         .into_iter()
         .filter(|r| !r.draft && (prereleases || !r.prerelease))
-        .filter(|r| r.tag_name.starts_with(&prefix))
-        .find_map(|r| {
-            r.assets
+        .filter_map(|r| {
+            let version = version_key(r.tag_name.strip_prefix(&prefix)?);
+            let asset = r
+                .assets
                 .into_iter()
-                .find(|a| a.name.ends_with(installer.suffix()))
+                .find(|a| a.name.ends_with(installer.suffix()))?;
+            Some((version, asset.browser_download_url))
         })
-        .map(|a| a.browser_download_url)
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, url)| url)
+}
+
+/// What a pre-release part of a version is made of: numbers rank below
+/// words, as in semver.
+type PreRelease = Vec<Result<u64, String>>;
+
+/// `1.2.3` / `1.2.3-alpha.4` as a sortable key: by the numbers, then a
+/// release above its pre-releases, then the pre-release parts. `None`
+/// (ranked lowest) when it is not a version.
+fn version_key(version: &str) -> Option<((u64, u64, u64), bool, PreRelease)> {
+    let version = version.split('+').next()?;
+    let (core, pre) = match version.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (version, None),
+    };
+    let mut parts = core.split('.');
+    let mut next = || parts.next()?.parse::<u64>().ok();
+    let numbers = (next()?, next()?, next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    let pre: PreRelease = pre
+        .map(|p| {
+            p.split('.')
+                .map(|id| id.parse::<u64>().map_err(|_| id.to_owned()))
+                .collect()
+        })
+        .unwrap_or_default();
+    Some((numbers, pre.is_empty(), pre))
 }
 
 pub type FetchFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
@@ -499,6 +533,27 @@ mod tests {
             newest_installer("not json", "git", Installer::LinuxDeb, true),
             None
         );
+    }
+
+    #[test]
+    fn the_highest_version_wins_whatever_githubs_order() {
+        // GitHub lists releases of one commit by tag name: 0.9 before 0.12.
+        let json = r#"[
+          {"tag_name": "editor-v0.9.0-alpha.1", "prerelease": false, "assets": [
+             {"name": "FerrumIDE-0.9.0-alpha.1-aarch64.dmg", "browser_download_url": "0.9"}]},
+          {"tag_name": "editor-v0.15.0-alpha.1", "prerelease": false, "assets": [
+             {"name": "FerrumIDE-0.15.0-alpha.1-aarch64.dmg", "browser_download_url": "0.15"}]},
+          {"tag_name": "editor-v0.14.0-alpha.2", "prerelease": false, "assets": [
+             {"name": "FerrumIDE-0.14.0-alpha.2-aarch64.dmg", "browser_download_url": "0.14"}]}
+        ]"#;
+        assert_eq!(
+            newest_installer(json, "editor", Installer::MacAppleSilicon, true).as_deref(),
+            Some("0.15")
+        );
+        assert!(version_key("1.0.0") > version_key("1.0.0-alpha.9"));
+        assert!(version_key("1.0.0-alpha.10") > version_key("1.0.0-alpha.9"));
+        assert!(version_key("1.0.0-beta.1") > version_key("1.0.0-alpha.9"));
+        assert_eq!(version_key("x.1"), None);
     }
 
     #[test]
