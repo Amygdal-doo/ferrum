@@ -488,6 +488,13 @@ impl Render for TermView {
             .id("terminal")
             .size_full()
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|view, event: &gpui::MouseDownEvent, _, _| {
+                    view.right_click_at =
+                        Some((f32::from(event.position.x), f32::from(event.position.y)));
+                }),
+            )
             .on_scroll(cx.listener(Self::scroll_wheel))
             .child(
                 canvas(
@@ -508,7 +515,7 @@ impl Render for TermView {
             .min_h_0()
             .w_full()
             .bg(palette.background)
-            .child(panes_area)
+            .child(self.terminal_menu(panes_area.into_any_element(), cx))
             .children(self.render_command_bars(cx))
             .children(self.render_welcome(cx))
             .children(self.render_icon_picker(cx))

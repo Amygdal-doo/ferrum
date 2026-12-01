@@ -204,6 +204,7 @@ impl TermView {
         };
         let cell_height = f32::from(metrics.cell_height);
         let (origin_x, origin_y) = self.canvas_origin;
+        let cards = crate::settings::get().block_cards;
         let mut out = Vec::new();
         for &(block, x, y, w, _) in &self.app.panes {
             let Some(frame) = self.app.frames.get(&block) else {
@@ -220,13 +221,15 @@ impl TermView {
                     .collapsed
                     .get(&block)
                     .is_some_and(|ids| ids.contains(&command.id));
-                if !(hovered || collapsed || blocks::failed(command)) {
+                // With cards, every finished one keeps its fold toggle.
+                let foldable = cards && command.output.is_some() && !command.running;
+                if !(hovered || collapsed || foldable || blocks::failed(command)) {
                     continue;
                 }
                 let Some(at) = (command.top..=command.bottom).find_map(place) else {
                     continue;
                 };
-                let bar = self.command_bar(block, command, hovered, collapsed, cx);
+                let bar = self.command_bar(block, command, hovered, collapsed, cards, cx);
                 out.push(
                     h_flex()
                         .absolute()
@@ -249,6 +252,7 @@ impl TermView {
         command: &CommandMark,
         full: bool,
         collapsed: bool,
+        cards: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let colors = cx.theme().colors().clone();
@@ -290,7 +294,7 @@ impl TermView {
                     ),
                 )
             })
-            .when(foldable && (full || collapsed), |bar| {
+            .when(foldable && (full || collapsed || cards), |bar| {
                 bar.child(
                     IconButton::new(
                         key("fold"),

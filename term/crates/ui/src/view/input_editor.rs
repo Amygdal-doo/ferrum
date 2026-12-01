@@ -201,7 +201,12 @@ impl TermView {
                         e.line_height().map_or(cell_height, f32::from),
                     )
                 };
-                let rows = ((lines as f32 * line_height) / cell_height + CHROME_ROWS).ceil();
+                let chrome = if crate::settings::get().input_hints {
+                    CHROME_ROWS
+                } else {
+                    CHROME_ROWS - 1.
+                };
+                let rows = ((lines as f32 * line_height) / cell_height + chrome).ceil();
                 let pane_rows = (h / cell_height).round();
                 if pane_rows < rows + 1. {
                     continue;
@@ -325,12 +330,14 @@ impl TermView {
                     }))
                     .child(editor),
             )
-            .child(
-                Label::new(HINTS)
-                    .size(LabelSize::XSmall)
-                    .color(Color::Muted)
-                    .truncate(),
-            )
+            .when(crate::settings::get().input_hints, |card| {
+                card.child(
+                    Label::new(HINTS)
+                        .size(LabelSize::XSmall)
+                        .color(Color::Muted)
+                        .truncate(),
+                )
+            })
             .into_any_element()
     }
 

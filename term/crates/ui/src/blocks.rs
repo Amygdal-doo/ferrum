@@ -69,6 +69,37 @@ pub(crate) fn from_bottom(frame: &Frame, mut rows: Vec<u16>, slots: usize) -> Ve
     std::iter::repeat_n(BLANK, pad).chain(rows).collect()
 }
 
+/// `rows` with a [`BLANK`] row before each command's first row (but the
+/// first one shown), so cards stand apart as in Warp; at most `slots` rows:
+/// the newest when live, the top ones when scrolled back.
+#[must_use]
+pub(crate) fn space_blocks(frame: &Frame, rows: Vec<u16>, slots: usize) -> Vec<u16> {
+    let starts: Vec<u16> = frame
+        .commands
+        .iter()
+        .filter(|c| c.starts)
+        .map(|c| c.top)
+        .collect();
+    let mut out = Vec::with_capacity(rows.len() + starts.len());
+    for row in rows {
+        if !out.is_empty() && starts.contains(&row) {
+            out.push(BLANK);
+        }
+        out.push(row);
+    }
+    if out.len() > slots {
+        if frame.display_offset == 0 && !frame.alt_screen {
+            out.drain(..out.len() - slots);
+        } else {
+            out.truncate(slots);
+        }
+    }
+    while out.first() == Some(&BLANK) {
+        out.remove(0);
+    }
+    out
+}
+
 /// The command frame row `row` belongs to.
 #[must_use]
 pub(crate) fn at_row(frame: &Frame, row: u16) -> Option<&CommandMark> {
@@ -251,5 +282,15 @@ mod tests {
         assert_eq!(from_bottom(&f, all.clone(), 8), all);
         let scrolled = frame(30, 4, Vec::new());
         assert_eq!(from_bottom(&scrolled, all.clone(), 8), all);
+    }
+
+    #[test]
+    fn cards_get_a_blank_row_between_them() {
+        let f = frame(0, 0, vec![mark(1, 0, 2, Some(1)), mark(2, 3, 5, Some(4))]);
+        let b = BLANK;
+        let rows: Vec<u16> = (0..6).collect();
+        assert_eq!(space_blocks(&f, rows.clone(), 8), vec![0, 1, 2, b, 3, 4, 5]);
+        // Too many: the newest stay, no blank at the top.
+        assert_eq!(space_blocks(&f, rows, 4), vec![3, 4, 5]);
     }
 }

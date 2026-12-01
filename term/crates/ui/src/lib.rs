@@ -43,6 +43,7 @@ mod git_pane;
 mod history;
 mod input;
 mod line_edit;
+mod links;
 mod options;
 mod paint;
 mod project;

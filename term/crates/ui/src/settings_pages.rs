@@ -553,6 +553,13 @@ impl Render for TerminalSettingsView {
                         Some("Shortcuts for a new terminal session above its first command."),
                         s.welcome_card,
                         |s, on| s.welcome_card = on,
+                    ))
+                    .row(switch_row(
+                        "input-hints",
+                        "Input hints",
+                        Some("The key hints under the command editor (⏎ run, ⇧⏎ new line…)."),
+                        s.input_hints,
+                        |s, on| s.input_hints = on,
                     )),
             )
             .child(

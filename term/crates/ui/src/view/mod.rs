@@ -6,6 +6,7 @@ mod api;
 mod blocks;
 #[cfg(test)]
 mod blocks_tests;
+mod context_menu;
 mod drag_scroll;
 mod find;
 #[cfg(test)]
@@ -105,6 +106,10 @@ pub struct TermView {
     pub(crate) rename_target: Option<String>,
     /// The tab whose icon picker is open (see `tab_menu`).
     pub(crate) icon_picker: Option<String>,
+    /// Panes that ran a command: no welcome card there (see `welcome`).
+    pub(crate) welcomed: HashSet<BlockId>,
+    /// Where the last right-click was (for the menu's "Copy link").
+    pub(crate) right_click_at: Option<(f32, f32)>,
     /// The small file editor beside the terminal (see `file_editor`).
     pub(crate) file_editor: Option<crate::file_editor::FileEditor>,
     /// Font the cell metrics were measured with.
@@ -231,6 +236,8 @@ impl TermView {
             pending_folder_item: None,
             rename_target: None,
             icon_picker: None,
+            welcomed: HashSet::new(),
+            right_click_at: None,
             file_editor: None,
             font_key: None,
             git: None,
@@ -589,6 +596,13 @@ impl TermView {
         window.focus(&self.focus_handle, cx);
         self.close_overlay_sidebar();
         let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+        // ⌘-click opens a link.
+        if event.modifiers.platform
+            && let Some(url) = self.link_under(x, y)
+        {
+            crate::links::open(&url);
+            return;
+        }
         self.app.click(x, y);
         self.selection = self
             .cell_under(x, y, None)

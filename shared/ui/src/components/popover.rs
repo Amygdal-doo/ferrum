@@ -190,6 +190,7 @@ pub struct RightClickMenu<M: ManagedView> {
     id: ElementId,
     trigger: Option<RightClickTrigger>,
     menu: Option<RightClickBuilder<M>>,
+    fill: bool,
 }
 
 pub fn right_click_menu<M: ManagedView>(id: impl Into<ElementId>) -> RightClickMenu<M> {
@@ -197,6 +198,7 @@ pub fn right_click_menu<M: ManagedView>(id: impl Into<ElementId>) -> RightClickM
         id: id.into(),
         trigger: None,
         menu: None,
+        fill: false,
     }
 }
 
@@ -209,6 +211,12 @@ impl<M: ManagedView> RightClickMenu<M> {
         self.trigger = Some(Box::new(move |open, window, cx| {
             build(open, window, cx).into_any_element()
         }));
+        self
+    }
+
+    /// Takes its parent's whole size (for a trigger that fills it).
+    pub fn fill(mut self) -> Self {
+        self.fill = true;
         self
     }
 
@@ -231,6 +239,7 @@ impl<M: ManagedView> RenderOnce for RightClickMenu<M> {
 
         div()
             .id(self.id)
+            .when(self.fill, |d| d.size_full())
             .on_mouse_down(MouseButton::Right, move |event, window, cx| {
                 cx.stop_propagation();
                 window.prevent_default();

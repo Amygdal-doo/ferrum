@@ -91,7 +91,9 @@ impl TermView {
             }
             terminals = terminals.child(row);
         }
-        // Dropping a terminal on the list's free space takes it out of its folder.
+        // Dropping a terminal on the list's free space takes it out of its
+        // folder; right-clicking it opens the "+" menu (as in Warp).
+        let build = self.new_menu_builder(cx);
         let terminals = terminals
             .child(div().flex_1().min_h(px(24.)))
             .on_drop(
@@ -141,7 +143,14 @@ impl TermView {
                         .child(input),
                 )
             })
-            .child(terminals)
+            .child(
+                div().flex_1().min_h_0().child(
+                    ferrum_ui::components::right_click_menu("sidebar-menu")
+                        .fill()
+                        .trigger(move |_, _, _| terminals.size_full())
+                        .menu(move |window, cx| build(window, cx)),
+                ),
+            )
             .when(show_agents || show_hosts, |sidebar| {
                 sidebar
                     .child(div().flex_none().mx_3().h(px(1.)).bg(colors.border_variant))
@@ -288,12 +297,7 @@ impl TermView {
     /// The "+" menu: a terminal, an agent here or on an SSH host, a git
     /// worktree, saved tab configurations, and a new session.
     pub(crate) fn new_menu(&self, id: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
-        let weak = cx.weak_entity();
-        let recent = self.app.ui.recent_agents.clone();
-        let tabs = self.app.ui.tab_configs.clone();
-        let hosts: Vec<String> = self.app.ssh.hosts().into_iter().map(|h| h.name).collect();
-        let folders = self.app.folders_enabled();
-        let cwd = self.app.current_cwd();
+        let build = self.new_menu_builder(cx);
         PopoverMenu::new(id)
             .anchor(gpui::Anchor::TopRight)
             .trigger(ferrum_ui::title_button(
@@ -301,166 +305,177 @@ impl TermView {
                 IconName::Plus,
                 "New terminal, agent, worktree…",
             ))
-            .menu(move |window, cx| {
-                let weak = weak.clone();
-                let recent = recent.clone();
-                let tabs = tabs.clone();
-                let hosts = hosts.clone();
-                // Looked up as the menu opens, not on every frame.
-                let installed: Vec<bool> = agents::MENU_AGENTS
-                    .iter()
-                    .map(|(_, program)| ferrum_ui::integrations::find_executable(program).is_some())
-                    .collect();
-                let worktrees = cwd
-                    .as_deref()
-                    .map(|cwd| crate::worktree::list(std::path::Path::new(cwd)))
-                    .unwrap_or_default();
-                Some(ContextMenu::build(window, cx, move |mut menu, _, _| {
-                    let on = |f: MenuAction| {
-                        let weak = weak.clone();
-                        move |window: &mut Window, cx: &mut gpui::App| {
-                            if let Err(error) = weak.update(cx, |view, cx| {
-                                window.focus(&view.focus_handle, cx);
-                                f(view, window, cx);
-                                view.close_overlay_sidebar();
-                                view.after_change(cx);
-                            }) {
-                                tracing::warn!(%error, "terminal view closed before the menu ran");
-                            }
-                        }
-                    };
-                    menu = menu
-                        .icon_entry(
-                            "Terminal",
-                            IconName::Terminal,
-                            on(Box::new(|view, _, _| view.app.new_terminal())),
-                        )
-                        .with_keys("⌘T");
-                    menu = menu.header("Start an agent");
-                    for ((title, line), here) in agents::MENU_AGENTS.into_iter().zip(&installed) {
-                        menu = if *here {
-                            menu.entry(
-                                title,
-                                None,
-                                on(Box::new(move |view, _, cx| {
-                                    view.launch_agent(line, false, cx)
-                                })),
-                            )
-                        } else {
-                            menu.disabled_entry(title).with_badge("not installed")
-                        }
-                        .with_logo(ferrum_ui::AgentLogo::for_program(line));
-                    }
-                    for line in &recent {
-                        let line = line.clone();
-                        let logo = ferrum_ui::AgentLogo::for_program(&agents::label_for(&line));
-                        menu = menu
-                            .entry(
-                                line.clone(),
-                                None,
-                                on(Box::new(move |view, _, cx| {
-                                    view.launch_agent(&line, true, cx)
-                                })),
-                            )
-                            .with_logo(logo);
-                    }
-                    menu = menu.entry(
-                        "Custom agent…",
-                        None,
-                        on(Box::new(|view, window, cx| {
-                            view.begin_prompt(Prompt::CustomAgent, window, cx)
-                        })),
-                    );
-                    if !hosts.is_empty() {
-                        menu = menu.header("Cloud agent (on an SSH host)");
-                        for host in &hosts {
-                            for (title, line) in agents::PRESETS {
-                                let host = host.clone();
-                                menu = menu
-                                    .entry(
-                                        format!("{title} on {host}"),
-                                        None,
-                                        on(Box::new(move |view, _, _| {
-                                            view.app.start_remote_agent(&host, line)
-                                        })),
-                                    )
-                                    .with_logo(ferrum_ui::AgentLogo::for_program(line));
-                            }
+            .menu(move |window, cx| Some(build(window, cx)))
+    }
+
+    /// Builds the "+" menu (also the sidebar's right-click menu).
+    pub(crate) fn new_menu_builder(&self, cx: &mut Context<Self>) -> NewMenu {
+        let weak = cx.weak_entity();
+        let recent = self.app.ui.recent_agents.clone();
+        let tabs = self.app.ui.tab_configs.clone();
+        let hosts: Vec<String> = self.app.ssh.hosts().into_iter().map(|h| h.name).collect();
+        let folders = self.app.folders_enabled();
+        let cwd = self.app.current_cwd();
+        std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
+            let weak = weak.clone();
+            let recent = recent.clone();
+            let tabs = tabs.clone();
+            let hosts = hosts.clone();
+            // Looked up as the menu opens, not on every frame.
+            let installed: Vec<bool> = agents::MENU_AGENTS
+                .iter()
+                .map(|(_, program)| ferrum_ui::integrations::find_executable(program).is_some())
+                .collect();
+            let worktrees = cwd
+                .as_deref()
+                .map(|cwd| crate::worktree::list(std::path::Path::new(cwd)))
+                .unwrap_or_default();
+            ContextMenu::build(window, cx, move |mut menu, _, _| {
+                let on = |f: MenuAction| {
+                    let weak = weak.clone();
+                    move |window: &mut Window, cx: &mut gpui::App| {
+                        if let Err(error) = weak.update(cx, |view, cx| {
+                            window.focus(&view.focus_handle, cx);
+                            f(view, window, cx);
+                            view.close_overlay_sidebar();
+                            view.after_change(cx);
+                        }) {
+                            tracing::warn!(%error, "terminal view closed before the menu ran");
                         }
                     }
-                    menu = menu
-                        .separator()
-                        .icon_entry(
-                            "New file…",
-                            IconName::FilePlus,
-                            on(Box::new(|view, window, cx| {
-                                view.begin_prompt(Prompt::NewFile, window, cx)
-                            })),
-                        )
-                        .icon_entry(
-                            "Open file…",
-                            IconName::File,
-                            on(Box::new(|view, window, cx| {
-                                view.begin_prompt(Prompt::OpenFile, window, cx)
-                            })),
-                        )
-                        .separator();
-                    if folders {
-                        menu = menu.icon_entry(
-                            "New folder…",
-                            IconName::Folder,
-                            on(Box::new(|view, window, cx| {
-                                view.pending_folder_item = None;
-                                view.begin_prompt(Prompt::NewFolder, window, cx)
-                            })),
-                        );
-                    }
-                    for (name, command) in &tabs {
-                        let (name, command) = (name.clone(), command.clone());
-                        menu = menu.entry(
-                            format!("New tab: {name}"),
+                };
+                menu = menu
+                    .icon_entry(
+                        "Terminal",
+                        IconName::Terminal,
+                        on(Box::new(|view, _, _| view.app.new_terminal())),
+                    )
+                    .with_keys("⌘T");
+                menu = menu.header("Start an agent");
+                for ((title, line), here) in agents::MENU_AGENTS.into_iter().zip(&installed) {
+                    menu = if *here {
+                        menu.entry(
+                            title,
                             None,
-                            on(Box::new(move |view, _, _| {
-                                view.app.start_tab_config(&name, &command)
+                            on(Box::new(move |view, _, cx| {
+                                view.launch_agent(line, false, cx)
                             })),
-                        );
+                        )
+                    } else {
+                        menu.disabled_entry(title).with_badge("not installed")
                     }
-                    menu = menu.icon_entry(
-                        "New worktree…",
-                        IconName::GitBranch,
+                    .with_logo(ferrum_ui::AgentLogo::for_program(line));
+                }
+                for line in &recent {
+                    let line = line.clone();
+                    let logo = ferrum_ui::AgentLogo::for_program(&agents::label_for(&line));
+                    menu = menu
+                        .entry(
+                            line.clone(),
+                            None,
+                            on(Box::new(move |view, _, cx| {
+                                view.launch_agent(&line, true, cx)
+                            })),
+                        )
+                        .with_logo(logo);
+                }
+                menu = menu.entry(
+                    "Custom agent…",
+                    None,
+                    on(Box::new(|view, window, cx| {
+                        view.begin_prompt(Prompt::CustomAgent, window, cx)
+                    })),
+                );
+                if !hosts.is_empty() {
+                    menu = menu.header("Cloud agent (on an SSH host)");
+                    for host in &hosts {
+                        for (title, line) in agents::PRESETS {
+                            let host = host.clone();
+                            menu = menu
+                                .entry(
+                                    format!("{title} on {host}"),
+                                    None,
+                                    on(Box::new(move |view, _, _| {
+                                        view.app.start_remote_agent(&host, line)
+                                    })),
+                                )
+                                .with_logo(ferrum_ui::AgentLogo::for_program(line));
+                        }
+                    }
+                }
+                menu = menu
+                    .separator()
+                    .icon_entry(
+                        "New file…",
+                        IconName::FilePlus,
                         on(Box::new(|view, window, cx| {
-                            view.begin_prompt(Prompt::Worktree, window, cx)
+                            view.begin_prompt(Prompt::NewFile, window, cx)
+                        })),
+                    )
+                    .icon_entry(
+                        "Open file…",
+                        IconName::File,
+                        on(Box::new(|view, window, cx| {
+                            view.begin_prompt(Prompt::OpenFile, window, cx)
+                        })),
+                    )
+                    .separator();
+                if folders {
+                    menu = menu.icon_entry(
+                        "New folder…",
+                        IconName::Folder,
+                        on(Box::new(|view, window, cx| {
+                            view.pending_folder_item = None;
+                            view.begin_prompt(Prompt::NewFolder, window, cx)
                         })),
                     );
-                    // The main checkout is where the pane already is.
-                    for (dir, branch) in worktrees.iter().skip(1).take(8) {
-                        let dir = dir.clone();
-                        menu = menu.icon_entry(
-                            format!("Open worktree: {branch}"),
-                            IconName::GitMerge,
-                            on(Box::new(move |view, _, _| {
-                                view.app.new_tab(Some(dir.clone()))
-                            })),
-                        );
-                    }
-                    menu.icon_entry(
-                        "New tab config…",
-                        IconName::Plus,
-                        on(Box::new(|view, window, cx| {
-                            view.begin_prompt(Prompt::TabConfig, window, cx)
-                        })),
-                    )
-                    .separator()
-                    .entry(
-                        "New session (space)",
+                }
+                for (name, command) in &tabs {
+                    let (name, command) = (name.clone(), command.clone());
+                    menu = menu.entry(
+                        format!("New tab: {name}"),
                         None,
-                        on(Box::new(|view, _, _| {
-                            view.app.shortcut(crate::input::Shortcut::NewSession, None)
+                        on(Box::new(move |view, _, _| {
+                            view.app.start_tab_config(&name, &command)
                         })),
-                    )
-                    .with_keys("⌘N")
-                }))
+                    );
+                }
+                menu = menu.icon_entry(
+                    "New worktree…",
+                    IconName::GitBranch,
+                    on(Box::new(|view, window, cx| {
+                        view.begin_prompt(Prompt::Worktree, window, cx)
+                    })),
+                );
+                // The main checkout is where the pane already is.
+                for (dir, branch) in worktrees.iter().skip(1).take(8) {
+                    let dir = dir.clone();
+                    menu = menu.icon_entry(
+                        format!("Open worktree: {branch}"),
+                        IconName::GitMerge,
+                        on(Box::new(move |view, _, _| {
+                            view.app.new_tab(Some(dir.clone()))
+                        })),
+                    );
+                }
+                menu.icon_entry(
+                    "New tab config…",
+                    IconName::Plus,
+                    on(Box::new(|view, window, cx| {
+                        view.begin_prompt(Prompt::TabConfig, window, cx)
+                    })),
+                )
+                .separator()
+                .entry(
+                    "New session (space)",
+                    None,
+                    on(Box::new(|view, _, _| {
+                        view.app.shortcut(crate::input::Shortcut::NewSession, None)
+                    })),
+                )
+                .with_keys("⌘N")
             })
+        })
     }
 
     /// In compact mode the sidebar covers the terminal: picking something
@@ -636,6 +651,10 @@ impl TermView {
             })
     }
 }
+
+/// Builds the "+" menu.
+pub(crate) type NewMenu =
+    std::rc::Rc<dyn Fn(&mut Window, &mut gpui::App) -> gpui::Entity<ContextMenu>>;
 
 /// What a "+" menu entry does to the view.
 type MenuAction = Box<dyn Fn(&mut TermView, &mut Window, &mut Context<TermView>)>;

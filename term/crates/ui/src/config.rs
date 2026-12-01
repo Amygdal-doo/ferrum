@@ -35,6 +35,7 @@ pub struct ConfigFile {
     pub output_from_bottom: Option<bool>,
     pub block_cards: Option<bool>,
     pub welcome_card: Option<bool>,
+    pub input_hints: Option<bool>,
 }
 
 /// `option_as_meta`: `true` / `false`, or `"auto"`, `"left"`, `"right"`.
@@ -116,6 +117,9 @@ impl ConfigFile {
         if let Some(on) = self.welcome_card {
             settings.welcome_card = on;
         }
+        if let Some(on) = self.input_hints {
+            settings.input_hints = on;
+        }
     }
 }
 
@@ -189,6 +193,8 @@ pub fn render(settings: &TermSettings) -> String {
         format!("block_cards = {}", settings.block_cards),
         "# The \"New terminal session\" card with shortcuts in a new pane.".to_owned(),
         format!("welcome_card = {}", settings.welcome_card),
+        "# The key hints under the command editor.".to_owned(),
+        format!("input_hints = {}", settings.input_hints),
     ];
     let mut text = lines.join("\n");
     text.push('\n');
@@ -235,6 +241,7 @@ mod tests {
             output_from_bottom: false,
             block_cards: false,
             welcome_card: false,
+            input_hints: false,
             ..TermSettings::default()
         };
         let text = render(&settings);

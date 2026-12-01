@@ -173,6 +173,9 @@ pub(crate) fn paint_terminal(
                     slots = usize::from(pane.rect.rows.saturating_sub(*height));
                     rows = blocks::rows_above_input(frame, rows, slots);
                 }
+                if settings.block_cards && !frame.alt_screen {
+                    rows = blocks::space_blocks(frame, rows, slots);
+                }
                 if settings.output_from_bottom {
                     rows = blocks::from_bottom(frame, rows, slots);
                 }
@@ -237,6 +240,22 @@ pub(crate) fn paint_terminal(
                                 }
                             }
                             paint_row(line, row_origin, &metrics, font, &colors, window, cx);
+                            // Links are underlined (⌘-click opens one).
+                            for (from, to, _) in
+                                crate::links::links(&frame.line_text(usize::from(row)))
+                            {
+                                window.paint_quad(fill(
+                                    Bounds::new(
+                                        row_origin
+                                            + point(
+                                                cell_width * from as f32,
+                                                cell_height - thin - px(1.),
+                                            ),
+                                        size(cell_width * (to - from) as f32, thin),
+                                    ),
+                                    colors.accent.opacity(0.8),
+                                ));
+                            }
                         }
                         paint_commands(
                             frame,
@@ -337,32 +356,34 @@ fn paint_commands(
         };
         let top = origin.y + cell_height * first as f32;
         let height = cell_height * (last - first + 1) as f32;
-        if command.starts && (first > 0 || cards) {
+        if cards {
+            // In the middle of the blank row above the card.
+            if command.starts && first > 0 {
+                window.paint_quad(fill(
+                    Bounds::new(point(origin.x, top - cell_height / 2.), size(width, px(1.))),
+                    colors.divider,
+                ));
+            }
+        } else if command.starts && first > 0 {
             window.paint_quad(fill(
                 Bounds::new(point(origin.x, top), size(width, px(1.))),
-                colors.divider.opacity(if cards { 1. } else { 0.7 }),
+                colors.divider.opacity(0.7),
             ));
         }
         if cards {
             // Warp-style block: its prompt and command line on a tinted
-            // header, a line under the last block (above the editor).
+            // header.
             let header = command
                 .output
                 .and_then(|o| (command.top..o).filter_map(shown).last())
                 .map_or(last, |at| at.max(first));
             window.paint_quad(fill(
                 Bounds::new(
-                    point(origin.x, top + px(1.)),
-                    size(width, cell_height * (header - first + 1) as f32 - px(1.)),
+                    point(origin.x, top),
+                    size(width, cell_height * (header - first + 1) as f32),
                 ),
                 colors.foreground.opacity(0.035),
             ));
-            if !command.running {
-                window.paint_quad(fill(
-                    Bounds::new(point(origin.x, top + height - px(1.)), size(width, px(1.))),
-                    colors.divider,
-                ));
-            }
         }
         let is_selected = selected == Some(command.id);
         if is_selected {

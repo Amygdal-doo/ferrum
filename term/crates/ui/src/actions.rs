@@ -143,7 +143,12 @@ pub fn key_bindings() -> Vec<KeyBinding> {
 }
 
 impl TermView {
-    fn shortcut_action(&mut self, shortcut: Shortcut, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn shortcut_action(
+        &mut self,
+        shortcut: Shortcut,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // The find shortcuts also work in the find bar's field.
         let in_find = self
             .find

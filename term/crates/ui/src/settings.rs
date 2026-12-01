@@ -234,6 +234,8 @@ pub struct TermSettings {
     /// The "New terminal session" card with shortcuts above a new pane's
     /// output.
     pub welcome_card: bool,
+    /// The key hints under the command editor.
+    pub input_hints: bool,
 }
 
 impl Default for TermSettings {
@@ -260,6 +262,7 @@ impl Default for TermSettings {
             output_from_bottom: true,
             block_cards: true,
             welcome_card: true,
+            input_hints: true,
         }
     }
 }
