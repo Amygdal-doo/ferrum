@@ -89,7 +89,7 @@ impl TermView {
             .w(px(width))
             .h(px(cell_height * (CARD_ROWS - 1) as f32))
             .occlude()
-            .px(px(super::PADDING + 6.))
+            .px(px(super::PADDING + 2.))
             .pt_2()
             .gap_1()
             .border_b_1()

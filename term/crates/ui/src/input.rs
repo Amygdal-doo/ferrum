@@ -141,12 +141,31 @@ pub fn option_is_alt(layout_id: &str) -> bool {
     )
 }
 
+/// ⌘ / ⌃ / ⌥ with Backspace or Delete, as in other Mac terminals: ⌘⌫ to
+/// the line's start (`C-u`), ⌘⌦ to its end (`C-k`), ⌃⌫ the word before
+/// (`C-w`), ⌥⌦ / ⌃⌦ the word after (`M-d`). ⌥⌫ stays `M-BSpace`.
+fn line_delete(key: &str, m: &ferrum_ui::gpui::Modifiers) -> Option<&'static str> {
+    if m.shift {
+        return None;
+    }
+    Some(match (key, m.platform, m.control, m.alt) {
+        ("backspace", true, false, false) => "C-u",
+        ("delete", true, false, false) => "C-k",
+        ("backspace", false, true, false) => "C-w",
+        ("delete", false, true, false) | ("delete", false, false, true) => "M-d",
+        _ => return None,
+    })
+}
+
 /// `option_alt`: Option sends Alt (Meta) rather than typing characters (see
 /// [`option_is_alt`]). Returns `None` for keystrokes that should be left to
 /// text input (or to app-level bindings such as Cmd+Q).
 pub fn translate(keystroke: &Keystroke, option_alt: bool) -> Option<Action> {
     let modifiers = &keystroke.modifiers;
     let key = keystroke.key.to_lowercase();
+    if let Some(keys) = line_delete(&key, modifiers) {
+        return Some(Action::Send(Input::Key(keys.into())));
+    }
     if modifiers.platform {
         return shortcut(&key, modifiers.shift).map(Action::Shortcut);
     }
@@ -222,6 +241,26 @@ mod tests {
             translate(&alt_left, false),
             Some(Action::Send(Input::Key("M-Left".into())))
         );
+    }
+
+    #[test]
+    fn deleting_words_and_lines() {
+        let sent = |k: &str| key(k).map(|a| format!("{a:?}"));
+        for (k, to) in [
+            ("cmd-backspace", "C-u"),
+            ("cmd-delete", "C-k"),
+            ("ctrl-backspace", "C-w"),
+            ("alt-delete", "M-d"),
+            ("ctrl-delete", "M-d"),
+            ("alt-backspace", "M-BSpace"),
+        ] {
+            assert_eq!(
+                key(k),
+                Some(Action::Send(Input::Key(to.into()))),
+                "{k}: {:?}",
+                sent(k)
+            );
+        }
     }
 
     #[test]

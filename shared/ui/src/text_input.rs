@@ -17,6 +17,9 @@ actions!(
         Backspace,
         Delete,
         DeleteWordLeft,
+        DeleteWordRight,
+        DeleteToLineStart,
+        DeleteToLineEnd,
         Left,
         Right,
         Up,
@@ -54,6 +57,12 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new("delete", Delete, context),
         KeyBinding::new("alt-backspace", DeleteWordLeft, context),
         KeyBinding::new("ctrl-backspace", DeleteWordLeft, context),
+        KeyBinding::new("alt-delete", DeleteWordRight, context),
+        KeyBinding::new("ctrl-delete", DeleteWordRight, context),
+        KeyBinding::new("cmd-backspace", DeleteToLineStart, context),
+        KeyBinding::new("cmd-delete", DeleteToLineEnd, context),
+        KeyBinding::new("ctrl-u", DeleteToLineStart, context),
+        KeyBinding::new("ctrl-k", DeleteToLineEnd, context),
         KeyBinding::new("left", Left, context),
         KeyBinding::new("right", Right, context),
         KeyBinding::new("up", Up, context),
@@ -505,6 +514,63 @@ impl TextInput {
                 window,
                 cx,
             );
+        }
+        self.replace_text_in_range(None, "", window, cx)
+    }
+
+    fn delete_word_right(
+        &mut self,
+        _: &DeleteWordRight,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let to = self.next_word_boundary(self.cursor_offset());
+        self.delete_to(to, window, cx);
+    }
+
+    fn delete_to_line_start(
+        &mut self,
+        _: &DeleteToLineStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cursor = self.cursor_offset();
+        let start = self.line_start(cursor);
+        // At the start of a line: joins it with the one above.
+        let to = if start == cursor {
+            self.previous_boundary(cursor)
+        } else {
+            start
+        };
+        self.delete_to(to, window, cx);
+    }
+
+    fn delete_to_line_end(
+        &mut self,
+        _: &DeleteToLineEnd,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let cursor = self.cursor_offset();
+        let end = self.line_end(cursor);
+        let to = if end == cursor {
+            self.next_boundary(cursor)
+        } else {
+            end
+        };
+        self.delete_to(to, window, cx);
+    }
+
+    /// Deletes the selection, else from the cursor to `offset`.
+    fn delete_to(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.read_only {
+            return;
+        }
+        if self.selected_range.is_empty() {
+            if offset == self.cursor_offset() {
+                return;
+            }
+            self.select_to(offset, window, cx);
         }
         self.replace_text_in_range(None, "", window, cx)
     }
@@ -1480,6 +1546,9 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::backspace))
             .on_action(cx.listener(Self::delete))
             .on_action(cx.listener(Self::delete_word_left))
+            .on_action(cx.listener(Self::delete_word_right))
+            .on_action(cx.listener(Self::delete_to_line_start))
+            .on_action(cx.listener(Self::delete_to_line_end))
             .on_action(cx.listener(Self::left))
             .on_action(cx.listener(Self::right))
             .on_action(cx.listener(Self::up))
@@ -1590,6 +1659,39 @@ mod tests {
 
     fn draw(cx: &mut VisualTestContext) {
         cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    #[gpui::test]
+    fn deletes_to_the_line_edges_and_the_next_word(cx: &mut TestAppContext) {
+        let (input, cx) = field(cx, "git commit -m wip\nls -al");
+        let text = |cx: &mut VisualTestContext| input.read_with(cx, |i, _| i.text().to_owned());
+        cx.update(|window, cx| {
+            input.update(cx, |i, cx| {
+                i.select_range(11..11, cx);
+                i.delete_word_right(&DeleteWordRight, window, cx);
+            });
+        });
+        // `-` is a word of its own, as for ⌥→.
+        assert_eq!(text(cx), "git commit m wip\nls -al");
+        cx.update(|window, cx| {
+            input.update(cx, |i, cx| {
+                i.delete_to_line_start(&DeleteToLineStart, window, cx)
+            });
+        });
+        assert_eq!(text(cx), "m wip\nls -al");
+        cx.update(|window, cx| {
+            input.update(cx, |i, cx| {
+                i.delete_to_line_end(&DeleteToLineEnd, window, cx)
+            });
+        });
+        assert_eq!(text(cx), "\nls -al");
+        // At a line's end ⌘⌦ joins the next line.
+        cx.update(|window, cx| {
+            input.update(cx, |i, cx| {
+                i.delete_to_line_end(&DeleteToLineEnd, window, cx)
+            });
+        });
+        assert_eq!(text(cx), "ls -al");
     }
 
     #[gpui::test]

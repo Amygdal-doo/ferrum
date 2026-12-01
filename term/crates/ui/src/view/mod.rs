@@ -47,7 +47,8 @@ use std::time::{Duration, Instant};
 pub(crate) use input_editor::key_bindings as input_key_bindings;
 pub(crate) use render::{TabKind, tab_label};
 
-pub(crate) const PADDING: f32 = 6.0;
+/// Space around the terminal text (and each pane), as in Warp.
+pub(crate) const PADDING: f32 = 14.0;
 pub(crate) const MESSAGE_TTL: Duration = Duration::from_secs(6);
 /// How long a pane flashes for a bell (Settings › Terminal › Bell).
 pub(crate) const BELL_FLASH: Duration = Duration::from_millis(150);

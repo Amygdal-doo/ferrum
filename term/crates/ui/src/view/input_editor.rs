@@ -28,7 +28,7 @@ pub(crate) const INPUT_CONTEXT: &str = "FerrumTermInput";
 const MAX_LINES: usize = 10;
 /// Height besides the text, in terminal rows: the folder, the hints and
 /// padding.
-const CHROME_ROWS: f32 = 2.8;
+const CHROME_ROWS: f32 = 3.1;
 const PLACEHOLDER: &str = "Type a command…";
 const HINTS: &str = "⏎ run   ⇧⏎ new line   ⇥ complete in the shell   ↑ history   ⌃C clear";
 
@@ -250,7 +250,7 @@ impl TermView {
             .border_t_1()
             .border_color(colors.border)
             .px(px(super::PADDING + 2.))
-            .pt_1()
+            .pt_2()
             .gap_0p5()
             .on_mouse_down(
                 MouseButton::Left,
