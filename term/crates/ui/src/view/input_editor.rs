@@ -257,10 +257,23 @@ impl TermView {
             .child(
                 h_flex().child(
                     h_flex()
+                        .id(("term-input-folder", block.0))
                         .gap_1()
                         .px_1()
                         .rounded_sm()
+                        .cursor_pointer()
                         .bg(colors.element_background)
+                        .hover(|chip| chip.bg(colors.element_hover))
+                        .tooltip(ferrum_ui::components::Tooltip::text("Copy the path"))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            let path = view.pane_cwd(block);
+                            cx.write_to_clipboard(ferrum_ui::gpui::ClipboardItem::new_string(
+                                path.clone(),
+                            ));
+                            view.app.notify(format!("Copied {path}"));
+                            cx.notify();
+                        }))
                         .child(
                             Icon::new(IconName::Folder)
                                 .size(IconSize::XSmall)
@@ -322,13 +335,17 @@ impl TermView {
     }
 
     /// The pane's working directory, `~` for the home folder.
-    fn pane_folder(&self, block: BlockId) -> String {
-        let cwd = self
-            .app
+    /// The directory `block`'s shell is in (empty when unknown).
+    pub(crate) fn pane_cwd(&self, block: BlockId) -> String {
+        self.app
             .window()
             .and_then(|w| w.blocks.iter().find(|b| b.id == block))
             .and_then(|b| b.cwd.clone())
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
+
+    fn pane_folder(&self, block: BlockId) -> String {
+        let cwd = self.pane_cwd(block);
         match std::env::var("HOME") {
             Ok(home) if !home.is_empty() && cwd.starts_with(&home) => {
                 format!("~{}", &cwd[home.len()..])

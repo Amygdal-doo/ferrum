@@ -741,7 +741,7 @@ impl App {
     }
 
     /// The directory new tabs start in: the focused pane's, else the view's.
-    fn current_cwd(&self) -> Option<String> {
+    pub(crate) fn current_cwd(&self) -> Option<String> {
         self.window()
             .and_then(|w| w.blocks.iter().find(|b| b.id == w.focused))
             .and_then(|b| b.cwd.clone())

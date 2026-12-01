@@ -168,9 +168,13 @@ pub(crate) fn paint_terminal(
                 let mut rows =
                     blocks::visible_rows(frame, collapsed.get(&pane.block).unwrap_or(&no_folds));
                 // The command editor takes the pane's bottom (see `view::input_editor`).
+                let mut slots = usize::from(pane.rect.rows);
                 if let Some(height) = input_heights.get(&pane.block) {
-                    let slots = usize::from(pane.rect.rows.saturating_sub(*height));
+                    slots = usize::from(pane.rect.rows.saturating_sub(*height));
                     rows = blocks::rows_above_input(frame, rows, slots);
+                }
+                if settings.output_from_bottom {
+                    rows = blocks::from_bottom(frame, rows, slots);
                 }
                 let shown = |row: u16| rows.iter().position(|r| *r == row);
                 window.with_content_mask(
@@ -243,6 +247,7 @@ pub(crate) fn paint_terminal(
                             selected_command
                                 .filter(|(b, _)| *b == pane.block)
                                 .map(|(_, id)| id),
+                            settings.block_cards,
                             &colors,
                             window,
                         );
@@ -321,6 +326,7 @@ fn paint_commands(
     width: Pixels,
     cell_height: Pixels,
     selected: Option<u64>,
+    cards: bool,
     colors: &Colors,
     window: &mut Window,
 ) {
@@ -331,11 +337,32 @@ fn paint_commands(
         };
         let top = origin.y + cell_height * first as f32;
         let height = cell_height * (last - first + 1) as f32;
-        if command.starts && first > 0 {
+        if command.starts && (first > 0 || cards) {
             window.paint_quad(fill(
                 Bounds::new(point(origin.x, top), size(width, px(1.))),
-                colors.divider.opacity(0.7),
+                colors.divider.opacity(if cards { 1. } else { 0.7 }),
             ));
+        }
+        if cards {
+            // Warp-style block: its prompt and command line on a tinted
+            // header, a line under the last block (above the editor).
+            let header = command
+                .output
+                .and_then(|o| (command.top..o).filter_map(shown).last())
+                .map_or(last, |at| at.max(first));
+            window.paint_quad(fill(
+                Bounds::new(
+                    point(origin.x, top + px(1.)),
+                    size(width, cell_height * (header - first + 1) as f32 - px(1.)),
+                ),
+                colors.foreground.opacity(0.035),
+            ));
+            if !command.running {
+                window.paint_quad(fill(
+                    Bounds::new(point(origin.x, top + height - px(1.)), size(width, px(1.))),
+                    colors.divider,
+                ));
+            }
         }
         let is_selected = selected == Some(command.id);
         if is_selected {

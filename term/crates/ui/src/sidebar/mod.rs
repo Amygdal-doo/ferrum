@@ -293,6 +293,7 @@ impl TermView {
         let tabs = self.app.ui.tab_configs.clone();
         let hosts: Vec<String> = self.app.ssh.hosts().into_iter().map(|h| h.name).collect();
         let folders = self.app.folders_enabled();
+        let cwd = self.app.current_cwd();
         PopoverMenu::new(id)
             .anchor(gpui::Anchor::TopRight)
             .trigger(ferrum_ui::title_button(
@@ -305,6 +306,15 @@ impl TermView {
                 let recent = recent.clone();
                 let tabs = tabs.clone();
                 let hosts = hosts.clone();
+                // Looked up as the menu opens, not on every frame.
+                let installed: Vec<bool> = agents::MENU_AGENTS
+                    .iter()
+                    .map(|(_, program)| ferrum_ui::integrations::find_executable(program).is_some())
+                    .collect();
+                let worktrees = cwd
+                    .as_deref()
+                    .map(|cwd| crate::worktree::list(std::path::Path::new(cwd)))
+                    .unwrap_or_default();
                 Some(ContextMenu::build(window, cx, move |mut menu, _, _| {
                     let on = |f: MenuAction| {
                         let weak = weak.clone();
@@ -319,22 +329,27 @@ impl TermView {
                             }
                         }
                     };
-                    menu = menu.icon_entry(
-                        "Terminal",
-                        IconName::Terminal,
-                        on(Box::new(|view, _, _| view.app.new_terminal())),
-                    );
-                    menu = menu.header("Agent");
-                    for (title, line) in agents::PRESETS {
-                        menu = menu
-                            .entry(
+                    menu = menu
+                        .icon_entry(
+                            "Terminal",
+                            IconName::Terminal,
+                            on(Box::new(|view, _, _| view.app.new_terminal())),
+                        )
+                        .with_keys("⌘T");
+                    menu = menu.header("Start an agent");
+                    for ((title, line), here) in agents::MENU_AGENTS.into_iter().zip(&installed) {
+                        menu = if *here {
+                            menu.entry(
                                 title,
                                 None,
                                 on(Box::new(move |view, _, cx| {
                                     view.launch_agent(line, false, cx)
                                 })),
                             )
-                            .with_logo(ferrum_ui::AgentLogo::for_program(line));
+                        } else {
+                            menu.disabled_entry(title).with_badge("not installed")
+                        }
+                        .with_logo(ferrum_ui::AgentLogo::for_program(line));
                     }
                     for line in &recent {
                         let line = line.clone();
@@ -373,7 +388,23 @@ impl TermView {
                             }
                         }
                     }
-                    menu = menu.separator();
+                    menu = menu
+                        .separator()
+                        .icon_entry(
+                            "New file…",
+                            IconName::FilePlus,
+                            on(Box::new(|view, window, cx| {
+                                view.begin_prompt(Prompt::NewFile, window, cx)
+                            })),
+                        )
+                        .icon_entry(
+                            "Open file…",
+                            IconName::File,
+                            on(Box::new(|view, window, cx| {
+                                view.begin_prompt(Prompt::OpenFile, window, cx)
+                            })),
+                        )
+                        .separator();
                     if folders {
                         menu = menu.icon_entry(
                             "New folder…",
@@ -394,14 +425,25 @@ impl TermView {
                             })),
                         );
                     }
-                    menu.icon_entry(
+                    menu = menu.icon_entry(
                         "New worktree…",
                         IconName::GitBranch,
                         on(Box::new(|view, window, cx| {
                             view.begin_prompt(Prompt::Worktree, window, cx)
                         })),
-                    )
-                    .icon_entry(
+                    );
+                    // The main checkout is where the pane already is.
+                    for (dir, branch) in worktrees.iter().skip(1).take(8) {
+                        let dir = dir.clone();
+                        menu = menu.icon_entry(
+                            format!("Open worktree: {branch}"),
+                            IconName::GitMerge,
+                            on(Box::new(move |view, _, _| {
+                                view.app.new_tab(Some(dir.clone()))
+                            })),
+                        );
+                    }
+                    menu.icon_entry(
                         "New tab config…",
                         IconName::Plus,
                         on(Box::new(|view, window, cx| {
@@ -410,12 +452,13 @@ impl TermView {
                     )
                     .separator()
                     .entry(
-                        "New session",
+                        "New session (space)",
                         None,
                         on(Box::new(|view, _, _| {
                             view.app.shortcut(crate::input::Shortcut::NewSession, None)
                         })),
                     )
+                    .with_keys("⌘N")
                 }))
             })
     }
@@ -454,6 +497,17 @@ impl TermView {
         let text = match prompt {
             Prompt::RenameFolder(id) => self.app.folders.get(id).map(|f| f.name.clone()),
             Prompt::FolderPath(id) => self.app.folders.get(id).and_then(|f| f.path.clone()),
+            Prompt::RenameTab => self.rename_target.as_deref().and_then(|id| {
+                let windows = self.app.sessions.iter().flat_map(|s| &s.windows);
+                if let Some(w) = windows.clone().find(|w| w.id.to_string() == id) {
+                    return Some(crate::view::tab_label(w, 80));
+                }
+                self.app
+                    .sessions
+                    .iter()
+                    .find(|s| s.id.to_string() == id)
+                    .map(|s| session_name(&s.name))
+            }),
             _ => None,
         };
         let input = cx.new(|cx| {
@@ -472,7 +526,7 @@ impl TermView {
                         view.end_custom_agent(window, cx);
                         // An empty directory clears a folder's.
                         if !line.is_empty() || matches!(view.prompt, Prompt::FolderPath(_)) {
-                            view.run_prompt(&line, cx);
+                            view.run_prompt(&line, window, cx);
                         }
                     }
                     TextInputEvent::Blurred => view.end_custom_agent(window, cx),
@@ -485,7 +539,7 @@ impl TermView {
         cx.notify();
     }
 
-    fn run_prompt(&mut self, line: &str, cx: &mut Context<Self>) {
+    fn run_prompt(&mut self, line: &str, window: &mut Window, cx: &mut Context<Self>) {
         match self.prompt {
             Prompt::CustomAgent => self.launch_agent(line, true, cx),
             Prompt::Worktree => self.app.new_worktree(line),
@@ -510,6 +564,15 @@ impl TermView {
             Prompt::FolderPath(id) => {
                 self.app.folders.set_path(id, line);
                 self.app.folders.save();
+            }
+            Prompt::NewFile | Prompt::OpenFile => self.open_file_editor(line, window, cx),
+            Prompt::RenameTab => {
+                if let Some(target) = self.rename_target.take() {
+                    self.app.send(ferrumterm_protocol::Request::Rename {
+                        target,
+                        name: line.to_owned(),
+                    });
+                }
             }
         }
         self.after_change(cx);
@@ -590,6 +653,11 @@ pub enum Prompt {
     NewFolder,
     RenameFolder(u64),
     FolderPath(u64),
+    /// Renames `TermView::rename_target`.
+    RenameTab,
+    /// Opens the file editor on a new file / an existing one.
+    NewFile,
+    OpenFile,
 }
 
 impl Prompt {
@@ -600,6 +668,9 @@ impl Prompt {
             Self::TabConfig => "name = command, e.g. dev = npm run dev",
             Self::NewFolder | Self::RenameFolder(_) => "Folder name, e.g. ferrum",
             Self::FolderPath(_) => "Directory, e.g. ~/src/ferrum (empty: none)",
+            Self::RenameTab => "Name, e.g. api server",
+            Self::NewFile => "File, e.g. notes.md or src/new.rs",
+            Self::OpenFile => "File, e.g. README.md or ~/.zshrc",
         }
     }
 
@@ -611,6 +682,9 @@ impl Prompt {
             Self::NewFolder => "New folder in the sidebar",
             Self::RenameFolder(_) => "Rename the folder",
             Self::FolderPath(_) => "Where new terminals in this folder start",
+            Self::RenameTab => "Rename the tab",
+            Self::NewFile => "New file in this pane's folder (saved with ⌘S)",
+            Self::OpenFile => "Edit a file (relative to this pane's folder)",
         }
     }
 }

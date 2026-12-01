@@ -44,6 +44,31 @@ pub(crate) fn rows_above_input(frame: &Frame, visible: Vec<u16>, slots: usize) -
     rows
 }
 
+/// A blank row painted above the output of a pane whose output grows from
+/// the bottom (see [`from_bottom`]); not a frame row.
+pub(crate) const BLANK: u16 = u16::MAX;
+
+/// `rows` (top to bottom, at most `slots` of them) moved to the bottom of
+/// the pane, as in Warp: the empty rows after the output are dropped and as
+/// many [`BLANK`] rows put before it, so the newest output sits just above
+/// the editor (or the prompt). Full-screen programs and a pane scrolled
+/// back are left alone.
+#[must_use]
+pub(crate) fn from_bottom(frame: &Frame, mut rows: Vec<u16>, slots: usize) -> Vec<u16> {
+    if frame.alt_screen || frame.display_offset != 0 {
+        return rows;
+    }
+    let cursor = frame.cursor.map(|c| c.row);
+    while let Some(&last) = rows.last() {
+        if Some(last) == cursor || !frame.line_text(usize::from(last)).is_empty() {
+            break;
+        }
+        rows.pop();
+    }
+    let pad = slots.saturating_sub(rows.len());
+    std::iter::repeat_n(BLANK, pad).chain(rows).collect()
+}
+
 /// The command frame row `row` belongs to.
 #[must_use]
 pub(crate) fn at_row(frame: &Frame, row: u16) -> Option<&CommandMark> {
@@ -196,5 +221,35 @@ mod tests {
         // Scrolled back: the top of what is shown.
         let scrolled = frame(30, 4, Vec::new());
         assert_eq!(rows_above_input(&scrolled, all, 3), vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn output_moves_to_the_bottom() {
+        // Text on rows 0-2, the cursor on row 3, rows 4-7 empty.
+        let mut f = frame(0, 0, Vec::new());
+        for row in 0..3 {
+            f.lines[row] = vec![ferrumterm_protocol::Span {
+                t: format!("line {row}"),
+                ..Default::default()
+            }];
+        }
+        f.cursor = Some(ferrumterm_protocol::Cursor {
+            row: 3,
+            col: 0,
+            shape: ferrumterm_protocol::CursorShape::Block,
+        });
+        let all = (0..8).collect::<Vec<u16>>();
+        let b = BLANK;
+        assert_eq!(
+            from_bottom(&f, all.clone(), 8),
+            vec![b, b, b, b, 0, 1, 2, 3]
+        );
+        // Above the editor (no cursor among the rows): just the text.
+        assert_eq!(from_bottom(&f, vec![0, 1, 2], 5), vec![b, b, 0, 1, 2]);
+        // A full-screen program or a pane scrolled back is left alone.
+        f.alt_screen = true;
+        assert_eq!(from_bottom(&f, all.clone(), 8), all);
+        let scrolled = frame(30, 4, Vec::new());
+        assert_eq!(from_bottom(&scrolled, all.clone(), 8), all);
     }
 }

@@ -6,6 +6,21 @@ use ferrumterm_protocol::{BlockInfo, SessionInfo};
 /// Menu entries of the "New agent" button: (title, command line).
 pub const PRESETS: [(&str, &str); 2] = [("Claude Code", "claude"), ("Codex", "codex")];
 
+/// Agents the "+" menu offers, (title, program); ones not installed are
+/// shown greyed out.
+pub const MENU_AGENTS: [(&str, &str); 10] = [
+    ("Claude Code", "claude"),
+    ("Codex", "codex"),
+    ("OpenCode", "opencode"),
+    ("Gemini CLI", "gemini"),
+    ("Qwen Code", "qwen"),
+    ("Cursor", "cursor-agent"),
+    ("Amp", "amp"),
+    ("Goose", "goose"),
+    ("Aider", "aider"),
+    ("Crush", "crush"),
+];
+
 pub use ferrumterm_protocol::agents::program_name;
 use ferrumterm_protocol::agents::{KNOWN, agent_of_command};
 

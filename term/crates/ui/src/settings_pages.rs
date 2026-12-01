@@ -493,6 +493,69 @@ impl Render for TerminalSettingsView {
                     })),
             )
             .child(
+                Section::new("Style")
+                    .row(
+                        Row::new("terminal-style", "Terminal style")
+                            .detail(
+                                "Warp: commands typed in an editor at the bottom, output growing \
+                                 up from it, each command a card. Classic: the shell's own line, \
+                                 output from the top. The switches below fine-tune it.",
+                            )
+                            .control(select(
+                                "terminal-style-select",
+                                &["Warp", "Classic"],
+                                usize::from(!s.input_editor),
+                                |i, _, cx| {
+                                    let warp = i == 0;
+                                    settings::update(|s| {
+                                        s.input_editor = warp;
+                                        s.output_from_bottom = warp;
+                                        s.block_cards = warp;
+                                    });
+                                    cx.refresh_windows();
+                                },
+                                window,
+                                cx,
+                            )),
+                    )
+                    .row(switch_row(
+                        "input-editor",
+                        "Command editor",
+                        Some(
+                            "At a prompt, type commands in an editor at the bottom of the pane, \
+                             as in Warp: select with Shift+arrows and the mouse, ⇧⏎ for a new \
+                             line, ↑ for history; Tab hands the command to the shell to complete. \
+                             Needs shell integration.",
+                        ),
+                        s.input_editor,
+                        |s, on| s.input_editor = on,
+                    ))
+                    .row(switch_row(
+                        "output-from-bottom",
+                        "Output from the bottom",
+                        Some(
+                            "New output appears just above the editor and pushes older output \
+                             up, as in Warp. Off: it starts at the top, as in a classic terminal.",
+                        ),
+                        s.output_from_bottom,
+                        |s, on| s.output_from_bottom = on,
+                    ))
+                    .row(switch_row(
+                        "block-cards",
+                        "Commands as cards",
+                        Some("Each command with its output on its own card; click one to select it."),
+                        s.block_cards,
+                        |s, on| s.block_cards = on,
+                    ))
+                    .row(switch_row(
+                        "welcome-card",
+                        "Welcome card",
+                        Some("Shortcuts for a new terminal session above its first command."),
+                        s.welcome_card,
+                        |s, on| s.welcome_card = on,
+                    )),
+            )
+            .child(
                 Section::new("Shell")
                     .row(
                         Row::new("startup", "Startup command")
@@ -508,18 +571,6 @@ impl Render for TerminalSettingsView {
                         ),
                         s.shell_integration,
                         |s, on| s.shell_integration = on,
-                    ))
-                    .row(switch_row(
-                        "input-editor",
-                        "Command editor",
-                        Some(
-                            "At a prompt, type commands in an editor at the bottom of the pane, \
-                             as in Warp: select with Shift+arrows and the mouse, ⇧⏎ for a new \
-                             line, ↑ for history; Tab hands the command to the shell to complete. \
-                             Needs shell integration.",
-                        ),
-                        s.input_editor,
-                        |s, on| s.input_editor = on,
                     ))
                     .footnote(
                         "Executable and arguments; quotes group arguments. Applies to new \

@@ -32,6 +32,9 @@ pub struct ConfigFile {
     pub theme: Option<String>,
     pub shell_integration: Option<bool>,
     pub input_editor: Option<bool>,
+    pub output_from_bottom: Option<bool>,
+    pub block_cards: Option<bool>,
+    pub welcome_card: Option<bool>,
 }
 
 /// `option_as_meta`: `true` / `false`, or `"auto"`, `"left"`, `"right"`.
@@ -104,6 +107,15 @@ impl ConfigFile {
         if let Some(on) = self.input_editor {
             settings.input_editor = on;
         }
+        if let Some(on) = self.output_from_bottom {
+            settings.output_from_bottom = on;
+        }
+        if let Some(on) = self.block_cards {
+            settings.block_cards = on;
+        }
+        if let Some(on) = self.welcome_card {
+            settings.welcome_card = on;
+        }
     }
 }
 
@@ -170,6 +182,13 @@ pub fn render(settings: &TermSettings) -> String {
         "# Type commands in FerrumTerm's editor at the bottom of the pane (Warp-style);".to_owned(),
         "# false: in the shell's own line.".to_owned(),
         format!("input_editor = {}", settings.input_editor),
+        "# Output grows from the bottom, just above the editor (Warp-style); false: from the top."
+            .to_owned(),
+        format!("output_from_bottom = {}", settings.output_from_bottom),
+        "# Each command and its output as a card.".to_owned(),
+        format!("block_cards = {}", settings.block_cards),
+        "# The \"New terminal session\" card with shortcuts in a new pane.".to_owned(),
+        format!("welcome_card = {}", settings.welcome_card),
     ];
     let mut text = lines.join("\n");
     text.push('\n');
@@ -213,6 +232,9 @@ mod tests {
             theme: "nord".into(),
             shell_integration: false,
             input_editor: false,
+            output_from_bottom: false,
+            block_cards: false,
+            welcome_card: false,
             ..TermSettings::default()
         };
         let text = render(&settings);

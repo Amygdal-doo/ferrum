@@ -6,29 +6,113 @@ use ferrum_ui::components::IconName;
 use ferrum_ui::gpui::{self, Hsla};
 use ferrumterm_protocol::WindowInfo;
 
-/// Icons offered for a tab: (key, label, icon).
-pub const ICONS: [(&str, &str, IconName); 20] = [
-    ("terminal", "Terminal", IconName::Terminal),
-    ("code", "Code", IconName::Code),
-    ("server", "Server", IconName::Server),
-    ("git", "Git", IconName::GitBranch),
-    ("agent", "Agent", IconName::Sparkle),
-    ("database", "Database", IconName::DatabaseZap),
-    ("box", "Container", IconName::Box),
-    ("build", "Build", IconName::Hammer),
-    ("debug", "Debug", IconName::Debug),
-    ("web", "Web", IconName::Public),
-    ("rocket", "Deploy", IconName::Rocket),
-    ("test", "Tests", IconName::Flask),
-    ("cpu", "System", IconName::Cpu),
-    ("zap", "Fast", IconName::Zap),
-    ("star", "Star", IconName::Star),
-    ("flame", "Hot", IconName::Flame),
-    ("cloud", "Cloud", IconName::Cloud),
-    ("monitor", "Monitor", IconName::Monitor),
-    ("heart", "Favourite", IconName::Heart),
-    ("logs", "Logs", IconName::File),
+/// An icon offered for a tab: (key, label, icon).
+pub type TabIcon = (&'static str, &'static str, IconName);
+
+/// Icons offered for a tab, by group (Lucide, like the rest of Ferrum's
+/// icons): (group, [(key, label, icon)]). Keys are saved; never rename one.
+pub const ICON_GROUPS: &[(&str, &[TabIcon])] = &[
+    (
+        "Development",
+        &[
+            ("terminal", "Terminal", IconName::Terminal),
+            ("code", "Code", IconName::Code),
+            ("braces", "Braces", IconName::Braces),
+            ("file-code", "Source file", IconName::FileCode),
+            ("git", "Git", IconName::GitBranch),
+            ("merge", "Merge", IconName::GitMerge),
+            ("build", "Build", IconName::Hammer),
+            ("wrench", "Tools", IconName::Wrench),
+            ("debug", "Debug", IconName::Debug),
+            ("test", "Tests", IconName::Flask),
+            ("test-tube", "Test tube", IconName::TestTube),
+            ("binary", "Binary", IconName::Binary),
+            ("puzzle", "Plugin", IconName::Puzzle),
+            ("logs", "Logs", IconName::File),
+            ("notebook", "Notes", IconName::Notebook),
+        ],
+    ),
+    (
+        "Infrastructure",
+        &[
+            ("server", "Server", IconName::Server),
+            ("database", "Database", IconName::DatabaseZap),
+            ("box", "Container", IconName::Box),
+            ("container", "Containers", IconName::Container),
+            ("package", "Package", IconName::Package),
+            ("layers", "Layers", IconName::Layers),
+            ("network", "Network", IconName::Network),
+            ("hard-drive", "Disk", IconName::HardDrive),
+            ("cloud", "Cloud", IconName::Cloud),
+            ("web", "Web", IconName::Public),
+            ("wifi", "Wi-Fi", IconName::Wifi),
+            ("cpu", "System", IconName::Cpu),
+            ("monitor", "Monitor", IconName::Monitor),
+            ("smartphone", "Mobile", IconName::Smartphone),
+            ("apple", "Apple", IconName::Apple),
+            ("activity", "Activity", IconName::Activity),
+            ("dashboard", "Dashboard", IconName::Dashboard),
+            ("chart", "Chart", IconName::ChartLine),
+            ("shield", "Security", IconName::Shield),
+            ("key", "Keys", IconName::Key),
+            ("rocket", "Deploy", IconName::Rocket),
+        ],
+    ),
+    (
+        "Agents and people",
+        &[
+            ("agent", "Agent", IconName::Sparkle),
+            ("bot", "Bot", IconName::Bot),
+            ("brain", "Brain", IconName::Brain),
+            ("users", "Team", IconName::Users),
+            ("mail", "Mail", IconName::Mail),
+            ("chat", "Chat", IconName::MessageSquare),
+            ("calendar", "Calendar", IconName::Calendar),
+            ("cart", "Shop", IconName::ShoppingCart),
+            ("dollar", "Money", IconName::Dollar),
+            ("book", "Docs", IconName::BookOpen),
+            ("house", "Home", IconName::House),
+        ],
+    ),
+    (
+        "Fun",
+        &[
+            ("zap", "Fast", IconName::Zap),
+            ("star", "Star", IconName::Star),
+            ("flame", "Hot", IconName::Flame),
+            ("heart", "Favourite", IconName::Heart),
+            ("coffee", "Coffee", IconName::Coffee),
+            ("music", "Music", IconName::Music),
+            ("game", "Game", IconName::Gamepad),
+            ("lightbulb", "Idea", IconName::Lightbulb),
+            ("target", "Target", IconName::Target),
+            ("trophy", "Trophy", IconName::Trophy),
+            ("flag", "Flag", IconName::Flag),
+            ("gem", "Gem", IconName::Gem),
+            ("crown", "Crown", IconName::Crown),
+            ("leaf", "Leaf", IconName::Leaf),
+            ("sun", "Sun", IconName::Sun),
+            ("moon", "Moon", IconName::Moon),
+            ("snowflake", "Snow", IconName::Snowflake),
+            ("anchor", "Anchor", IconName::Anchor),
+            ("compass", "Compass", IconName::Compass),
+            ("pin", "Pin", IconName::MapPin),
+            ("camera", "Camera", IconName::Camera),
+            ("palette", "Design", IconName::Palette),
+            ("feather", "Feather", IconName::Feather),
+            ("telescope", "Research", IconName::Telescope),
+            ("cat", "Cat", IconName::Cat),
+            ("dog", "Dog", IconName::Dog),
+            ("ghost", "Ghost", IconName::Ghost),
+            ("skull", "Danger", IconName::Skull),
+        ],
+    ),
 ];
+
+/// Every icon of [`ICON_GROUPS`].
+pub fn icons() -> impl Iterator<Item = &'static TabIcon> {
+    ICON_GROUPS.iter().flat_map(|(_, icons)| icons.iter())
+}
 
 /// Colours offered for a tab: (key, label, `0xRRGGBB`).
 pub const COLORS: [(&str, &str, u32); 9] = [
@@ -103,7 +187,7 @@ impl TabStyle {
         let d = Self::default();
         Some(Self {
             icon: icon
-                .filter(|i| ICONS.iter().any(|(k, ..)| k == i))
+                .filter(|i| icons().any(|(k, ..)| k == i))
                 .map_or(d.icon, str::to_owned),
             color: color
                 .filter(|c| COLORS.iter().any(|(k, ..)| k == c))
@@ -113,8 +197,7 @@ impl TabStyle {
 
     #[must_use]
     pub fn icon_name(&self) -> IconName {
-        ICONS
-            .iter()
+        icons()
             .find(|(k, ..)| *k == self.icon)
             .map_or(IconName::Terminal, |(.., i)| *i)
     }
@@ -139,5 +222,11 @@ mod tests {
         assert_eq!(s.icon, "terminal");
         assert_eq!(s.color, "red");
         assert_eq!(s.icon_name(), IconName::Terminal);
+    }
+
+    #[test]
+    fn icon_keys_are_unique() {
+        let keys: std::collections::HashSet<_> = icons().map(|(k, ..)| k).collect();
+        assert_eq!(keys.len(), icons().count());
     }
 }

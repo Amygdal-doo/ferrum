@@ -36,6 +36,7 @@ mod config;
 mod connection;
 mod dialogs;
 mod events;
+mod file_editor;
 mod find;
 mod folders;
 mod git_pane;

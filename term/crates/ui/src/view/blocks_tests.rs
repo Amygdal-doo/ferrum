@@ -165,7 +165,13 @@ fn commands_fold_copy_run_again_and_jump(cx: &mut TestAppContext) {
     let (x, y) = term.read_with(cx, |t, _| {
         let &(_, x, y, _, _) = t.app.panes.iter().find(|p| p.0 == block).expect("pane");
         let cell = f32::from(t.metrics.expect("metrics").cell_height);
-        (x + 20., y + cell * (f32::from(printf.bottom) + 0.5))
+        // Where the row is drawn (output may grow from the bottom).
+        let at = t
+            .row_maps
+            .get(&block)
+            .and_then(|rows| rows.iter().position(|r| *r == printf.bottom))
+            .unwrap_or(usize::from(printf.bottom));
+        (x + 20., y + cell * (at as f32 + 0.5))
     });
     term.update(cx, |t, _| {
         assert!(t.hover_command(x, y));

@@ -22,6 +22,9 @@ mod search;
 #[cfg(test)]
 mod search_tests;
 mod stale_server;
+mod tab_menu;
+pub(crate) use tab_menu::MoreEntries;
+mod welcome;
 
 use crate::app::{App, UiEvent};
 use crate::events::TermViewEvent;
@@ -98,6 +101,12 @@ pub struct TermView {
     pub(crate) prompt: crate::sidebar::Prompt,
     /// Terminal to put into the folder the "New folder…" prompt creates.
     pub(crate) pending_folder_item: Option<String>,
+    /// The tab (`w3`) or session (`s2`) the "Rename…" prompt renames.
+    pub(crate) rename_target: Option<String>,
+    /// The tab whose icon picker is open (see `tab_menu`).
+    pub(crate) icon_picker: Option<String>,
+    /// The small file editor beside the terminal (see `file_editor`).
+    pub(crate) file_editor: Option<crate::file_editor::FileEditor>,
     /// Font the cell metrics were measured with.
     pub(crate) font_key: Option<(f32, gpui::SharedString)>,
     /// FerrumGIT beside the terminal (desktop window only).
@@ -220,6 +229,9 @@ impl TermView {
             stale_server: None,
             prompt: crate::sidebar::Prompt::default(),
             pending_folder_item: None,
+            rename_target: None,
+            icon_picker: None,
+            file_editor: None,
             font_key: None,
             git: None,
             agent,
@@ -608,10 +620,11 @@ impl TermView {
         self.maybe_start_drag_scroll(cx);
     }
 
-    fn mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn mouse_up(&mut self, event: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.selecting) {
             return;
         }
+        let at = (f32::from(event.position.x), f32::from(event.position.y));
         self.drag_pointer = None;
         if let Some(frame) = self
             .selection
@@ -635,9 +648,15 @@ impl TermView {
                 }
             }
             Some(s) => {
-                let (block, at) = (s.block, s.anchor);
+                let (block, cell) = (s.block, s.anchor);
                 self.clear_selection();
-                self.click_to_move(block, at);
+                // A click on a command's card selects it, as in Warp.
+                if crate::settings::get().block_cards {
+                    self.selected_command = self
+                        .command_under(at.0, at.1)
+                        .filter(|(_, id)| self.finished_command(block, *id));
+                }
+                self.click_to_move(block, cell);
             }
             None => self.clear_selection(),
         }
@@ -680,11 +699,21 @@ impl TermView {
             f32::from(metrics.cell_height),
         );
         // The frame row shown there (collapsed outputs are left out); below
-        // the last one, the last.
+        // the last one, the last; in the blank rows above the output (it
+        // grows from the bottom), the first.
         let at = usize::try_from(cell.row).unwrap_or(0);
+        let shown = self.row_maps.get(&pane.0);
+        let real = |r: &&u16| **r != crate::blocks::BLANK;
         let row = self
             .frame_row(pane.0, at)
-            .or_else(|| self.row_maps.get(&pane.0).and_then(|r| r.last().copied()))
+            .or_else(|| {
+                let rows = shown?;
+                if rows.get(at).is_some() {
+                    rows.iter().find(real).copied()
+                } else {
+                    rows.iter().rev().find(real).copied()
+                }
+            })
             .map_or(cell.row, i64::from);
         let row = self.line_at(pane.0, row);
         Some((pane.0, Cell { row, ..cell }))

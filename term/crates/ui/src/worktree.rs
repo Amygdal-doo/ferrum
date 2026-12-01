@@ -1,4 +1,5 @@
-//! "New worktree…": a git worktree for a branch, next to the repository.
+//! "New worktree…": a git worktree for a branch, next to the repository;
+//! "Open worktree": the repository's worktrees, to open a tab in.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -74,9 +75,50 @@ pub fn create(cwd: &Path, branch: &str) -> Result<PathBuf, String> {
     result.map(|_| target)
 }
 
+/// The worktrees of the repository holding `cwd` (the main one first), as
+/// (folder, branch; `detached` without one). Empty outside a repository.
+#[must_use]
+pub fn list(cwd: &Path) -> Vec<(PathBuf, String)> {
+    git(cwd, &["worktree", "list", "--porcelain"])
+        .map(|out| parse_list(&out))
+        .unwrap_or_default()
+}
+
+fn parse_list(porcelain: &str) -> Vec<(PathBuf, String)> {
+    let mut out = Vec::new();
+    for entry in porcelain.split("\n\n") {
+        let mut folder = None;
+        let mut branch = "detached".to_owned();
+        for line in entry.lines() {
+            if let Some(path) = line.strip_prefix("worktree ") {
+                folder = Some(PathBuf::from(path));
+            } else if let Some(name) = line.strip_prefix("branch ") {
+                branch = name.strip_prefix("refs/heads/").unwrap_or(name).to_owned();
+            }
+        }
+        out.extend(folder.map(|f| (f, branch)));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn worktree_lists_parse() {
+        let text = "worktree /src/app\nHEAD 1\nbranch refs/heads/main\n\n\
+                    worktree /src/app-login\nHEAD 2\nbranch refs/heads/feature/login\n\n\
+                    worktree /src/app-x\nHEAD 3\ndetached\n";
+        assert_eq!(
+            parse_list(text),
+            vec![
+                (PathBuf::from("/src/app"), "main".to_owned()),
+                (PathBuf::from("/src/app-login"), "feature/login".to_owned()),
+                (PathBuf::from("/src/app-x"), "detached".to_owned()),
+            ]
+        );
+    }
 
     #[test]
     fn folder_names() {

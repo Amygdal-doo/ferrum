@@ -41,7 +41,7 @@ impl TermView {
     /// collapsed outputs are left out, see `paint`).
     pub(crate) fn frame_row(&self, block: BlockId, at: usize) -> Option<u16> {
         match self.row_maps.get(&block) {
-            Some(rows) => rows.get(at).copied(),
+            Some(rows) => rows.get(at).copied().filter(|r| *r != blocks::BLANK),
             None => u16::try_from(at).ok(),
         }
     }
@@ -54,6 +54,12 @@ impl TermView {
         }
         self.hovered_command = under;
         true
+    }
+
+    /// Whether command `id` of `block` is done (a card that can be selected).
+    pub(crate) fn finished_command(&self, block: BlockId, id: u64) -> bool {
+        self.command(block, id)
+            .is_some_and(|c| !c.running && c.output.is_some())
     }
 
     fn command(&self, block: BlockId, id: u64) -> Option<&CommandMark> {

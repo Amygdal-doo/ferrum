@@ -45,7 +45,8 @@ impl Render for DraggedTerminal {
 type Act = Box<dyn Fn(&mut TermView, &mut Window, &mut Context<TermView>)>;
 
 impl TermView {
-    /// `row` made draggable into folders, with a "Move to folder" menu.
+    /// `row` with its tab menu (see `view::tab_menu`) and, with folders on,
+    /// draggable into folders, with "Move to folder" in the menu.
     pub(crate) fn folder_item(
         &self,
         id: String,
@@ -54,7 +55,7 @@ impl TermView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if !self.app.folders_enabled() {
-            return row;
+            return self.tab_menu(id, row, None, cx);
         }
         let weak = cx.weak_entity();
         let folders: Vec<(u64, String)> = self
@@ -72,59 +73,56 @@ impl TermView {
         let row = div()
             .id(SharedString::from(format!("drag-{id}")))
             .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
-            .child(row);
-        right_click_menu(SharedString::from(format!("terminal-menu-{id}")))
-            .trigger(move |_, _, _| row)
-            .menu(move |window, cx| {
-                let (weak, folders, id) = (weak.clone(), folders.clone(), id.clone());
-                ContextMenu::build(window, cx, move |mut menu, _, _| {
-                    let on = |f: Act| {
-                        let weak = weak.clone();
-                        move |window: &mut Window, cx: &mut gpui::App| {
-                            if let Err(error) = weak.update(cx, |view, cx| {
-                                f(view, window, cx);
-                                view.after_change(cx);
-                            }) {
-                                tracing::debug!(%error, "terminal view closed before the menu ran");
-                            }
-                        }
-                    };
-                    menu = menu.header("Move to folder");
-                    for (folder, name) in &folders {
-                        let (folder, item) = (*folder, id.clone());
-                        menu = if current == Some(folder) {
-                            menu.disabled_entry(format!("{name} ✓"))
-                        } else {
-                            menu.icon_entry(
-                                name.clone(),
-                                IconName::Folder,
-                                on(Box::new(move |view, _, _| {
-                                    view.move_to_folder(&item, Some(folder))
-                                })),
-                            )
-                        };
+            .child(row)
+            .into_any_element();
+        let item = id.clone();
+        let more: crate::view::MoreEntries = std::rc::Rc::new(move |mut menu: ContextMenu| {
+            let on = |f: Act| {
+                let weak = weak.clone();
+                move |window: &mut Window, cx: &mut gpui::App| {
+                    if let Err(error) = weak.update(cx, |view, cx| {
+                        f(view, window, cx);
+                        view.after_change(cx);
+                    }) {
+                        tracing::debug!(%error, "terminal view closed before the menu ran");
                     }
-                    let item = id.clone();
-                    menu = menu.icon_entry(
-                        "New folder…",
-                        IconName::Plus,
-                        on(Box::new(move |view, window, cx| {
-                            view.pending_folder_item = Some(item.clone());
-                            view.begin_prompt(Prompt::NewFolder, window, cx);
+                }
+            };
+            menu = menu.header("Move to folder");
+            for (folder, name) in &folders {
+                let (folder, item) = (*folder, item.clone());
+                menu = if current == Some(folder) {
+                    menu.disabled_entry(format!("{name} ✓"))
+                } else {
+                    menu.icon_entry(
+                        name.clone(),
+                        IconName::Folder,
+                        on(Box::new(move |view, _, _| {
+                            view.move_to_folder(&item, Some(folder))
                         })),
-                    );
-                    if current.is_some() {
-                        let item = id.clone();
-                        menu = menu.separator().entry(
-                            "Remove from folder",
-                            None,
-                            on(Box::new(move |view, _, _| view.move_to_folder(&item, None))),
-                        );
-                    }
-                    menu
-                })
-            })
-            .into_any_element()
+                    )
+                };
+            }
+            let new_in = item.clone();
+            menu = menu.icon_entry(
+                "New folder…",
+                IconName::Plus,
+                on(Box::new(move |view, window, cx| {
+                    view.pending_folder_item = Some(new_in.clone());
+                    view.begin_prompt(Prompt::NewFolder, window, cx);
+                })),
+            );
+            if current.is_some() {
+                let out = item.clone();
+                menu = menu.separator().entry(
+                    "Remove from folder",
+                    None,
+                    on(Box::new(move |view, _, _| view.move_to_folder(&out, None))),
+                );
+            }
+            menu
+        });
+        self.tab_menu(id, row, Some(more), cx)
     }
 
     pub(crate) fn move_to_folder(&mut self, item: &str, folder: Option<u64>) {

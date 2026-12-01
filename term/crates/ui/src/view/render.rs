@@ -83,24 +83,30 @@ impl TermView {
             for window in &session.windows {
                 let active = window.id == session.active_window;
                 let chip = self.tab_chip(window, cx);
+                let menu_id = window.id.to_string();
                 tabs.push(
                     h_flex()
                         .h_full()
                         .gap(px(1.))
                         .child(chip)
-                        .child(self.tab(
-                            ElementId::Name(format!("window-{}", window.id).into()),
-                            tab_label(window, label_len),
-                            active,
-                            if active {
-                                colors.text
-                            } else {
-                                colors.text_muted
-                            },
-                            min_width,
-                            TabKind::Window(window.id.to_string()),
-                            cx,
-                        ))
+                        .child({
+                            let tab = self
+                                .tab(
+                                    ElementId::Name(format!("window-{}", window.id).into()),
+                                    tab_label(window, label_len),
+                                    active,
+                                    if active {
+                                        colors.text
+                                    } else {
+                                        colors.text_muted
+                                    },
+                                    min_width,
+                                    TabKind::Window(window.id.to_string()),
+                                    cx,
+                                )
+                                .into_any_element();
+                            self.tab_menu(menu_id, tab, None, cx)
+                        })
                         .id(ElementId::Name(format!("tab-group-{}", window.id).into())),
                 );
             }
@@ -239,16 +245,13 @@ impl TermView {
     }
 
     /// The button before a tab's name: its icon in its colour; click it to
-    /// pick another (the tab itself keeps the normal background).
+    /// pick another (see `tab_menu`; the tab itself keeps the normal
+    /// background).
     pub(crate) fn tab_chip(&self, window: &WindowInfo, cx: &mut Context<Self>) -> impl IntoElement {
-        use crate::tab_style::{COLORS, ICONS, TabStyle};
-        use ferrum_ui::components::{
-            ButtonCommon, Color, ContentButton, ContextMenu, Icon, IconPosition, IconSize,
-            PopoverMenu, Tooltip,
-        };
+        use crate::tab_style::TabStyle;
+        use ferrum_ui::components::{ButtonCommon, Color, ContentButton, Icon, IconSize, Tooltip};
         let window_id = window.id.to_string();
         let custom = self.app.ui.tab_styles.get(&window_id).cloned();
-        let style = custom.clone().unwrap_or_else(|| TabStyle::auto(window));
         // Unstyled tabs show the agent's logo, or the plain `>_` tile.
         let mark = match (&custom, TabStyle::agent_logo(window)) {
             (Some(style), _) => Icon::new(style.icon_name())
@@ -258,67 +261,13 @@ impl TermView {
             (None, Some(logo)) => ferrum_ui::agent_logo(logo, px(15.), cx).into_any_element(),
             (None, None) => ferrum_ui::terminal_tile(px(17.), cx).into_any_element(),
         };
-        let weak = cx.weak_entity();
-        let id = window_id;
-        PopoverMenu::new(SharedString::from(format!("chip-{id}")))
-            .trigger(
-                ContentButton::new(SharedString::from(format!("chip-button-{id}")), mark)
-                    .tooltip(Tooltip::text("Tab icon and colour")),
-            )
-            .menu(move |window, cx| {
-                let weak = weak.clone();
-                let id = id.clone();
-                let current = style.clone();
-                Some(ContextMenu::build(window, cx, move |mut menu, _, _| {
-                    let current = current.clone();
-                    let set = |icon: Option<&'static str>, color: Option<&'static str>| {
-                        let weak = weak.clone();
-                        let id = id.clone();
-                        let current = current.clone();
-                        move |_: &mut Window, cx: &mut gpui::App| {
-                            let _ = weak.update(cx, |view, cx| {
-                                let style = view
-                                    .app
-                                    .ui
-                                    .tab_styles
-                                    .entry(id.clone())
-                                    .or_insert_with(|| current.clone());
-                                if let Some(icon) = icon {
-                                    style.icon = icon.to_owned();
-                                }
-                                if let Some(color) = color {
-                                    style.color = color.to_owned();
-                                }
-                                view.app.ui.save_recent_agents();
-                                cx.notify();
-                            });
-                        }
-                    };
-                    menu = menu.header("Icon");
-                    for (key, label, icon) in ICONS {
-                        menu = menu.icon_entry(label, icon, set(Some(key), None));
-                    }
-                    menu = menu.header("Colour");
-                    for (key, label, _) in COLORS {
-                        menu = menu.toggleable_entry(
-                            label,
-                            current.color == key,
-                            IconPosition::Start,
-                            None,
-                            set(None, Some(key)),
-                        );
-                    }
-                    let weak = weak.clone();
-                    let id = id.clone();
-                    menu.separator().entry("Reset", None, move |_, cx| {
-                        let _ = weak.update(cx, |view, cx| {
-                            view.app.ui.tab_styles.remove(&id);
-                            view.app.ui.save_recent_agents();
-                            cx.notify();
-                        });
-                    })
-                }))
-            })
+        ContentButton::new(SharedString::from(format!("chip-button-{window_id}")), mark)
+            .tooltip(Tooltip::text(
+                "Tab icon and colour (right-click the tab to rename)",
+            ))
+            .on_click(cx.listener(move |view, _, _, cx| {
+                view.pick_tab_icon(window_id.clone(), cx);
+            }))
     }
 
     /// ◧, the Settings gear, ⌘ and + : in the sidebar's title row, or at the start of the
@@ -403,22 +352,22 @@ impl TermView {
             for w in &session.windows {
                 let active = w.id == session.active_window;
                 let kind = TabKind::Window(w.id.to_string());
-                tabs = tabs.child(
-                    ferrum_ui::header_tab(
-                        ElementId::Name(format!("window-{}", w.id).into()),
-                        active,
-                        cx,
-                    )
-                    .pl_0p5()
-                    // No fill: the active tab stands out by its brighter title.
-                    .bg(gpui::transparent_black())
-                    .child(self.tab_chip(w, cx))
-                    .child(tab_label(w, 28))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.app.click_tab(kind.clone());
-                        view.after_change(cx);
-                    })),
-                );
+                let tab = ferrum_ui::header_tab(
+                    ElementId::Name(format!("window-{}", w.id).into()),
+                    active,
+                    cx,
+                )
+                .pl_0p5()
+                // No fill: the active tab stands out by its brighter title.
+                .bg(gpui::transparent_black())
+                .child(self.tab_chip(w, cx))
+                .child(tab_label(w, 28))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.app.click_tab(kind.clone());
+                    view.after_change(cx);
+                }))
+                .into_any_element();
+                tabs = tabs.child(self.tab_menu(w.id.to_string(), tab, None, cx));
             }
             tabs = tabs.child(
                 ferrum_ui::title_button(
@@ -438,6 +387,11 @@ impl TermView {
                 row.when_some(self.project.as_ref(), |row, project| {
                     row.child(div().flex_none().max_w(px(320.)).child(project.bar.clone()))
                 })
+            })
+            // "+" by FerrumGIT's toggles, as in Warp (while the sidebar is
+            // hidden, its own "+" is at the start of this row).
+            .when(sidebar_open, |row| {
+                row.child(self.new_menu("header-new-menu", cx))
             })
             .when(self.options.standalone, |row| {
                 row.child(self.git_toggles(cx))
@@ -556,6 +510,8 @@ impl Render for TermView {
             .bg(palette.background)
             .child(panes_area)
             .children(self.render_command_bars(cx))
+            .children(self.render_welcome(cx))
+            .children(self.render_icon_picker(cx))
             .children(self.render_input_editors(window, cx))
             .children(self.render_find_bar(cx))
             .when_some(self.incompatible.clone(), |area, why| {
@@ -608,6 +564,7 @@ impl Render for TermView {
                     })
                     .gap(ferrum_ui::PANE_GAP)
                     .child(terminal)
+                    .children(self.file_editor_card(cx))
                     .children(self.git_card(cx))
                     .children(self.agent.pane.card(cx)),
             );

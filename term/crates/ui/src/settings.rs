@@ -226,6 +226,14 @@ pub struct TermSettings {
     /// FerrumTerm's editor at the bottom of the pane (as in Warp) instead
     /// of the shell's own line.
     pub input_editor: bool,
+    /// Output grows from the bottom of the pane, just above the command
+    /// editor (as in Warp); `false`: from the top, as in a classic terminal.
+    pub output_from_bottom: bool,
+    /// Each command and its output drawn as a card (as in Warp's blocks).
+    pub block_cards: bool,
+    /// The "New terminal session" card with shortcuts above a new pane's
+    /// output.
+    pub welcome_card: bool,
 }
 
 impl Default for TermSettings {
@@ -249,6 +257,9 @@ impl Default for TermSettings {
             bell: Bell::Visual,
             shell_integration: true,
             input_editor: true,
+            output_from_bottom: true,
+            block_cards: true,
+            welcome_card: true,
         }
     }
 }
