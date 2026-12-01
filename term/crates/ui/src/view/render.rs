@@ -464,7 +464,11 @@ impl Render for TermView {
         }
         // What is on screen in the active window counts as seen (a finished
         // agent there turns idle); machines added in Settings show up.
-        self.app.window_active = window.is_window_active();
+        let was_active = std::mem::replace(&mut self.app.window_active, window.is_window_active());
+        if self.app.window_active && !was_active {
+            // Back in front: the tab takes this window's size again.
+            self.app.sync(self.grid);
+        }
         if self.app.window_active
             && let Some(w) = self.app.window().cloned()
         {

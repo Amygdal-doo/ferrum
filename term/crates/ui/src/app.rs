@@ -467,11 +467,15 @@ impl App {
     }
 
     /// Sizes the visible window to `cells` and subscribes to its blocks.
+    /// Only the active OS window sizes it: two clients showing the same
+    /// tab (FerrumTerm and the one in FerrumLauncher or FerrumIDE) would
+    /// otherwise take the size from each other on every change.
     pub fn sync(&mut self, cells: Option<(u16, u16)>) {
         let Some(w) = self.window().cloned() else {
             return;
         };
         if let Some((cols, rows)) = cells
+            && self.window_active
             && (w.cols, w.rows) != (cols, rows)
         {
             self.send(Request::Resize {
