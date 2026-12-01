@@ -26,6 +26,7 @@ mod search_tests;
 mod stale_server;
 mod status_line;
 mod tab_menu;
+mod toast;
 pub(crate) use tab_menu::MoreEntries;
 mod welcome;
 

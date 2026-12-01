@@ -14,7 +14,7 @@ use ferrum_ui::components::{
 };
 use ferrum_ui::gpui::{AnyElement, Context, ElementId, IntoElement, div, prelude::*, px};
 use ferrum_ui::theme::ActiveTheme;
-use ferrumterm_protocol::{BlockId, CommandInfo, CommandMark, Input, Request, Response};
+use ferrumterm_protocol::{BlockId, CommandInfo, CommandMark, Request, Response};
 
 /// The first server revision with command blocks.
 const BLOCKS_REVISION: u32 = 3;
@@ -117,31 +117,6 @@ impl TermView {
         self.with_output(block, id, |text| {
             UiEvent::Copied(text, "Copied the command's output".into())
         });
-    }
-
-    /// Types the command again at the prompt (clearing what is typed there).
-    pub(crate) fn rerun(&mut self, block: BlockId, id: u64, cx: &mut Context<Self>) {
-        let Some(frame) = self.app.frames.get(&block) else {
-            return;
-        };
-        if frame.commands.iter().any(|c| c.running) {
-            self.app.notify("A command is still running in this pane");
-            self.after_change(cx);
-            return;
-        }
-        let Some(command) = self.command(block, id).map(|c| c.command.clone()) else {
-            return;
-        };
-        self.app.send(Request::Input {
-            target: Some(block.to_string()),
-            input: vec![
-                Input::Key("C-e".into()),
-                Input::Key("C-u".into()),
-                Input::Text(command),
-                Input::Key("Enter".into()),
-            ],
-        });
-        self.after_change(cx);
     }
 
     /// ⌘↑ / ⌘↓: asks for the pane's commands, then scrolls (see `on_commands`).
@@ -294,7 +269,7 @@ impl TermView {
                     ),
                 )
             })
-            .when(foldable && (full || collapsed || cards), |bar| {
+            .when(foldable && !full && (collapsed || cards), |bar| {
                 bar.child(
                     IconButton::new(
                         key("fold"),
@@ -331,11 +306,17 @@ impl TermView {
                         .on_click(cx.listener(move |view, _, _, _| view.copy_output(block, id))),
                 )
             })
-            .when(full && has_command && !command.running, |bar| {
+            .when(full && foldable, |bar| {
                 bar.child(
-                    small(key("rerun"), "Run again")
-                        .tooltip(Tooltip::text("Type the command again and run it"))
-                        .on_click(cx.listener(move |view, _, _, cx| view.rerun(block, id, cx))),
+                    small(key("fold-text"), if collapsed { "Show" } else { "Hide" })
+                        .tooltip(Tooltip::text(if collapsed {
+                            "Show the output"
+                        } else {
+                            "Hide the output"
+                        }))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.toggle_collapsed(block, id, cx);
+                        })),
                 )
             })
             // A failed command offers the agent, hovered or not.

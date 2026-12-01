@@ -476,14 +476,13 @@ impl Render for TermView {
         }
         self.app.ssh.reload_if_changed();
 
-        let status = cx.theme().status().clone();
         let palette = crate::theme::Palette::of(crate::theme::by_id(&settings.theme), cx);
         let message = self
             .app
             .message
             .as_ref()
             .filter(|(_, shown_at)| shown_at.elapsed() < MESSAGE_TTL)
-            .map(|(text, _)| SharedString::from(text.clone()));
+            .map(|(text, _)| text.clone());
         let entity = cx.entity();
         let compact = self.options.compact;
         let sidebar_open = self.app.ui.sidebar_open;
@@ -644,23 +643,7 @@ impl Render for TermView {
             )
             .child(panes)
             .when_some(message, |root, message| {
-                root.child(
-                    div()
-                        .absolute()
-                        .bottom_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(28.))
-                        .px(px(14.))
-                        .flex()
-                        .items_center()
-                        .bg(status.warning_background)
-                        .text_color(status.warning)
-                        .font_ui(cx)
-                        .text_size(px(13.))
-                        .truncate()
-                        .child(message),
-                )
+                root.child(self.render_message(message, cx))
             })
             .when_some(dialog, |root, dialog| root.child(dialog))
             .when_some(self.search.as_ref(), |root, modal| {

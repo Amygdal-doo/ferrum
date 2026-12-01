@@ -134,7 +134,7 @@ pub(super) fn zsh_view<'a>(
 }
 
 #[gpui::test]
-fn commands_fold_copy_run_again_and_jump(cx: &mut TestAppContext) {
+fn commands_fold_copy_and_jump(cx: &mut TestAppContext) {
     if !std::path::Path::new("/bin/zsh").exists() {
         return;
     }
@@ -187,7 +187,7 @@ fn commands_fold_copy_run_again_and_jump(cx: &mut TestAppContext) {
     });
     term.update(cx, |t, cx| t.toggle_collapsed(block, printf.id, cx));
 
-    // Copy its output (from the server), then run it again.
+    // Copy its output (from the server).
     term.update(cx, |t, _| t.copy_output(block, printf.id));
     let mut copied = None;
     for _ in 0..100 {
@@ -199,14 +199,6 @@ fn commands_fold_copy_run_again_and_jump(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(25));
     }
     assert_eq!(copied.as_deref(), Some("a\nb\nc"));
-    term.update(cx, |t, cx| t.rerun(block, printf.id, cx));
-    wait_for(&term, cx, "the command run again", |t| {
-        let c = commands(t);
-        c.iter()
-            .filter(|m| m.command == printf.command && m.exit == Some(0))
-            .count()
-            == 2
-    });
 
     // A long output: ⌘↑ scrolls back to where it starts, ⌘↓ to the bottom.
     term.update(cx, |t, _| typed(t, block, "seq 1 80"));

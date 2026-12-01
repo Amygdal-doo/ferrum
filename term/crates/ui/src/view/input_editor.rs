@@ -286,11 +286,11 @@ impl TermView {
                         .tooltip(ferrum_ui::components::Tooltip::text("Copy the path"))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            let path = view.pane_cwd(block);
+                            let path = view.pane_folder(block);
                             cx.write_to_clipboard(ferrum_ui::gpui::ClipboardItem::new_string(
                                 path.clone(),
                             ));
-                            view.app.notify(format!("Copied {path}"));
+                            view.app.notify(format!("Copied\n{path}"));
                             cx.notify();
                         }))
                         .child(
@@ -381,7 +381,6 @@ impl TermView {
             .into_any_element()
     }
 
-    /// The pane's working directory, `~` for the home folder.
     /// The directory `block`'s shell is in (empty when unknown).
     pub(crate) fn pane_cwd(&self, block: BlockId) -> String {
         self.app
@@ -391,14 +390,13 @@ impl TermView {
             .unwrap_or_default()
     }
 
+    /// The pane's folder as `pwd` prints it (the home folder when unknown).
     pub(super) fn pane_folder(&self, block: BlockId) -> String {
         let cwd = self.pane_cwd(block);
-        match std::env::var("HOME") {
-            Ok(home) if !home.is_empty() && cwd.starts_with(&home) => {
-                format!("~{}", &cwd[home.len()..])
-            }
-            _ if cwd.is_empty() => "~".to_owned(),
-            _ => cwd,
+        if cwd.is_empty() {
+            std::env::var("HOME").unwrap_or_else(|_| "~".to_owned())
+        } else {
+            cwd
         }
     }
 

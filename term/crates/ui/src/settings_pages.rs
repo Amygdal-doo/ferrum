@@ -580,7 +580,7 @@ impl Render for TerminalSettingsView {
                         "Shell integration",
                         Some(
                             "Marks each command in new zsh and fish shells, so its output, \
-                             exit code, copy, run again and ⌘↑ / ⌘↓ work. For bash, add \
+                             exit code, copy, hide and ⌘↑ / ⌘↓ work. For bash, add \
                              eval \"$(fterm shell-integration bash)\" to ~/.bashrc.",
                         ),
                         s.shell_integration,

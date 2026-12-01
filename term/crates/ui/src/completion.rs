@@ -119,10 +119,7 @@ fn rank(name: &str, typed: &str) -> Option<u8> {
 fn sorted(mut ranked: Vec<(u8, Item)>) -> Vec<Item> {
     // `amygdal/` before `amygdal-brain/`.
     let key = |i: &Item| i.name.trim_end_matches('/').to_lowercase();
-    ranked.sort_by(|(ra, a), (rb, b)| {
-        ra.cmp(rb)
-            .then_with(|| key(a).cmp(&key(b)))
-    });
+    ranked.sort_by(|(ra, a), (rb, b)| ra.cmp(rb).then_with(|| key(a).cmp(&key(b))));
     ranked.dedup_by(|(_, a), (_, b)| a.name == b.name);
     ranked
         .into_iter()

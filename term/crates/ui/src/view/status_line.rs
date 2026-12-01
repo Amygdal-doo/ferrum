@@ -54,8 +54,7 @@ impl TermView {
         }
         let colors = cx.theme().colors().clone();
         let block = self.app.focused()?;
-        let cwd = self.pane_cwd(block);
-        let folder = self.pane_folder(block);
+        let cwd = self.pane_folder(block);
         let cursor = self
             .app
             .frames
@@ -79,7 +78,7 @@ impl TermView {
             .tooltip(Tooltip::text("Copy the path"))
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                view.app.notify(format!("Copied {copy}"));
+                view.app.notify(format!("Copied\n{copy}"));
                 cx.notify();
             }))
             .child(
@@ -88,7 +87,7 @@ impl TermView {
                     .color(Color::Muted),
             )
             .child(
-                Label::new(folder)
+                Label::new(cwd.clone())
                     .size(LabelSize::XSmall)
                     .color(Color::Muted)
                     .truncate(),
