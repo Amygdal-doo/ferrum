@@ -249,3 +249,83 @@ fn ask_agent_attaches_a_failed_command(cx: &mut TestAppContext) {
         std::thread::sleep(Duration::from_millis(25));
     }
 }
+
+#[gpui::test]
+fn scrolls_through_a_long_output(cx: &mut TestAppContext) {
+    if !std::path::Path::new("/bin/zsh").exists() {
+        return;
+    }
+    let home = tempfile::tempdir().expect("tempdir");
+    let (term, cx, block) = zsh_view(cx, home.path(), false, "scroll-test");
+    term.update(cx, |t, _| {
+        typed(t, block, "seq 1 500");
+        typed(t, block, "echo after");
+    });
+    wait_for(&term, cx, "both commands", |t| {
+        commands(t)
+            .iter()
+            .any(|m| m.command == "echo after" && m.exit == Some(0))
+    });
+    let offset = |t: &TermView| t.app.frames.get(&block).map_or(0, |f| f.display_offset);
+    // The text of the rows painted (not under the editor).
+    let painted = |t: &TermView| -> Vec<String> {
+        let (Some(frame), Some(rows)) = (t.app.frames.get(&block), t.row_maps.get(&block)) else {
+            return Vec::new();
+        };
+        rows.iter()
+            .filter(|r| **r != crate::blocks::BLANK)
+            .map(|r| frame.line_text(usize::from(*r)).trim().to_owned())
+            .collect()
+    };
+
+    // The wheel: 200 lines back, only numbers from the output show, in
+    // order (none hidden or repeated).
+    term.update(cx, |t, cx| {
+        t.app.scroll(200);
+        cx.notify();
+    });
+    wait_for(&term, cx, "the scroll back", |t| {
+        let numbers: Vec<u32> = painted(t).iter().filter_map(|l| l.parse().ok()).collect();
+        offset(t) == 200
+            && numbers.len() > 10
+            && numbers.len() == painted(t).len()
+            && numbers.windows(2).all(|w| w[1] == w[0] + 1)
+    });
+    // Further back than there is: stops at the oldest line.
+    term.update(cx, |t, cx| {
+        t.app.scroll(100_000);
+        cx.notify();
+    });
+    wait_for(&term, cx, "the top of the scrollback", |t| {
+        offset(t) > 200 && painted(t).iter().any(|l| l == "1")
+    });
+    // And back down to the prompt.
+    term.update(cx, |t, cx| {
+        t.app.scroll(-100_000);
+        cx.notify();
+    });
+    wait_for(&term, cx, "the bottom again", |t| {
+        offset(t) == 0 && painted(t).iter().any(|l| l == "after")
+    });
+
+    // ⋮ › Scroll to top of block: `seq 1 500` and its first numbers show.
+    let seq = term.read_with(cx, |t, _| {
+        commands(t)
+            .into_iter()
+            .find(|m| m.command == "seq 1 500")
+            .expect("seq")
+            .id
+    });
+    term.update(cx, |t, cx| t.jump_in(block, Jump::Top(seq), cx));
+    wait_for(&term, cx, "the top of seq", |t| {
+        let p = painted(t);
+        p.iter().any(|l| l.ends_with("seq 1 500")) && p.iter().any(|l| l == "1")
+    });
+    // ⋮ › Scroll to bottom of block (from its top): 500 shows above the
+    // editor, the start of seq no more.
+    term.update(cx, |t, cx| t.jump_in(block, Jump::Bottom(seq), cx));
+    wait_for(&term, cx, "the bottom of seq", |t| {
+        let p = painted(t);
+        p.iter().any(|l| l == "500") && !p.iter().any(|l| l == "1")
+    });
+}

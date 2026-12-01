@@ -136,7 +136,7 @@ impl TermView {
     }
 
     /// Asks for `block`'s commands, then scrolls `to` (see `on_commands`).
-    fn jump_in(&mut self, block: BlockId, to: Jump, cx: &mut Context<Self>) {
+    pub(super) fn jump_in(&mut self, block: BlockId, to: Jump, cx: &mut Context<Self>) {
         let Some(client) = self.app.client.clone() else {
             return;
         };
@@ -174,7 +174,10 @@ impl TermView {
             self.after_change(cx);
             return;
         }
-        let Some((id, lines)) = blocks::jump(frame, commands, to) else {
+        // The command editor covers the pane's bottom rows.
+        let editor = self.input.heights.get(&block).copied().unwrap_or(0);
+        let shown = frame.rows.saturating_sub(editor).max(1);
+        let Some((id, lines)) = blocks::jump(frame, commands, to, shown) else {
             return;
         };
         self.selected_command = id.map(|id| (block, id));

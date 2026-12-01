@@ -112,12 +112,14 @@ pub(crate) enum Jump {
 /// show at the top of the screen, and the lines to scroll there
 /// (`Request::Scroll`). ⌘↑ goes to the nearest command starting above the
 /// top row; ⌘↓ to the next one below it, or back to the bottom after the
-/// last; `Top` / `Bottom` to either end of one command.
+/// last; `Top` / `Bottom` to either end of one command, `shown` being the
+/// rows not under the command editor.
 #[must_use]
 pub(crate) fn jump(
     frame: &Frame,
     commands: &[CommandInfo],
     to: Jump,
+    shown: u16,
 ) -> Option<(Option<u64>, i32)> {
     let history = i64::from(frame.history);
     let offset = i64::from(frame.display_offset);
@@ -129,7 +131,7 @@ pub(crate) fn jump(
     };
     let (id, want) = match (target, to) {
         (Some(c), Jump::Bottom(_)) => {
-            let first = i64::from(c.end_line) + 1 - i64::from(frame.rows);
+            let first = i64::from(c.end_line) + 1 - i64::from(shown);
             (Some(c.id), (history - first).clamp(0, history))
         }
         (Some(c), _) => (Some(c.id), (history - i64::from(c.line)).clamp(0, history)),
@@ -196,26 +198,32 @@ mod tests {
         let commands = [info(1, 0), info(2, 10), info(3, 20), info(4, 30)];
         let bottom = frame(30, 0, Vec::new());
         assert_eq!(
-            jump(&bottom, &commands, Jump::Previous),
+            jump(&bottom, &commands, Jump::Previous, 8),
             Some((Some(3), 10))
         );
         assert_eq!(
-            jump(&bottom, &commands, Jump::Next),
+            jump(&bottom, &commands, Jump::Next, 8),
             None,
             "already at the bottom"
         );
         // Showing line 10 at the top.
         let at_two = frame(30, 20, Vec::new());
         assert_eq!(
-            jump(&at_two, &commands, Jump::Previous),
+            jump(&at_two, &commands, Jump::Previous, 8),
             Some((Some(1), 10))
         );
-        assert_eq!(jump(&at_two, &commands, Jump::Next), Some((Some(3), -10)));
+        assert_eq!(
+            jump(&at_two, &commands, Jump::Next, 8),
+            Some((Some(3), -10))
+        );
         // Past the last one: back to the bottom.
         let at_three = frame(30, 10, Vec::new());
-        assert_eq!(jump(&at_three, &commands, Jump::Next), Some((Some(4), -10)));
+        assert_eq!(
+            jump(&at_three, &commands, Jump::Next, 8),
+            Some((Some(4), -10))
+        );
         let at_top = frame(30, 30, Vec::new());
-        assert_eq!(jump(&at_top, &commands, Jump::Previous), None);
+        assert_eq!(jump(&at_top, &commands, Jump::Previous, 8), None);
     }
 
     #[test]
@@ -224,13 +232,22 @@ mod tests {
         let commands = [info(1, 0), info(2, 10), info(3, 20), info(4, 30)];
         let bottom = frame(30, 0, Vec::new());
         // Line 10 at the top: 20 lines up.
-        assert_eq!(jump(&bottom, &commands, Jump::Top(2)), Some((Some(2), 20)));
+        assert_eq!(
+            jump(&bottom, &commands, Jump::Top(2), 8),
+            Some((Some(2), 20))
+        );
         // Line 13 at the bottom (line 6 at the top): 24 lines up.
         assert_eq!(
-            jump(&bottom, &commands, Jump::Bottom(2)),
+            jump(&bottom, &commands, Jump::Bottom(2), 8),
             Some((Some(2), 24))
         );
-        assert_eq!(jump(&bottom, &commands, Jump::Top(9)), None, "gone");
+        assert_eq!(jump(&bottom, &commands, Jump::Top(9), 8), None, "gone");
+        // With 3 rows under the editor, line 13 on the 5th row (line 9 at
+        // the top): 21 lines up.
+        assert_eq!(
+            jump(&bottom, &commands, Jump::Bottom(2), 5),
+            Some((Some(2), 21))
+        );
     }
 
     #[test]
