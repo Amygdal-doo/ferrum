@@ -524,6 +524,7 @@ impl Render for TermView {
             .children(self.render_welcome(cx))
             .children(self.render_icon_picker(cx))
             .children(self.render_input_editors(window, cx))
+            .children(self.render_completion(cx))
             .children(self.render_find_bar(cx))
             .when_some(self.incompatible.clone(), |area, why| {
                 area.child(self.render_incompatible(why, cx))
@@ -544,6 +545,7 @@ impl Render for TermView {
                 .h_full()
                 .child(self.render_pane_header(window, cx))
                 .child(terminal_area)
+                .children(self.render_status_line(cx))
         } else {
             v_flex()
                 .flex_1()
@@ -551,6 +553,7 @@ impl Render for TermView {
                 .h_full()
                 .child(self.render_tab_bar(cx))
                 .child(terminal_area)
+                .children(self.render_status_line(cx))
         };
 
         let dialog = self.render_dialog(cx);

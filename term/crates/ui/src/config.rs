@@ -36,6 +36,7 @@ pub struct ConfigFile {
     pub block_cards: Option<bool>,
     pub welcome_card: Option<bool>,
     pub input_hints: Option<bool>,
+    pub status_line: Option<bool>,
 }
 
 /// `option_as_meta`: `true` / `false`, or `"auto"`, `"left"`, `"right"`.
@@ -120,6 +121,9 @@ impl ConfigFile {
         if let Some(on) = self.input_hints {
             settings.input_hints = on;
         }
+        if let Some(on) = self.status_line {
+            settings.status_line = on;
+        }
     }
 }
 
@@ -195,6 +199,8 @@ pub fn render(settings: &TermSettings) -> String {
         format!("welcome_card = {}", settings.welcome_card),
         "# The key hints under the command editor.".to_owned(),
         format!("input_hints = {}", settings.input_hints),
+        "# The line under the terminal: folder, cursor, Open in, ⌘P.".to_owned(),
+        format!("status_line = {}", settings.status_line),
     ];
     let mut text = lines.join("\n");
     text.push('\n');

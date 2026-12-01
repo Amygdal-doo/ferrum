@@ -4,9 +4,10 @@
 //! shell's own line: arrows, Shift+arrows, Option for words, the mouse,
 //! ⌘A / ⌘C / ⌘X / ⌘V and undo work as in any editor. ⏎ hands the command to
 //! the shell and runs it, ⇧⏎ adds a line, ↑ / ↓ walk the history (on the
-//! first / last line). Tab (completion) and ⌃R (history search) hand the
-//! command over to the shell's line until it runs or is cleared. The
-//! terminal shows its output above the editor, without the shell's prompt.
+//! first / last line). Tab lists completions (see `completion_menu`); when
+//! none fit, Tab, like ⌃R (history search), hands the command over to the
+//! shell's line until it runs or is cleared. The terminal shows its output
+//! above the editor, without the shell's prompt.
 
 use super::TermView;
 use crate::line_edit;
@@ -30,7 +31,7 @@ const MAX_LINES: usize = 10;
 /// padding.
 const CHROME_ROWS: f32 = 3.1;
 const PLACEHOLDER: &str = "Type a command…";
-const HINTS: &str = "⏎ run   ⇧⏎ new line   ⇥ complete in the shell   ↑ history   ⌃C clear";
+const HINTS: &str = "⏎ run   ⇧⏎ new line   ⇥ complete   ↑ history   ⌃C clear";
 
 actions!(
     ferrum_term_input,
@@ -40,6 +41,8 @@ actions!(
         HistoryPrevious,
         HistoryNext,
         Complete,
+        CompletePrevious,
+        CloseCompletion,
         ClearInput,
         SendEof,
         ClearScreen,
@@ -57,6 +60,8 @@ pub(crate) fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("up", HistoryPrevious, context),
         KeyBinding::new("down", HistoryNext, context),
         KeyBinding::new("tab", Complete, context),
+        KeyBinding::new("shift-tab", CompletePrevious, context),
+        KeyBinding::new("escape", CloseCompletion, context),
         KeyBinding::new("ctrl-c", ClearInput, context),
         KeyBinding::new("ctrl-d", SendEof, context),
         KeyBinding::new("ctrl-l", ClearScreen, context),
@@ -67,13 +72,17 @@ pub(crate) fn key_bindings() -> Vec<KeyBinding> {
 /// The panes' editors and where commands are typed.
 #[derive(Default)]
 pub(crate) struct InputEditors {
-    editors: HashMap<BlockId, Entity<TextInput>>,
+    pub(super) editors: HashMap<BlockId, Entity<TextInput>>,
     /// Panes whose shell waits at a prompt (from the frames).
     at_prompt: HashSet<BlockId>,
     /// Panes typing in the shell's own line (handed over by Tab / ⌃R), and
     /// whether text was seen there since (cleared, the editor returns).
     in_shell: HashMap<BlockId, bool>,
     history: crate::history::History,
+    /// The Tab completions, while listed (see `completion_menu`).
+    pub(crate) completion: Option<super::completion_menu::OpenCompletion>,
+    /// Typing narrows the completions.
+    subscriptions: Vec<ferrum_ui::gpui::Subscription>,
     /// Terminal rows each shown editor takes (from the last render), for
     /// painting the rows above it.
     pub(crate) heights: HashMap<BlockId, u16>,
@@ -144,20 +153,25 @@ impl TermView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<TextInput> {
-        self.input
-            .editors
-            .entry(block)
-            .or_insert_with(|| {
-                cx.new(|cx| {
-                    TextInput::new(window, cx)
-                        .monospace()
-                        .borderless()
-                        .multiline(1)
-                        .soft_wrap(true)
-                        .placeholder(PLACEHOLDER)
-                })
-            })
-            .clone()
+        if let Some(editor) = self.input.editors.get(&block) {
+            return editor.clone();
+        }
+        let editor = cx.new(|cx| {
+            TextInput::new(window, cx)
+                .monospace()
+                .borderless()
+                .multiline(1)
+                .soft_wrap(true)
+                .placeholder(PLACEHOLDER)
+        });
+        let subscription = cx.subscribe(&editor, move |view, _, event, cx| {
+            if matches!(event, ferrum_ui::TextInputEvent::Changed) {
+                view.refresh_completion(block, cx);
+            }
+        });
+        self.input.subscriptions.push(subscription);
+        self.input.editors.insert(block, editor.clone());
+        editor
     }
 
     /// The editor of the focused pane, when it is shown.
@@ -292,20 +306,46 @@ impl TermView {
                     .flex_1()
                     .min_h_0()
                     .key_context(INPUT_CONTEXT)
-                    .on_action(cx.listener(move |view, _: &RunCommand, _, cx| {
-                        view.run_input(block, cx);
+                    .on_action(cx.listener(move |view, _: &RunCommand, window, cx| {
+                        if view.completion_open(block) {
+                            view.tab_complete(block, window, cx);
+                        } else {
+                            view.run_input(block, cx);
+                        }
                     }))
                     .on_action(cx.listener(move |view, _: &NewLine, window, cx| {
                         view.with_input(block, cx, |e, cx| e.insert("\n", window, cx));
                     }))
                     .on_action(cx.listener(move |view, _: &HistoryPrevious, _, cx| {
-                        view.input_history(block, true, cx);
+                        if view.completion_open(block) {
+                            view.move_completion(false, cx);
+                        } else {
+                            view.input_history(block, true, cx);
+                        }
                     }))
                     .on_action(cx.listener(move |view, _: &HistoryNext, _, cx| {
-                        view.input_history(block, false, cx);
+                        if view.completion_open(block) {
+                            view.move_completion(true, cx);
+                        } else {
+                            view.input_history(block, false, cx);
+                        }
                     }))
                     .on_action(cx.listener(move |view, _: &Complete, window, cx| {
-                        view.hand_to_shell(block, "Tab", window, cx);
+                        view.tab_complete(block, window, cx);
+                    }))
+                    .on_action(cx.listener(move |view, _: &CompletePrevious, _, cx| {
+                        if view.completion_open(block) {
+                            view.move_completion(false, cx);
+                        } else {
+                            cx.propagate();
+                        }
+                    }))
+                    .on_action(cx.listener(move |view, _: &CloseCompletion, _, cx| {
+                        if view.completion_open(block) {
+                            view.close_completion(cx);
+                        } else {
+                            cx.propagate();
+                        }
                     }))
                     .on_action(cx.listener(move |view, _: &SearchHistory, window, cx| {
                         view.hand_to_shell(block, "C-r", window, cx);
@@ -351,7 +391,7 @@ impl TermView {
             .unwrap_or_default()
     }
 
-    fn pane_folder(&self, block: BlockId) -> String {
+    pub(super) fn pane_folder(&self, block: BlockId) -> String {
         let cwd = self.pane_cwd(block);
         match std::env::var("HOME") {
             Ok(home) if !home.is_empty() && cwd.starts_with(&home) => {
@@ -394,6 +434,7 @@ impl TermView {
         self.send_keys(block, input);
         self.with_input(block, cx, |e, cx| e.set_text("", cx));
         self.input.history.reset();
+        self.input.completion = None;
         cx.notify();
     }
 

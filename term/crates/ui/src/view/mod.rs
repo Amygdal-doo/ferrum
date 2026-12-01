@@ -6,6 +6,7 @@ mod api;
 mod blocks;
 #[cfg(test)]
 mod blocks_tests;
+mod completion_menu;
 mod context_menu;
 mod drag_scroll;
 mod find;
@@ -23,6 +24,7 @@ mod search;
 #[cfg(test)]
 mod search_tests;
 mod stale_server;
+mod status_line;
 mod tab_menu;
 pub(crate) use tab_menu::MoreEntries;
 mod welcome;

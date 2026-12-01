@@ -32,6 +32,7 @@ mod app_info;
 mod app_tests;
 mod blocks;
 mod click_move;
+mod completion;
 mod config;
 mod connection;
 mod dialogs;

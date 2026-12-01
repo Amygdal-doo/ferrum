@@ -560,6 +560,13 @@ impl Render for TerminalSettingsView {
                         Some("The key hints under the command editor (⏎ run, ⇧⏎ new line…)."),
                         s.input_hints,
                         |s, on| s.input_hints = on,
+                    ))
+                    .row(switch_row(
+                        "status-line",
+                        "Status line",
+                        Some("Under the terminal: the folder (click to copy), the cursor, Open in an editor, ⌘P."),
+                        s.status_line,
+                        |s, on| s.status_line = on,
                     )),
             )
             .child(

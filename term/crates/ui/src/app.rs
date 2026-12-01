@@ -90,6 +90,8 @@ pub struct App {
     pub frames: HashMap<BlockId, Frame>,
     pub dirty: HashSet<BlockId>,
     pub subscribed: Vec<BlockId>,
+    /// The size this client last gave each tab (see [`Self::sync`]).
+    sized: HashMap<String, (u16, u16)>,
     pub font_pt: f32,
     /// Pane rectangles in window px from the last paint, for clicks.
     pub panes: Vec<(BlockId, f32, f32, f32, f32)>,
@@ -174,6 +176,7 @@ impl App {
             frames: HashMap::new(),
             dirty: HashSet::new(),
             subscribed: Vec::new(),
+            sized: HashMap::new(),
             font_pt: default_font_pt,
             panes: Vec::new(),
             message: None,
@@ -467,17 +470,20 @@ impl App {
     }
 
     /// Sizes the visible window to `cells` and subscribes to its blocks.
-    /// Only the active OS window sizes it: two clients showing the same
-    /// tab (FerrumTerm and the one in FerrumLauncher or FerrumIDE) would
-    /// otherwise take the size from each other on every change.
+    /// Two clients showing the same tab (FerrumTerm and the one in
+    /// FerrumLauncher or FerrumIDE) would take the size from each other on
+    /// every change: the window in front sizes it, one in the background
+    /// only when it first shows the tab or its own size changes.
     pub fn sync(&mut self, cells: Option<(u16, u16)>) {
         let Some(w) = self.window().cloned() else {
             return;
         };
+        let id = w.id.to_string();
         if let Some((cols, rows)) = cells
-            && self.window_active
             && (w.cols, w.rows) != (cols, rows)
+            && (self.window_active || self.sized.get(&id) != Some(&(cols, rows)))
         {
+            self.sized.insert(id, (cols, rows));
             self.send(Request::Resize {
                 target: w.id.to_string(),
                 cols,

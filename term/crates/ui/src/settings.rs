@@ -236,6 +236,8 @@ pub struct TermSettings {
     pub welcome_card: bool,
     /// The key hints under the command editor.
     pub input_hints: bool,
+    /// The line under the terminal: folder, cursor, Open in, ⌘P.
+    pub status_line: bool,
 }
 
 impl Default for TermSettings {
@@ -263,6 +265,7 @@ impl Default for TermSettings {
             block_cards: true,
             welcome_card: true,
             input_hints: true,
+            status_line: true,
         }
     }
 }
