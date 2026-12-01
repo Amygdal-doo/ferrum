@@ -1,7 +1,8 @@
 //! The view's message ("Copied …", errors) as a toast card in the bottom
 //! right corner, like the app's notifications: a dot, the first line as
-//! the title, the rest under it, × to close; it closes by itself after
-//! `MESSAGE_TTL`.
+//! the title, the rest under it, × to close; it closes by itself after its
+//! `ttl` (sooner for "Copied …"). An agent's card shows its terminal when
+//! clicked.
 
 use super::TermView;
 use ferrum_ui::components::{
@@ -22,9 +23,13 @@ fn split(message: &str) -> (&str, Option<&str>) {
 }
 
 impl TermView {
-    pub(super) fn render_message(&self, message: String, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_message(
+        &self,
+        message: crate::app::Message,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let colors = cx.theme().colors().clone();
-        let (title, body) = split(&message);
+        let (title, body) = split(&message.text);
         // Over the status line when it is shown.
         let bottom = if crate::settings::get().status_line {
             38.
@@ -47,6 +52,7 @@ impl TermView {
             .cursor_pointer()
             .hover(|s| s.bg(colors.element_hover))
             .on_click(cx.listener(|view, _, _, cx| {
+                cx.stop_propagation();
                 view.app.message = None;
                 cx.notify();
             }))
@@ -73,6 +79,18 @@ impl TermView {
             .border_color(colors.border_variant)
             .bg(colors.elevated_surface_background)
             .shadow_lg()
+            .when_some(message.about, |card, (session, block)| {
+                card.cursor_pointer()
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        window.activate_window();
+                        if let Some(session) = session {
+                            view.app.focus_block(session, block);
+                        }
+                        view.app.message = None;
+                        window.focus(&view.focus_handle, cx);
+                        view.after_change(cx);
+                    }))
+            })
             .child(
                 div()
                     .mt(px(6.))

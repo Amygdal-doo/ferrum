@@ -52,7 +52,6 @@ pub(crate) use render::{TabKind, tab_label};
 
 /// Space around the terminal text (and each pane), as in Warp.
 pub(crate) const PADDING: f32 = 14.0;
-pub(crate) const MESSAGE_TTL: Duration = Duration::from_secs(6);
 /// How long a pane flashes for a bell (Settings › Terminal › Bell).
 pub(crate) const BELL_FLASH: Duration = Duration::from_millis(150);
 /// How often `config.toml` is checked for edits.
@@ -329,7 +328,7 @@ impl TermView {
             }
             UiEvent::Clipboard(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.app.notify("Copied screen to clipboard");
+                self.app.notify_brief("Copied the screen");
             }
             UiEvent::Forwards(forwards) => self.app.ssh.forwards = forwards,
             UiEvent::IntoFolder(item, folder) => self.move_to_folder(&item, Some(folder)),
@@ -345,7 +344,7 @@ impl TermView {
             }
             UiEvent::Copied(text, message) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.app.notify(message);
+                self.app.notify_brief(message);
             }
         }
         self.after_change(cx);
@@ -416,19 +415,17 @@ impl TermView {
         }
     }
 
-    /// Notifies about an agent that needs you or finished out of sight;
-    /// clicking the toast shows its terminal.
+    /// Notifies about an agent that needs you, failed, or finished outside
+    /// the focused pane; clicking the card shows its terminal.
     fn alert(
         &mut self,
         block: BlockId,
         status: Option<&ferrumterm_protocol::ProgramStatus>,
         cx: &mut Context<Self>,
     ) {
-        let visible = self.app.window_active
-            && self
-                .app
-                .window()
-                .is_some_and(|w| w.blocks.iter().any(|b| b.id == block));
+        // Seen: the pane being typed in (an agent finishing in another pane
+        // or tab gets the card).
+        let visible = self.app.window_active && self.app.focused() == Some(block);
         let Some(alert) = self
             .app
             .alerts
@@ -459,25 +456,12 @@ impl TermView {
             })
             .unwrap_or_else(|| block.to_string());
         let (title, body) = alert.text(&name);
-        let view = cx.weak_entity();
-        ferrum_ui::notify::notify_with_action(
-            alert.event(),
-            title,
-            body,
-            move |window, cx| {
-                window.activate_window();
-                if let Err(error) = view.update(cx, |view, cx| {
-                    if let Some(session) = session {
-                        view.app.focus_block(session, block);
-                    }
-                    window.focus(&view.focus_handle, cx);
-                    view.after_change(cx);
-                }) {
-                    tracing::debug!(%error, "terminal view closed before its toast was clicked");
-                }
-            },
-            cx,
-        );
+        // The card in the window; the system notification, sound and badge
+        // as set in Settings › Notifications.
+        ferrum_ui::notify::notify_outside_app(alert.event(), title.clone(), body.clone(), cx);
+        self.app
+            .notify_about(session, block, format!("{title}\n{body}"));
+        cx.notify();
     }
 
     fn block_title(&self, block: BlockId) -> String {
@@ -500,12 +484,13 @@ impl TermView {
             self.last_title.clone_from(&title);
             cx.emit(TermViewEvent::TitleChanged(title));
         }
-        if let Some((_, shown_at)) = &self.app.message
-            && self.message_scheduled != Some(*shown_at)
+        if let Some(message) = &self.app.message
+            && self.message_scheduled != Some(message.shown)
         {
-            self.message_scheduled = Some(*shown_at);
+            self.message_scheduled = Some(message.shown);
+            let ttl = message.ttl;
             self._message_timer = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(MESSAGE_TTL).await;
+                cx.background_executor().timer(ttl).await;
                 if let Err(error) = this.update(cx, |_, cx| cx.notify()) {
                     tracing::debug!(%error, "view closed before the message expired");
                 }

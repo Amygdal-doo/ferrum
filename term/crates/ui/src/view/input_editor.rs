@@ -290,7 +290,7 @@ impl TermView {
                             cx.write_to_clipboard(ferrum_ui::gpui::ClipboardItem::new_string(
                                 path.clone(),
                             ));
-                            view.app.notify(format!("Copied\n{path}"));
+                            view.app.notify_brief(format!("Copied\n{path}"));
                             cx.notify();
                         }))
                         .child(
@@ -306,9 +306,9 @@ impl TermView {
                     .flex_1()
                     .min_h_0()
                     .key_context(INPUT_CONTEXT)
-                    .on_action(cx.listener(move |view, _: &RunCommand, window, cx| {
+                    .on_action(cx.listener(move |view, _: &RunCommand, _, cx| {
                         if view.completion_open(block) {
-                            view.tab_complete(block, window, cx);
+                            view.accept_completion(None, cx);
                         } else {
                             view.run_input(block, cx);
                         }

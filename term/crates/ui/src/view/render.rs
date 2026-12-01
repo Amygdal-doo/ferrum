@@ -2,7 +2,7 @@
 //! over it in compact mode), tab bar, the painted panes, message strip and
 //! dialogs.
 
-use super::{MESSAGE_TTL, TermView};
+use super::TermView;
 use crate::paint::{CellMetrics, paint_terminal, update_grid};
 use ferrum_ui::ToggleProjectSwitcher;
 use ferrum_ui::components::{Clickable, StyledTypography, h_flex, v_flex};
@@ -477,12 +477,7 @@ impl Render for TermView {
         self.app.ssh.reload_if_changed();
 
         let palette = crate::theme::Palette::of(crate::theme::by_id(&settings.theme), cx);
-        let message = self
-            .app
-            .message
-            .as_ref()
-            .filter(|(_, shown_at)| shown_at.elapsed() < MESSAGE_TTL)
-            .map(|(text, _)| text.clone());
+        let message = self.app.live_message().cloned();
         let entity = cx.entity();
         let compact = self.options.compact;
         let sidebar_open = self.app.ui.sidebar_open;

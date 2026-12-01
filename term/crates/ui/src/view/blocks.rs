@@ -84,7 +84,7 @@ impl TermView {
             return;
         };
         cx.write_to_clipboard(ferrum_ui::gpui::ClipboardItem::new_string(command));
-        self.app.notify("Copied the command");
+        self.app.notify_brief("Copied the command");
         self.after_change(cx);
     }
 

@@ -60,6 +60,24 @@ pub type UiSender = futures::channel::mpsc::UnboundedSender<UiEvent>;
 /// connection is up).
 type Deferred = Box<dyn FnOnce(&mut App)>;
 
+/// How long the toast card stays.
+pub const MESSAGE_TTL: Duration = Duration::from_secs(6);
+/// … for "Copied …".
+pub const BRIEF_MESSAGE_TTL: Duration = Duration::from_millis(2500);
+/// … for an agent that finished, failed or needs you.
+pub const AGENT_MESSAGE_TTL: Duration = Duration::from_secs(4);
+
+/// The toast card's message (see `view::toast`).
+#[derive(Debug, Clone)]
+pub struct Message {
+    /// The title, then (after a newline) the line under it.
+    pub text: String,
+    pub shown: Instant,
+    pub ttl: Duration,
+    /// The terminal a click on the card shows.
+    pub about: Option<(Option<SessionId>, BlockId)>,
+}
+
 pub struct App {
     pub rt: tokio::runtime::Handle,
     pub proxy: UiSender,
@@ -95,7 +113,7 @@ pub struct App {
     pub font_pt: f32,
     /// Pane rectangles in window px from the last paint, for clicks.
     pub panes: Vec<(BlockId, f32, f32, f32, f32)>,
-    pub message: Option<(String, Instant)>,
+    pub message: Option<Message>,
     /// Agent statuses already shown on screen (for the sidebar's badge).
     pub seen: Seen,
     /// The window showing this view is the active one (as of the last render).
@@ -277,8 +295,38 @@ impl App {
         });
     }
 
+    /// Shows `msg` in the toast card (its first line is the title).
     pub fn notify(&mut self, msg: impl Into<String>) {
-        self.message = Some((msg.into(), Instant::now()));
+        self.show_message(msg.into(), MESSAGE_TTL, None);
+    }
+
+    /// Like [`Self::notify`], closing sooner ("Copied …").
+    pub fn notify_brief(&mut self, msg: impl Into<String>) {
+        self.show_message(msg.into(), BRIEF_MESSAGE_TTL, None);
+    }
+
+    /// An agent's news; clicking the card shows its terminal.
+    pub fn notify_about(&mut self, session: Option<SessionId>, block: BlockId, msg: String) {
+        self.show_message(msg, AGENT_MESSAGE_TTL, Some((session, block)));
+    }
+
+    fn show_message(
+        &mut self,
+        text: String,
+        ttl: Duration,
+        about: Option<(Option<SessionId>, BlockId)>,
+    ) {
+        self.message = Some(Message {
+            text,
+            shown: Instant::now(),
+            ttl,
+            about,
+        });
+    }
+
+    /// The message still on screen.
+    pub fn live_message(&self) -> Option<&Message> {
+        self.message.as_ref().filter(|m| m.shown.elapsed() < m.ttl)
     }
 
     pub fn session(&self) -> Option<&SessionInfo> {

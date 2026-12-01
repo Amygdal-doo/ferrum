@@ -78,7 +78,7 @@ impl TermView {
             .tooltip(Tooltip::text("Copy the path"))
             .on_click(cx.listener(move |view, _, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                view.app.notify(format!("Copied\n{copy}"));
+                view.app.notify_brief(format!("Copied\n{copy}"));
                 cx.notify();
             }))
             .child(

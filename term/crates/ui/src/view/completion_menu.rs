@@ -1,6 +1,7 @@
 //! The command editor's Tab completions (see `crate::completion`), as in
-//! Warp: a list over the caret, ↑ / ↓ (or Tab / ⇧Tab) choose, ⏎ or Tab
-//! takes the chosen one, Esc closes it; typing narrows it. With a single
+//! Warp: a list over the caret, Tab / ↓ go down (from the last back to the
+//! first), ⇧Tab / ↑ up, ⏎ takes the chosen one, Esc closes it; typing
+//! narrows it. With a single
 //! fit Tab completes at once. When nothing fits, Tab hands the command to
 //! the shell's own completion as before.
 
@@ -46,8 +47,8 @@ impl TermView {
         completion::complete(&before, std::path::Path::new(&cwd))
     }
 
-    /// Tab: takes the chosen completion while the list is open; else
-    /// opens it (or completes a single fit; or asks the shell).
+    /// Tab: the next completion while the list is open; else opens it (or
+    /// completes a single fit; or asks the shell).
     pub(super) fn tab_complete(
         &mut self,
         block: BlockId,
@@ -55,7 +56,7 @@ impl TermView {
         cx: &mut Context<Self>,
     ) {
         if self.completion_open(block) {
-            self.accept_completion(None, cx);
+            self.move_completion(true, cx);
             return;
         }
         match self.completions_for(block, cx) {
@@ -106,7 +107,7 @@ impl TermView {
     }
 
     /// Puts the chosen completion (or item `index`) in place of the word.
-    fn accept_completion(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+    pub(super) fn accept_completion(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
         let Some(open) = self.input.completion.take() else {
             return;
         };
@@ -251,7 +252,7 @@ impl TermView {
             )
             .child(
                 Label::new(format!(
-                    "{}   ↑↓ choose  ⇥ ⏎ take  esc close",
+                    "{}   ⇥ ↑↓ choose  ⏎ take  esc close",
                     chosen.kind.label()
                 ))
                 .size(LabelSize::XSmall)

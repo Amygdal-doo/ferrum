@@ -259,11 +259,34 @@ pub fn notify_in_app(
     deliver(event, title.into(), body.into(), false, None, cx);
 }
 
+/// Like [`notify`] without the toast, for apps that draw their own (as
+/// FerrumTerm's message card).
+pub fn notify_outside_app(
+    event: &'static str,
+    title: impl Into<SharedString>,
+    body: impl Into<SharedString>,
+    cx: &mut App,
+) {
+    deliver_to(event, title.into(), body.into(), true, false, None, cx);
+}
+
 fn deliver(
     event: &'static str,
     title: SharedString,
     body: SharedString,
     system: bool,
+    action: Option<ToastAction>,
+    cx: &mut App,
+) {
+    deliver_to(event, title, body, system, true, action, cx);
+}
+
+fn deliver_to(
+    event: &'static str,
+    title: SharedString,
+    body: SharedString,
+    system: bool,
+    toast: bool,
     action: Option<ToastAction>,
     cx: &mut App,
 ) {
@@ -286,7 +309,7 @@ fn deliver(
         toasts.badge += 1;
         set_dock_badge(Some(toasts.badge));
     }
-    if channels.in_app {
+    if channels.in_app && toast {
         toasts.next += 1;
         let id = toasts.next;
         toasts.items.push(Toast {

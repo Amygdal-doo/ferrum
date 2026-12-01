@@ -79,7 +79,7 @@ impl TermView {
                                 IconName::Link,
                                 on(Box::new(move |view, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                                    view.app.notify("Link copied");
+                                    view.app.notify_brief("Link copied");
                                 })),
                             )
                             .icon_entry(
