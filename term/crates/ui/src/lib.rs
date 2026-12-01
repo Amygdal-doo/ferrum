@@ -36,6 +36,7 @@ mod completion;
 mod config;
 mod connection;
 mod dialogs;
+mod docker;
 mod events;
 mod file_editor;
 mod find;

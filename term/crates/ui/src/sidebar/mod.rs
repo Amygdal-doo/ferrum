@@ -330,6 +330,7 @@ impl TermView {
                 .as_deref()
                 .map(|cwd| crate::worktree::list(std::path::Path::new(cwd)))
                 .unwrap_or_default();
+            let containers = crate::docker::running();
             ContextMenu::build(window, cx, move |mut menu, _, _| {
                 let on = |f: MenuAction| {
                     let weak = weak.clone();
@@ -458,22 +459,46 @@ impl TermView {
                         })),
                     );
                 }
-                menu.icon_entry(
-                    "New tab config…",
-                    IconName::Plus,
-                    on(Box::new(|view, window, cx| {
-                        view.begin_prompt(Prompt::TabConfig, window, cx)
-                    })),
-                )
-                .separator()
-                .entry(
-                    "New session (space)",
-                    None,
+                menu = menu.header("Docker");
+                for (name, image) in &containers {
+                    let name = name.clone();
+                    menu = menu
+                        .icon_entry(
+                            format!("Shell in {name}"),
+                            IconName::Container,
+                            on(Box::new(move |view, _, _| {
+                                view.app
+                                    .start_tab_config(&name, &crate::docker::shell_command(&name))
+                            })),
+                        )
+                        .with_badge(image.clone());
+                }
+                menu = menu.icon_entry(
+                    "Open FerrumContainers",
+                    IconName::Package,
                     on(Box::new(|view, _, _| {
-                        view.app.shortcut(crate::input::Shortcut::NewSession, None)
+                        if let Err(error) = crate::docker::open_containers_app() {
+                            view.app.notify(error);
+                        }
                     })),
-                )
-                .with_keys("⌘N")
+                );
+                menu.separator()
+                    .icon_entry(
+                        "New tab config…",
+                        IconName::Plus,
+                        on(Box::new(|view, window, cx| {
+                            view.begin_prompt(Prompt::TabConfig, window, cx)
+                        })),
+                    )
+                    .separator()
+                    .entry(
+                        "New session (space)",
+                        None,
+                        on(Box::new(|view, _, _| {
+                            view.app.shortcut(crate::input::Shortcut::NewSession, None)
+                        })),
+                    )
+                    .with_keys("⌘N")
             })
         })
     }
