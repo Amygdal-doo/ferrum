@@ -1,7 +1,8 @@
-//! Command blocks in the view (shell integration; see `crate::blocks`): the
-//! toolbar on the command under the pointer (collapse, copy the command or
-//! its output, run it again), the exit code chip and "Ask agent" on a
-//! failed one (see `agent_pane`), and ⌘↑ / ⌘↓ between commands. The server
+//! Command blocks in the view (shell integration; see `crate::blocks`): on
+//! the command under the pointer a ⋮ menu as in Warp (copy it, its command,
+//! output or folder, attach it to an agent, find, scroll to its top or
+//! bottom), the exit code chip and "Ask agent" on a failed one (see
+//! `agent_pane`), and ⌘↑ / ⌘↓ between commands. The server
 //! knows every command in the scrollback (`Request::Commands`) and its
 //! output (`Request::CommandOutput`).
 
@@ -9,12 +10,17 @@ use super::TermView;
 use crate::app::UiEvent;
 use crate::blocks::{self, Jump};
 use ferrum_ui::components::{
-    Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable, Color, Icon, IconButton, IconName,
-    IconSize, Label, LabelCommon, LabelSize, Tooltip, h_flex,
+    Button, ButtonCommon, ButtonSize, ButtonStyle, Clickable, Color, ContextMenu, Icon, IconButton,
+    IconName, IconSize, Label, LabelCommon, LabelSize, PopoverMenu, Tooltip, h_flex,
 };
-use ferrum_ui::gpui::{AnyElement, Context, ElementId, IntoElement, div, prelude::*, px};
+use ferrum_ui::gpui::{
+    self, AnyElement, ClipboardItem, Context, ElementId, IntoElement, Window, div, prelude::*, px,
+};
 use ferrum_ui::theme::ActiveTheme;
 use ferrumterm_protocol::{BlockId, CommandInfo, CommandMark, Request, Response};
+
+/// What a menu entry does to the view.
+type Act = Box<dyn Fn(&mut TermView, &mut Window, &mut Context<TermView>)>;
 
 /// The first server revision with command blocks.
 const BLOCKS_REVISION: u32 = 3;
@@ -71,14 +77,6 @@ impl TermView {
             .find(|c| c.id == id)
     }
 
-    pub(crate) fn toggle_collapsed(&mut self, block: BlockId, id: u64, cx: &mut Context<Self>) {
-        let folded = self.collapsed.entry(block).or_default();
-        if !folded.remove(&id) {
-            folded.insert(id);
-        }
-        cx.notify();
-    }
-
     pub(crate) fn copy_command(&mut self, block: BlockId, id: u64, cx: &mut Context<Self>) {
         let Some(command) = self.command(block, id).map(|c| c.command.clone()) else {
             return;
@@ -113,6 +111,17 @@ impl TermView {
         });
     }
 
+    /// Copies the command line and its output.
+    fn copy_block(&mut self, block: BlockId, id: u64) {
+        let command = self
+            .command(block, id)
+            .map(|c| c.command.clone())
+            .unwrap_or_default();
+        self.with_output(block, id, move |output| {
+            UiEvent::Copied(format!("{command}\n{output}"), "Copied the block".into())
+        });
+    }
+
     pub(crate) fn copy_output(&mut self, block: BlockId, id: u64) {
         self.with_output(block, id, |text| {
             UiEvent::Copied(text, "Copied the command's output".into())
@@ -121,7 +130,14 @@ impl TermView {
 
     /// ⌘↑ / ⌘↓: asks for the pane's commands, then scrolls (see `on_commands`).
     pub(crate) fn jump_command(&mut self, to: Jump, cx: &mut Context<Self>) {
-        let (Some(block), Some(client)) = (self.app.focused(), self.app.client.clone()) else {
+        if let Some(block) = self.app.focused() {
+            self.jump_in(block, to, cx);
+        }
+    }
+
+    /// Asks for `block`'s commands, then scrolls `to` (see `on_commands`).
+    fn jump_in(&mut self, block: BlockId, to: Jump, cx: &mut Context<Self>) {
+        let Some(client) = self.app.client.clone() else {
             return;
         };
         if client.server_revision() < BLOCKS_REVISION {
@@ -171,15 +187,14 @@ impl TermView {
         cx.notify();
     }
 
-    /// The toolbar of the hovered command, and the chips of failed and
-    /// collapsed ones, over the panes.
+    /// The toolbar of the hovered command, and the chips of failed ones,
+    /// over the panes.
     pub(crate) fn render_command_bars(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(metrics) = self.metrics else {
             return Vec::new();
         };
         let cell_height = f32::from(metrics.cell_height);
         let (origin_x, origin_y) = self.canvas_origin;
-        let cards = crate::settings::get().block_cards;
         let mut out = Vec::new();
         for &(block, x, y, w, _) in &self.app.panes {
             let Some(frame) = self.app.frames.get(&block) else {
@@ -192,19 +207,13 @@ impl TermView {
             };
             for command in &frame.commands {
                 let hovered = self.hovered_command == Some((block, command.id));
-                let collapsed = self
-                    .collapsed
-                    .get(&block)
-                    .is_some_and(|ids| ids.contains(&command.id));
-                // With cards, every finished one keeps its fold toggle.
-                let foldable = cards && command.output.is_some() && !command.running;
-                if !(hovered || collapsed || foldable || blocks::failed(command)) {
+                if !(hovered || blocks::failed(command)) {
                     continue;
                 }
                 let Some(at) = (command.top..=command.bottom).find_map(place) else {
                     continue;
                 };
-                let bar = self.command_bar(block, command, hovered, collapsed, cards, cx);
+                let bar = self.command_bar(block, command, hovered, cx);
                 out.push(
                     h_flex()
                         .absolute()
@@ -225,9 +234,7 @@ impl TermView {
         &self,
         block: BlockId,
         command: &CommandMark,
-        full: bool,
-        collapsed: bool,
-        cards: bool,
+        hovered: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let colors = cx.theme().colors().clone();
@@ -241,14 +248,6 @@ impl TermView {
                 .filter(|c| *c != 0)
                 .map(|code| Label::new(format!("exit {code}")).color(Color::Error))
         };
-        let small = |id: ElementId, label: &'static str| {
-            Button::new(id, label)
-                .style(ButtonStyle::Subtle)
-                .size(ButtonSize::Compact)
-                .label_size(LabelSize::XSmall)
-        };
-        let foldable = command.output.is_some() && !command.running;
-        let has_command = !command.command.is_empty();
         h_flex()
             .id(key("bar"))
             .occlude()
@@ -260,69 +259,13 @@ impl TermView {
             .bg(colors.elevated_surface_background)
             .shadow_sm()
             .children(status.map(|s| div().px_1().child(s.size(LabelSize::XSmall))))
-            .when(collapsed && !full, |bar| {
-                bar.child(
-                    div().px_1().child(
-                        Label::new("output folded")
-                            .size(LabelSize::XSmall)
-                            .color(Color::Muted),
-                    ),
-                )
-            })
-            .when(foldable && !full && (collapsed || cards), |bar| {
-                bar.child(
-                    IconButton::new(
-                        key("fold"),
-                        if collapsed {
-                            IconName::ChevronRight
-                        } else {
-                            IconName::ChevronDown
-                        },
-                    )
-                    .icon_size(IconSize::XSmall)
-                    .tooltip(Tooltip::text(if collapsed {
-                        "Show the output"
-                    } else {
-                        "Collapse the output"
-                    }))
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        view.toggle_collapsed(block, id, cx);
-                    })),
-                )
-            })
-            .when(full && has_command, |bar| {
-                bar.child(
-                    small(key("copy"), "Copy")
-                        .tooltip(Tooltip::text("Copy the command"))
-                        .on_click(
-                            cx.listener(move |view, _, _, cx| view.copy_command(block, id, cx)),
-                        ),
-                )
-            })
-            .when(full && command.output.is_some(), |bar| {
-                bar.child(
-                    small(key("output"), "Output")
-                        .tooltip(Tooltip::text("Copy the output"))
-                        .on_click(cx.listener(move |view, _, _, _| view.copy_output(block, id))),
-                )
-            })
-            .when(full && foldable, |bar| {
-                bar.child(
-                    small(key("fold-text"), if collapsed { "Show" } else { "Hide" })
-                        .tooltip(Tooltip::text(if collapsed {
-                            "Show the output"
-                        } else {
-                            "Hide the output"
-                        }))
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.toggle_collapsed(block, id, cx);
-                        })),
-                )
-            })
             // A failed command offers the agent, hovered or not.
             .when(blocks::failed(command) && self.can_ask_agent(), |bar| {
                 bar.child(
-                    small(key("ask"), "Ask agent")
+                    Button::new(key("ask"), "Ask agent")
+                        .style(ButtonStyle::Subtle)
+                        .size(ButtonSize::Compact)
+                        .label_size(LabelSize::XSmall)
                         .start_icon(
                             Icon::new(IconName::Sparkle)
                                 .size(IconSize::XSmall)
@@ -335,6 +278,110 @@ impl TermView {
                             view.ask_agent_about_command(block, id, window, cx);
                         })),
                 )
+            })
+            .when(hovered, |bar| {
+                bar.child(self.block_menu(block, command, cx))
+            })
+    }
+
+    /// The ⋮ menu of command `command` of `block`, as in Warp.
+    fn block_menu(
+        &self,
+        block: BlockId,
+        command: &CommandMark,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let id = command.id;
+        let has_command = !command.command.is_empty();
+        let has_output = command.output.is_some();
+        let agent = self.can_ask_agent();
+        let weak = cx.weak_entity();
+        PopoverMenu::new(ElementId::Name(format!("cmd-{block}-{id}-menu").into()))
+            .anchor(gpui::Anchor::TopRight)
+            .trigger(
+                IconButton::new(
+                    ElementId::Name(format!("cmd-{block}-{id}-more").into()),
+                    IconName::Ellipsis,
+                )
+                .icon_size(IconSize::XSmall)
+                .tooltip(Tooltip::text("More")),
+            )
+            .menu(move |window, cx| {
+                let weak = weak.clone();
+                Some(ContextMenu::build(window, cx, move |mut menu, _, _| {
+                    let on = |f: Act| {
+                        let weak = weak.clone();
+                        move |window: &mut Window, cx: &mut gpui::App| {
+                            if let Err(error) = weak.update(cx, |view, cx| f(view, window, cx)) {
+                                tracing::debug!(%error, "terminal view closed before the menu ran");
+                            }
+                        }
+                    };
+                    if has_output {
+                        menu = menu.icon_entry(
+                            "Copy",
+                            IconName::Copy,
+                            on(Box::new(move |view, _, _| view.copy_block(block, id))),
+                        );
+                    }
+                    if has_command {
+                        menu = menu.entry(
+                            "Copy command",
+                            None,
+                            on(Box::new(move |view, _, cx| {
+                                view.copy_command(block, id, cx)
+                            })),
+                        );
+                    }
+                    if has_output {
+                        menu = menu.entry(
+                            "Copy output",
+                            None,
+                            on(Box::new(move |view, _, _| view.copy_output(block, id))),
+                        );
+                    }
+                    menu = menu.entry(
+                        "Copy working directory",
+                        None,
+                        on(Box::new(move |view, _, cx| {
+                            let folder = view.pane_folder(block);
+                            cx.write_to_clipboard(ClipboardItem::new_string(folder.clone()));
+                            view.app.notify_brief(format!("Copied\n{folder}"));
+                            cx.notify();
+                        })),
+                    );
+                    if agent && has_command {
+                        menu = menu.separator().icon_entry(
+                            "Attach as agent context",
+                            IconName::Sparkle,
+                            on(Box::new(move |view, window, cx| {
+                                view.ask_agent_about_command(block, id, window, cx);
+                            })),
+                        );
+                    }
+                    menu.separator()
+                        .icon_entry(
+                            "Find",
+                            IconName::MagnifyingGlass,
+                            on(Box::new(|view, window, cx| view.open_find(window, cx))),
+                        )
+                        .with_keys("⌘F")
+                        .separator()
+                        .entry(
+                            "Scroll to top of block",
+                            None,
+                            on(Box::new(move |view, _, cx| {
+                                view.jump_in(block, Jump::Top(id), cx);
+                            })),
+                        )
+                        .entry(
+                            "Scroll to bottom of block",
+                            None,
+                            on(Box::new(move |view, _, cx| {
+                                view.jump_in(block, Jump::Bottom(id), cx);
+                            })),
+                        )
+                }))
             })
     }
 }

@@ -38,6 +38,12 @@ impl ProjectState {
         self.shown.as_ref().map(|(_, dir)| project_root(dir))
     }
 
+    /// `block`'s working directory as last read from its process (after
+    /// `cd`), if it was.
+    pub(crate) fn live_dir(&self, block: BlockId) -> Option<&Path> {
+        self.live.get(&block).map(PathBuf::as_path)
+    }
+
     /// The focused pane's working directory, as last read.
     pub(crate) fn focused_dir(&self) -> Option<PathBuf> {
         self.shown.as_ref().map(|(_, dir)| dir.clone())
@@ -207,6 +213,8 @@ impl TermView {
                     state.live.retain(|b, _| open.contains(b));
                     state.live.insert(block, cwd);
                     view.sync_project(cx);
+                    // The folder chips show it.
+                    cx.notify();
                 }
             });
             if let Err(error) = updated {

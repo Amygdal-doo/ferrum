@@ -381,8 +381,13 @@ impl TermView {
             .into_any_element()
     }
 
-    /// The directory `block`'s shell is in (empty when unknown).
+    /// The directory `block`'s shell is in: as read from its process
+    /// after a `cd` (see `crate::project`), else the one it started in
+    /// (empty when unknown).
     pub(crate) fn pane_cwd(&self, block: BlockId) -> String {
+        if let Some(dir) = self.project.as_ref().and_then(|p| p.live_dir(block)) {
+            return dir.display().to_string();
+        }
         self.app
             .window()
             .and_then(|w| w.blocks.iter().find(|b| b.id == block))

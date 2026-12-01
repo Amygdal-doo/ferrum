@@ -1,27 +1,9 @@
 //! Command blocks on screen (shell integration: each command with its
-//! output, see `Frame::commands`): which rows a pane shows once collapsed
-//! outputs are folded away, which command a row belongs to, and where ⌘↑ /
-//! ⌘↓ go. The toolbar and actions are in `view::blocks`; `paint` draws the
+//! output, see `Frame::commands`): which rows a pane shows above the
+//! command editor, which command a row belongs to, and where ⌘↑ / ⌘↓ go. The toolbar and actions are in `view::blocks`; `paint` draws the
 //! separators and marks.
 
 use ferrumterm_protocol::{CommandInfo, CommandMark, Frame};
-use std::collections::HashSet;
-
-/// The frame rows a pane shows, top to bottom: every row except the output
-/// of `collapsed` commands (finished ones only; a running command's output
-/// keeps showing).
-#[must_use]
-pub(crate) fn visible_rows(frame: &Frame, collapsed: &HashSet<u64>) -> Vec<u16> {
-    let folded: Vec<(u16, u16)> = frame
-        .commands
-        .iter()
-        .filter(|c| !c.running && collapsed.contains(&c.id))
-        .filter_map(|c| c.output.map(|o| (o, c.bottom)))
-        .collect();
-    (0..frame.rows)
-        .filter(|r| !folded.iter().any(|(from, to)| (from..=to).contains(&r)))
-        .collect()
-}
 
 /// The rows a pane shows above its command editor, which takes the pane's
 /// bottom: `visible` without the prompt being edited (the editor stands in
@@ -115,18 +97,22 @@ pub(crate) fn failed(c: &CommandMark) -> bool {
     c.exit.is_some_and(|code| code != 0)
 }
 
-/// Which way ⌘↑ / ⌘↓ go.
+/// Which way ⌘↑ / ⌘↓ go, or which end of a command (its ⋮ menu) to show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Jump {
     Previous,
     Next,
+    /// Command `id`'s first line at the top of the screen.
+    Top(u64),
+    /// Command `id`'s last line at the bottom of the screen.
+    Bottom(u64),
 }
 
 /// Where ⌘↑ / ⌘↓ go from `frame`'s view of `commands`: the command to
 /// show at the top of the screen, and the lines to scroll there
 /// (`Request::Scroll`). ⌘↑ goes to the nearest command starting above the
 /// top row; ⌘↓ to the next one below it, or back to the bottom after the
-/// last.
+/// last; `Top` / `Bottom` to either end of one command.
 #[must_use]
 pub(crate) fn jump(
     frame: &Frame,
@@ -139,11 +125,16 @@ pub(crate) fn jump(
     let target = match to {
         Jump::Previous => commands.iter().rev().find(|c| i64::from(c.line) < top),
         Jump::Next => commands.iter().find(|c| i64::from(c.line) > top),
+        Jump::Top(id) | Jump::Bottom(id) => commands.iter().find(|c| c.id == id),
     };
     let (id, want) = match (target, to) {
+        (Some(c), Jump::Bottom(_)) => {
+            let first = i64::from(c.end_line) + 1 - i64::from(frame.rows);
+            (Some(c.id), (history - first).clamp(0, history))
+        }
         (Some(c), _) => (Some(c.id), (history - i64::from(c.line)).clamp(0, history)),
         (None, Jump::Next) => (None, 0),
-        (None, Jump::Previous) => return None,
+        (None, _) => return None,
     };
     let lines = i32::try_from(want - offset).ok()?;
     (lines != 0 || id.is_some()).then_some((id, lines))
@@ -190,14 +181,10 @@ mod tests {
     }
 
     #[test]
-    fn collapsing_folds_a_finished_commands_output() {
+    fn rows_belong_to_their_command() {
         let mut running = mark(2, 4, 7, Some(5));
         running.running = true;
         let f = frame(0, 0, vec![mark(1, 0, 3, Some(1)), running]);
-        let all: Vec<u16> = (0..8).collect();
-        assert_eq!(visible_rows(&f, &HashSet::new()), all);
-        assert_eq!(visible_rows(&f, &HashSet::from([1])), [0, 4, 5, 6, 7]);
-        assert_eq!(visible_rows(&f, &HashSet::from([2])), all, "still running");
         assert_eq!(at_row(&f, 2).map(|c| c.id), Some(1));
         assert_eq!(at_row(&f, 6).map(|c| c.id), Some(2));
     }
@@ -229,6 +216,21 @@ mod tests {
         assert_eq!(jump(&at_three, &commands, Jump::Next), Some((Some(4), -10)));
         let at_top = frame(30, 30, Vec::new());
         assert_eq!(jump(&at_top, &commands, Jump::Previous), None);
+    }
+
+    #[test]
+    fn jumps_to_either_end_of_a_command() {
+        // As above; 8 rows on screen, command 2 on lines 10 to 13.
+        let commands = [info(1, 0), info(2, 10), info(3, 20), info(4, 30)];
+        let bottom = frame(30, 0, Vec::new());
+        // Line 10 at the top: 20 lines up.
+        assert_eq!(jump(&bottom, &commands, Jump::Top(2)), Some((Some(2), 20)));
+        // Line 13 at the bottom (line 6 at the top): 24 lines up.
+        assert_eq!(
+            jump(&bottom, &commands, Jump::Bottom(2)),
+            Some((Some(2), 24))
+        );
+        assert_eq!(jump(&bottom, &commands, Jump::Top(9)), None, "gone");
     }
 
     #[test]

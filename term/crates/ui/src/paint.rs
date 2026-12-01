@@ -1,8 +1,8 @@
 //! Painting a window's panes cell by cell from server frames: backgrounds,
 //! selection, find matches, text shaped per row and snapped to the cell
 //! grid, cursor, IME composition, command blocks (a line between commands,
-//! a bar beside a failed or selected one; collapsed outputs are
-//! left out, see `blocks`), and dividers between split panes.
+//! a bar beside a failed or selected one, see `blocks`), and dividers
+//! between split panes.
 
 use crate::blocks;
 use crate::theme::Palette;
@@ -119,10 +119,8 @@ pub(crate) fn paint_terminal(
         .bell_flash
         .filter(|(_, at)| at.elapsed() < crate::view::BELL_FLASH)
         .map(|(block, _)| block);
-    let collapsed = view.collapsed.clone();
     let input_heights = view.input.heights.clone();
     let selected_command = view.selected_command;
-    let no_folds = std::collections::HashSet::new();
     let mut row_maps = std::collections::HashMap::new();
     let palette = Palette::current(cx);
     let theme = cx.theme();
@@ -165,8 +163,8 @@ pub(crate) fn paint_terminal(
             let focused = pane.block == focused_block;
             if let Some(frame) = &pane.frame {
                 let pane_bounds = Bounds::new(pane_origin, pane_size);
-                let mut rows =
-                    blocks::visible_rows(frame, collapsed.get(&pane.block).unwrap_or(&no_folds));
+                let mut bars = Vec::new();
+                let mut rows: Vec<u16> = (0..frame.rows).collect();
                 // The command editor takes the pane's bottom (see `view::input_editor`).
                 let mut slots = usize::from(pane.rect.rows);
                 if let Some(height) = input_heights.get(&pane.block) {
@@ -257,7 +255,7 @@ pub(crate) fn paint_terminal(
                                 ));
                             }
                         }
-                        paint_commands(
+                        bars = paint_commands(
                             frame,
                             &shown,
                             pane_origin,
@@ -296,6 +294,10 @@ pub(crate) fn paint_terminal(
                         }
                     },
                 );
+                // In the padding left of the text, not over its first column.
+                for (bar, color) in bars.drain(..) {
+                    window.paint_quad(fill(bar, color));
+                }
                 row_maps.insert(pane.block, rows);
             }
 
@@ -333,10 +335,14 @@ pub(crate) fn paint_terminal(
     });
 }
 
+/// How far left of the text a command's side bar (selected, failed) sits.
+const BAR_GAP: Pixels = px(8.);
+
 /// Command blocks: a line above each command that starts on screen (but
-/// the first row), and a bar down the left edge of a failed (red) or
-/// selected (accent) one; the selected one is also tinted. `shown`
-/// gives a frame row's place on screen (`None`: folded away).
+/// the first row), and a bar left of a failed (red) or selected (accent)
+/// one, returned to be painted in the padding outside the pane's mask; the
+/// selected one is also tinted. `shown` gives a frame row's place on screen
+/// (`None`: folded away).
 #[allow(clippy::too_many_arguments)]
 fn paint_commands(
     frame: &Frame,
@@ -348,7 +354,8 @@ fn paint_commands(
     cards: bool,
     colors: &Colors,
     window: &mut Window,
-) {
+) -> Vec<(Bounds<Pixels>, Hsla)> {
+    let mut bars = Vec::new();
     for command in &frame.commands {
         let places: Vec<usize> = (command.top..=command.bottom).filter_map(shown).collect();
         let (Some(&first), Some(&last)) = (places.first(), places.last()) else {
@@ -400,12 +407,13 @@ fn paint_commands(
             None
         };
         if let Some(bar) = bar {
-            window.paint_quad(fill(
-                Bounds::new(point(origin.x, top), size(px(2.), height)),
+            bars.push((
+                Bounds::new(point(origin.x - BAR_GAP, top), size(px(2.), height)),
                 bar,
             ));
         }
     }
+    bars
 }
 
 #[derive(Clone, Copy)]

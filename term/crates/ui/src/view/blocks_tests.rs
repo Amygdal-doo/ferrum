@@ -134,7 +134,7 @@ pub(super) fn zsh_view<'a>(
 }
 
 #[gpui::test]
-fn commands_fold_copy_and_jump(cx: &mut TestAppContext) {
+fn commands_copy_and_jump(cx: &mut TestAppContext) {
     if !std::path::Path::new("/bin/zsh").exists() {
         return;
     }
@@ -177,15 +177,6 @@ fn commands_fold_copy_and_jump(cx: &mut TestAppContext) {
         assert!(t.hover_command(x, y));
         assert_eq!(t.hovered_command, Some((block, printf.id)));
     });
-
-    // Collapsed: its output rows are left out of the screen.
-    term.update(cx, |t, cx| t.toggle_collapsed(block, printf.id, cx));
-    wait_for(&term, cx, "the output folded", |t| {
-        t.row_maps
-            .get(&block)
-            .is_some_and(|rows| !rows.contains(&printf.bottom) && rows.contains(&printf.top))
-    });
-    term.update(cx, |t, cx| t.toggle_collapsed(block, printf.id, cx));
 
     // Copy its output (from the server).
     term.update(cx, |t, _| t.copy_output(block, printf.id));

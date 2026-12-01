@@ -130,14 +130,12 @@ pub struct TermView {
     /// Top-left of the painted panes in window px (from the last paint),
     /// for overlays positioned over a pane.
     pub(crate) canvas_origin: (f32, f32),
-    /// Collapsed command outputs, by pane (see `blocks`).
-    pub(crate) collapsed: HashMap<BlockId, HashSet<u64>>,
     /// The command under the pointer (its toolbar shows).
     pub(crate) hovered_command: Option<(BlockId, u64)>,
     /// The command ⌘↑ / ⌘↓ went to.
     pub(crate) selected_command: Option<(BlockId, u64)>,
     /// Which frame row each screen row of a pane shows (from the last
-    /// paint; differs while outputs are collapsed).
+    /// paint; differs with output from the bottom, cards and the editor).
     pub(crate) row_maps: HashMap<BlockId, Vec<u16>>,
     /// The pane flashing for a bell, and since when.
     pub(crate) bell_flash: Option<(BlockId, Instant)>,
@@ -247,7 +245,6 @@ impl TermView {
             agent,
             find: None,
             canvas_origin: (0., 0.),
-            collapsed: HashMap::new(),
             hovered_command: None,
             selected_command: None,
             row_maps: HashMap::new(),
@@ -701,7 +698,7 @@ impl TermView {
             f32::from(metrics.cell_width),
             f32::from(metrics.cell_height),
         );
-        // The frame row shown there (collapsed outputs are left out); below
+        // The frame row shown there; below
         // the last one, the last; in the blank rows above the output (it
         // grows from the bottom), the first.
         let at = usize::try_from(cell.row).unwrap_or(0);
