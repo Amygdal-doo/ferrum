@@ -3483,6 +3483,7 @@ name = "ferrumterm-ui"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "ferrum-account-ui",
  "ferrum-ui",
  "ferrumagent-ui",
@@ -3497,6 +3498,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "serde",
  "serde_json",
+ "sysinfo",
  "tempfile",
  "tokio",
  "toml 0.9.8",

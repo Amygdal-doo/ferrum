@@ -22,6 +22,7 @@ fn block(id: u32) -> BlockInfo {
         status: None,
         exited: None,
         agent: None,
+        program: None,
     }
 }
 

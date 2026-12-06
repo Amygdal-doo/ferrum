@@ -99,6 +99,8 @@ pub struct AppInfo {
     pub on_dock: Option<DockHook>,
     /// Show the walkthrough on first launch.
     pub onboarding: bool,
+    /// Release notes, newest first (see [`crate::whats_new`]).
+    pub releases: &'static [crate::whats_new::Release],
 }
 
 impl AppInfo {
@@ -117,6 +119,7 @@ impl AppInfo {
             window_rows: Vec::new(),
             on_dock: None,
             onboarding: true,
+            releases: &[],
         }
     }
 
@@ -168,6 +171,12 @@ impl AppInfo {
     /// See [`AppInfo::on_dock`].
     pub fn on_dock(mut self, f: impl Fn(bool, &mut App) + 'static) -> Self {
         self.on_dock = Some(Rc::new(f));
+        self
+    }
+
+    /// Release notes shown once after an update, newest first.
+    pub fn releases(mut self, releases: &'static [crate::whats_new::Release]) -> Self {
+        self.releases = releases;
         self
     }
 

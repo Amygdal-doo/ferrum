@@ -210,7 +210,7 @@ impl Server {
     }
 
     /// Looks up the foreground program when it changed; true when the
-    /// block's agent changed.
+    /// block's agent or program changed.
     fn update_agent(b: &block::Block) -> bool {
         let fg = b.foreground();
         {
@@ -224,8 +224,15 @@ impl Server {
             // The Enter that started it is not a prompt to it.
             d.submitted_at = None;
         }
-        let agent = fg
-            .and_then(detect::process_command)
+        let line = fg.and_then(detect::process_command);
+        let program = line.as_deref().and_then(detect::program_name);
+        let program_changed = {
+            let mut current = lock(&b.program);
+            let changed = *current != program;
+            *current = program;
+            changed
+        };
+        let agent = line
             .and_then(|line| ferrumterm_protocol::agents::agent_from_command_line(&line))
             .or_else(|| {
                 // `ps` failed: the program the block started, while it runs.
@@ -236,7 +243,7 @@ impl Server {
         lock(&b.detect).indicates = agent.as_deref().is_some_and(detect::shows_indicator);
         let mut current = lock(&b.agent);
         if *current == agent {
-            return false;
+            return program_changed;
         }
         *current = agent;
         true

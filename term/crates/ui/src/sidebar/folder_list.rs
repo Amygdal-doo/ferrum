@@ -177,15 +177,7 @@ impl TermView {
                 .size(IconSize::XSmall)
                 .color(Color::Muted),
             )
-            .child(
-                Icon::new(if collapsed {
-                    IconName::Folder
-                } else {
-                    IconName::FolderOpen
-                })
-                .size(IconSize::Small)
-                .color(Color::Muted),
-            )
+            .child(super::rail::space_mark(&folder.name))
             .child(
                 div()
                     .flex_1()

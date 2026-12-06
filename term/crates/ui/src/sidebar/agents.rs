@@ -123,6 +123,7 @@ mod tests {
             status: None,
             exited: None,
             agent: None,
+            program: None,
         };
         assert!(!is_agent(&b));
         b.label = Some("Agent-review".into());

@@ -329,6 +329,78 @@ impl Render for TerminalSettingsView {
                     ),
             )
             .child(
+                Section::new("Look")
+                    .row(
+                        Row::new("space-marks", "Space marks")
+                            .detail("Sessions and folders in the sidebar keep a colour dot, or show their first letter.")
+                            .control(
+                                Segmented::new(
+                                    "space-marks-segments",
+                                    usize::from(s.space_marks == settings::SpaceMarks::Letters),
+                                )
+                                .item("Dots")
+                                .item("Letters")
+                                .on_select(|i, _, cx| {
+                                    settings::update(|s| {
+                                        s.space_marks = if i == 1 {
+                                            settings::SpaceMarks::Letters
+                                        } else {
+                                            settings::SpaceMarks::Dots
+                                        }
+                                    });
+                                    cx.refresh_windows();
+                                }),
+                            ),
+                    )
+                    .row(
+                        Row::new("pane-gap", "Pane gaps")
+                            .detail("Room around the terminal and between the panes beside it.")
+                            .control(
+                                Segmented::new(
+                                    "pane-gap-segments",
+                                    settings::PaneGap::ALL
+                                        .iter()
+                                        .position(|g| *g == s.pane_gap)
+                                        .unwrap_or(2),
+                                )
+                                .item("None")
+                                .item("Small")
+                                .item("Normal")
+                                .on_select(|i, _, cx| {
+                                    settings::update(|s| {
+                                        s.pane_gap = settings::PaneGap::ALL
+                                            .get(i)
+                                            .copied()
+                                            .unwrap_or_default()
+                                    });
+                                    cx.refresh_windows();
+                                }),
+                            ),
+                    )
+                    .row(
+                        Row::new("sidebar-fold", "Sidebar button")
+                            .detail("Hides the sidebar, or folds it to a narrow rail of your tabs.")
+                            .control(
+                                Segmented::new(
+                                    "sidebar-fold-segments",
+                                    usize::from(s.sidebar_fold == settings::SidebarFold::Rail),
+                                )
+                                .item("Hide")
+                                .item("Fold to rail")
+                                .on_select(|i, _, cx| {
+                                    settings::update(|s| {
+                                        s.sidebar_fold = if i == 1 {
+                                            settings::SidebarFold::Rail
+                                        } else {
+                                            settings::SidebarFold::Hide
+                                        }
+                                    });
+                                    cx.refresh_windows();
+                                }),
+                            ),
+                    ),
+            )
+            .child(
                 Section::new("Tabs and Sidebar")
                     .row(
                         Row::new("tab-position", "Show tabs")
@@ -367,7 +439,7 @@ impl Render for TerminalSettingsView {
                         s.sidebar_hosts,
                         |s, on| s.sidebar_hosts = on,
                     ))
-                    .footnote("Click the icon before a tab's name to give it another icon and colour."),
+                    .footnote("Right-click a tab for Icon and colour… to give it another icon."),
             )
             .child(
                 Section::new("Font")

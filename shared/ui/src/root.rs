@@ -12,8 +12,9 @@ use crate::components::{
 };
 use crate::notify::{self, ToastPosition, Toasts};
 use crate::onboarding::{self, Onboarding, OnboardingEvent};
-use crate::settings::ShowOnboarding;
+use crate::settings::{ShowOnboarding, ShowWhatsNew};
 use crate::theme::ActiveTheme;
+use crate::whats_new;
 
 /// The app's main window draws its own title row (see
 /// [`crate::AppConfig::unified_titlebar`]).
@@ -31,6 +32,8 @@ pub struct Root {
     /// Window background last set for the interface style.
     background: Option<gpui::WindowBackgroundAppearance>,
     onboarding: Option<(Entity<Onboarding>, Subscription)>,
+    /// Release notes over the app (after an update, or from the menu).
+    whats_new: Option<whats_new::Shown>,
     _activation: Subscription,
 }
 
@@ -47,13 +50,25 @@ impl Root {
             background: None,
             before_onboarding: None,
             onboarding: None,
+            whats_new: None,
             _activation: activation,
         };
         let info = app_info(cx);
-        if info.onboarding && onboarding::pending(info.binary) {
+        let walkthrough = info.onboarding && onboarding::pending(info.binary);
+        if walkthrough {
             root.show_onboarding(window, cx);
         }
+        let notes = whats_new::take_pending(info.binary, info.releases, walkthrough);
+        root.whats_new = whats_new::Shown::new(info.name, notes, cx);
         root
+    }
+
+    /// Shows the newest release's notes (app menu › What's New).
+    pub fn show_whats_new(&mut self, cx: &mut Context<Self>) {
+        let info = app_info(cx);
+        self.whats_new =
+            whats_new::Shown::new(info.name, info.releases.iter().take(1).collect(), cx);
+        cx.notify();
     }
 
     pub fn show_onboarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -190,6 +205,19 @@ impl Render for Root {
             }
         }
         let toasts = self.render_toasts(cx);
+        let root = cx.entity().downgrade();
+        let notes = self.whats_new.as_ref().map(|shown| {
+            shown.render(
+                move |_, cx| {
+                    root.update(cx, |root, cx| {
+                        root.whats_new = None;
+                        cx.notify();
+                    })
+                    .ok();
+                },
+                cx,
+            )
+        });
         crate::surface::backdrop(false, cx)
             .size_full()
             .relative()
@@ -198,7 +226,9 @@ impl Render for Root {
                     this.show_onboarding(window, cx)
                 }),
             )
+            .on_action(cx.listener(|this, _: &ShowWhatsNew, _, cx| this.show_whats_new(cx)))
             .child(self.app.clone())
+            .children(notes)
             .children(self.onboarding.as_ref().map(|(view, _)| view.clone()))
             .children(toasts)
     }

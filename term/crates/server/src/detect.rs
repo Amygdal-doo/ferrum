@@ -358,9 +358,31 @@ pub fn process_command(pid: i32) -> Option<String> {
     (out.status.success() && !text.is_empty()).then_some(text)
 }
 
+/// Shells: a terminal showing one runs no program of its own.
+const SHELLS: &[&str] = &[
+    "zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu", "elvish", "xonsh", "pwsh",
+];
+
+/// The program a command line runs (`/usr/bin/vim -p a` → `vim`), or
+/// `None` for a shell (`-zsh`, `/bin/bash`).
+pub fn program_name(command_line: &str) -> Option<String> {
+    let first = command_line.split_whitespace().next()?;
+    let name = first.rsplit('/').next()?.trim_start_matches('-');
+    (!name.is_empty() && !SHELLS.contains(&name)).then(|| name.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_the_foreground_program() {
+        assert_eq!(program_name("/usr/bin/vim -p a.rs").as_deref(), Some("vim"));
+        assert_eq!(program_name("cargo build"), Some("cargo".into()));
+        assert_eq!(program_name("-zsh"), None);
+        assert_eq!(program_name("/bin/bash --login"), None);
+        assert_eq!(program_name(""), None);
+    }
 
     const CLAUDE_PERMISSION: &str = "\
 > fix the tests

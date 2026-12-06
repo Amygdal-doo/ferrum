@@ -6,6 +6,7 @@ use ferrum_ui::{AppInfo, PermissionKind};
 
 pub fn app_info() -> AppInfo {
     AppInfo::new("FerrumEngineer", "ferrumvibe")
+        .releases(crate::whats_new::RELEASES)
         .tagline("An agent always live in your project, with Git and a terminal beside it.")
         .icon(IconName::Sparkle, 0xa970ff)
         .key("New task", "cmd-n")

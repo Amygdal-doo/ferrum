@@ -238,6 +238,7 @@ impl State {
             status: lock(&b.status).clone(),
             exited: *lock(&b.exited),
             agent: lock(&b.agent).clone(),
+            program: lock(&b.program).clone(),
         })
     }
 

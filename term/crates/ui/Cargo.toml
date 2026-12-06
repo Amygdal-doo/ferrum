@@ -37,6 +37,10 @@ serde.workspace = true
 serde_json.workspace = true
 # ~/.ferrum/term/config.toml.
 toml.workspace = true
+# The Activity page: days of the agents' usage, and the machine's CPU,
+# memory, disks, network and the terminals' processes.
+chrono.workspace = true
+sysinfo = { version = "0.31", default-features = false, features = ["system", "disk", "network"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Which Option key is down (Settings › Keyboard › Option key: left / right),

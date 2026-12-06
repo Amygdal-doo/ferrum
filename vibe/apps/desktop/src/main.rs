@@ -26,6 +26,7 @@ mod sites;
 #[cfg(test)]
 mod tests;
 mod threads;
+mod whats_new;
 
 use std::path::PathBuf;
 use std::rc::Rc;

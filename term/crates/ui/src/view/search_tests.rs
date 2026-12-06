@@ -19,6 +19,7 @@ fn block(id: u32, label: Option<&str>, title: &str, cwd: &str) -> BlockInfo {
         status: None,
         exited: None,
         agent: None,
+        program: None,
     }
 }
 

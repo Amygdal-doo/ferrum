@@ -23,6 +23,7 @@
 //! server inside the host process instead (sessions then end with the host).
 
 mod actions;
+mod activity;
 mod agent_pane;
 mod agent_tools;
 mod alerts;
@@ -48,6 +49,7 @@ mod line_edit;
 mod links;
 mod options;
 mod paint;
+mod program;
 mod project;
 mod selection;
 pub mod settings;
@@ -60,6 +62,7 @@ mod tab_style;
 mod theme;
 mod ui_state;
 mod view;
+mod whats_new;
 mod worktree;
 
 pub use actions::{

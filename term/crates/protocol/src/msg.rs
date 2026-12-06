@@ -320,6 +320,10 @@ pub struct BlockInfo {
     /// sees it: the started program or the terminal's foreground process.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// The program in the terminal's foreground (`vim`, `cargo`), when it
+    /// is not the shell. Servers before 0.29 never set it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
 }
 
 /// A shell command of a pane (shell integration, OSC 133). Lines count

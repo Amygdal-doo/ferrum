@@ -242,6 +242,7 @@ mod tests {
             status: None,
             exited: None,
             agent: None,
+            program: None,
         }
     }
 

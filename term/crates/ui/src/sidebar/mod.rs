@@ -8,6 +8,7 @@ pub mod agents;
 mod folder_list;
 mod hosts;
 pub mod model;
+pub(crate) mod rail;
 
 use crate::view::TermView;
 use ferrum_ui::components::{
@@ -85,8 +86,15 @@ impl TermView {
             if tabs_here && named && last_session != Some(session) {
                 last_session = Some(session);
                 if let Some(s) = self.app.sessions.iter().find(|s| s.id == session) {
-                    terminals =
-                        terminals.child(ferrum_ui::sidebar_label(session_name(&s.name), cx));
+                    let name = session_name(&s.name);
+                    terminals = terminals.child(
+                        h_flex()
+                            .flex_none()
+                            .pl_3()
+                            .gap_1p5()
+                            .child(rail::space_mark(&name))
+                            .child(ferrum_ui::sidebar_label(name, cx).px_0()),
+                    );
                 }
             }
             terminals = terminals.child(row);
@@ -182,10 +190,20 @@ impl TermView {
             .iter()
             .find(|w| w.id == session.active_window)
             .or(session.windows.first());
+        // The agent's logo or the running program's icon; a shell has none.
         let mark = match current.and_then(crate::tab_style::TabStyle::agent_logo) {
-            Some(logo) => ferrum_ui::agent_logo(logo, px(15.), cx).into_any_element(),
-            None => ferrum_ui::terminal_tile(px(17.), cx).into_any_element(),
+            Some(logo) => Some(ferrum_ui::agent_logo(logo, px(15.), cx).into_any_element()),
+            None => current.and_then(crate::program::tab_look).map(|look| {
+                ferrum_ui::components::Icon::new(look.icon)
+                    .size(IconSize::Small)
+                    .color(ferrum_ui::components::Color::Custom(look.hsla()))
+                    .into_any_element()
+            }),
         };
+        // A session without either is marked as a space (dot or letter).
+        let mark = mark.unwrap_or_else(|| rail::space_mark(&session_name(&session.name)));
+        let running = session.windows.iter().any(crate::program::window_running);
+        let accent = cx.theme().colors().text_accent;
         let (session_id, block) = (session.id, current.map(|w| w.focused));
         let tabs = session.windows.len();
         ferrum_ui::sidebar_item(
@@ -201,6 +219,7 @@ impl TermView {
             view.close_overlay_sidebar();
             view.after_change(cx);
         }))
+        .relative()
         .child(mark)
         .child(
             div()
@@ -209,6 +228,13 @@ impl TermView {
                 .truncate()
                 .child(session_name(&session.name)),
         )
+        .when(running, |row| {
+            row.child(ferrum_ui::running_light(
+                SharedString::from(format!("session-light-{}", session.id)),
+                accent,
+                px(8.),
+            ))
+        })
         .when(tabs > 1, |row| {
             row.child(
                 div()
@@ -236,15 +262,23 @@ impl TermView {
             cx,
         )
         .group("tab-row")
+        .relative()
         .pl_0p5()
         .gap_1()
+        .when(crate::program::window_running(window), |row| {
+            row.child(ferrum_ui::running_light(
+                SharedString::from(format!("tab-row-light-{}", window.id)),
+                cx.theme().colors().text_accent,
+                px(8.),
+            ))
+        })
         .on_click(cx.listener(move |view, _, window, cx| {
             window.focus(&view.focus_handle, cx);
             view.app.focus_block(session_id, block);
             view.close_overlay_sidebar();
             view.after_change(cx);
         }))
-        .child(self.tab_chip(window, cx))
+        .children(self.tab_chip(window, cx))
         .child(
             div()
                 .flex_1()
@@ -352,6 +386,11 @@ impl TermView {
                         on(Box::new(|view, _, _| view.app.new_terminal())),
                     )
                     .with_keys("⌘T");
+                menu = menu.icon_entry(
+                    "Editor (Vim)",
+                    IconName::FileCode,
+                    on(Box::new(|view, _, _| view.app.start_editor())),
+                );
                 menu = menu.header("Start an agent");
                 for ((title, line), here) in agents::MENU_AGENTS.into_iter().zip(&installed) {
                     menu = if *here {

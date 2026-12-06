@@ -6,7 +6,7 @@
 use gpui::{App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType};
 
 use crate::app_info::{AppInfo, app_info};
-use crate::settings::{OpenSettings, ShowOnboarding};
+use crate::settings::{OpenSettings, ShowOnboarding, ShowWhatsNew};
 use crate::{Quit, ToggleProjectSwitcher};
 
 gpui::actions!(
@@ -68,7 +68,7 @@ pub fn help_url(binary: &str) -> String {
 }
 
 /// The app menu in the standard macOS order: About, updates, Settings,
-/// onboarding, Services, Hide / Hide Others / Show All, Quit.
+/// onboarding, What's New, Services, Hide / Hide Others / Show All, Quit.
 pub fn app_menu(info: &AppInfo) -> Menu {
     Menu::new(info.name).items([
         MenuItem::action(format!("About {}", info.name), About),
@@ -76,6 +76,7 @@ pub fn app_menu(info: &AppInfo) -> Menu {
         MenuItem::separator(),
         MenuItem::action("Settings…", OpenSettings),
         MenuItem::action("Show Onboarding…", ShowOnboarding),
+        MenuItem::action("What's New…", ShowWhatsNew),
         MenuItem::separator(),
         services_menu(),
         MenuItem::separator(),
@@ -316,6 +317,7 @@ mod tests {
                 "-",
                 "Settings…",
                 "Show Onboarding…",
+                "What's New…",
                 "-",
                 "Services ›",
                 "-",
@@ -327,7 +329,7 @@ mod tests {
             ]
         );
         assert!(matches!(
-            &menu.items[6],
+            &menu.items[7],
             MenuItem::SystemMenu(os) if os.menu_type == SystemMenuType::Services
         ));
     }

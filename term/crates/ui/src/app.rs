@@ -858,6 +858,44 @@ impl App {
         self.shortcut(Shortcut::NewTab, None);
     }
 
+    /// The editor in a new tab, on the current folder: `$VISUAL` or
+    /// `$EDITOR` when set, else Neovim or Vim. Quitting it leaves the shell,
+    /// and the tab goes back to the shell's name.
+    pub fn start_editor(&mut self) {
+        if self.client.is_none() {
+            return;
+        }
+        let editor = ["VISUAL", "EDITOR"]
+            .into_iter()
+            .filter_map(|key| std::env::var(key).ok())
+            .find(|e| !e.trim().is_empty())
+            .or_else(|| {
+                ["nvim", "vim", "vi"]
+                    .into_iter()
+                    .find(|e| ferrum_ui::integrations::find_executable(e).is_some())
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "vi".into());
+        let shell = std::env::var("SHELL")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "/bin/zsh".into());
+        self.send(Request::NewWindow {
+            session: self.session().map(|s| s.id.to_string()),
+            name: None,
+            spawn: Spawn {
+                // Not `shell_command`: its `exec` would end the tab with the editor.
+                command: vec![
+                    shell.clone(),
+                    "-lic".into(),
+                    format!("{editor} .; exec {shell} -l"),
+                ],
+                cwd: self.current_cwd(),
+                ..spawn_env()
+            },
+        });
+    }
+
     /// A saved tab configuration: `command` (or the shell) in a tab named `name`.
     pub fn start_tab_config(&mut self, name: &str, command: &str) {
         if self.client.is_none() {

@@ -20,6 +20,7 @@ mod settings;
 mod settings_page;
 mod theme_apply;
 mod tree_view;
+mod whats_new;
 mod windows;
 mod workspace;
 

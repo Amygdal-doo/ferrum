@@ -138,6 +138,7 @@ pub fn set_menus(cx: &mut App) {
             MenuItem::separator(),
             item("Settings…", "application:open-settings"),
             MenuItem::action("Show Onboarding…", ferrum_ui::ShowOnboarding),
+            MenuItem::action("What's New…", ferrum_ui::ShowWhatsNew),
             item("Config File…", "application:open-config"),
             item("Keymap…", "application:open-keymap"),
             item("Snippets…", "application:open-snippets"),

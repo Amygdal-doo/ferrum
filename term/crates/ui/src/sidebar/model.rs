@@ -316,6 +316,7 @@ mod tests {
             }),
             exited: None,
             agent: None,
+            program: None,
         }
     }
 

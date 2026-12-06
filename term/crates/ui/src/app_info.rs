@@ -11,6 +11,7 @@ use crate::{KeyboardPage, MachinesPage, TerminalPage};
 /// events and the Terminal / Keyboard / Machines settings pages.
 pub fn app_info() -> AppInfo {
     AppInfo::new("FerrumTerm", "ferrumterm")
+        .releases(crate::whats_new::RELEASES)
         .tagline("Terminals that keep running when the window closes, with agents in every pane.")
         .icon(IconName::Terminal, 0x3dd68c)
         .key("New tab", "cmd-t")

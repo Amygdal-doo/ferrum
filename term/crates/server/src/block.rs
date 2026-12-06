@@ -42,6 +42,8 @@ pub struct Block {
     pub generation: watch::Sender<u64>,
     /// Coding agent in the foreground (see `detect`).
     pub agent: Mutex<Option<String>>,
+    /// The foreground program when it is not a shell (see `detect`).
+    pub program: Mutex<Option<String>>,
     /// Last keystroke or resize: output right after it is an echo.
     poked: Mutex<Instant>,
     /// Last output that was not an echo.
@@ -177,6 +179,7 @@ impl Block {
             killer: Mutex::new(killer),
             generation,
             agent: Mutex::new(agent.map(str::to_owned)),
+            program: Mutex::new(None),
             poked: Mutex::new(Instant::now()),
             last_output: Mutex::new(None),
             detect: Mutex::new(Detection {

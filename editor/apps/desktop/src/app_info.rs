@@ -6,6 +6,7 @@ use ferrum_ui::{AppInfo, Migration, PermissionKind};
 
 pub fn app_info() -> AppInfo {
     AppInfo::new("FerrumIDE", "ferrumeditor")
+        .releases(crate::whats_new::RELEASES)
         .tagline("A fast, hackable code editor with Git, an agent and terminals beside your code.")
         .icon(IconName::Code, 0xe8743b)
         .key("Command palette", "cmd-shift-p")

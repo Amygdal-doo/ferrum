@@ -184,6 +184,50 @@ pub enum TabPosition {
     Sidebar,
 }
 
+/// How sessions and folders are marked in the sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpaceMarks {
+    /// A coloured dot.
+    #[default]
+    Dots,
+    /// The name's first letter on its colour.
+    Letters,
+}
+
+/// Room around and between the terminal's cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaneGap {
+    None,
+    Small,
+    #[default]
+    Normal,
+}
+
+impl PaneGap {
+    pub const ALL: [Self; 3] = [Self::None, Self::Small, Self::Normal];
+
+    pub fn pixels(self) -> gpui::Pixels {
+        match self {
+            Self::None => gpui::px(0.),
+            Self::Small => gpui::px(3.),
+            Self::Normal => ferrum_ui::PANE_GAP,
+        }
+    }
+}
+
+/// What the sidebar button does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SidebarFold {
+    /// The sidebar goes away.
+    #[default]
+    Hide,
+    /// It folds to a narrow rail of tab marks.
+    Rail,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TermSettings {
@@ -238,11 +282,18 @@ pub struct TermSettings {
     pub input_hints: bool,
     /// The line under the terminal: folder, cursor, Open in, ⌘P.
     pub status_line: bool,
+    /// Dots or letters before sessions and folders.
+    pub space_marks: SpaceMarks,
+    pub pane_gap: PaneGap,
+    pub sidebar_fold: SidebarFold,
 }
 
 impl Default for TermSettings {
     fn default() -> Self {
         Self {
+            space_marks: SpaceMarks::default(),
+            pane_gap: PaneGap::default(),
+            sidebar_fold: SidebarFold::default(),
             tab_position: TabPosition::Sidebar,
             sidebar_agents: true,
             sidebar_hosts: true,

@@ -29,7 +29,9 @@ gpui::actions!(
         /// Open the Settings window.
         OpenSettings,
         /// Show the first-launch walkthrough again.
-        ShowOnboarding
+        ShowOnboarding,
+        /// Show what changed in the latest release.
+        ShowWhatsNew
     ]
 );
 

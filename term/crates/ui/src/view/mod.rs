@@ -121,6 +121,8 @@ pub struct TermView {
     pub(crate) git: Option<crate::git_pane::GitPane>,
     /// FerrumChat beside the terminal (see `agent_pane`).
     pub(crate) agent: crate::agent_pane::AgentState,
+    /// The Activity page over the terminals (see `activity`).
+    pub(crate) activity: crate::activity::Activity,
     /// The find bar, while open (see `find`).
     pub(crate) find: Option<find::FindBar>,
     /// Search Everywhere / Go to / Find in all terminals (desktop window).
@@ -243,6 +245,7 @@ impl TermView {
             font_key: None,
             git: None,
             agent,
+            activity: Default::default(),
             find: None,
             canvas_origin: (0., 0.),
             hovered_command: None,
@@ -280,6 +283,21 @@ impl TermView {
                     );
                 }
                 cx.emit(TermViewEvent::Connected(backend));
+                // Lets screenshots open the Activity page (`1`, `week`, `month`).
+                if let Some(period) = std::env::var("FERRUM_ACTIVITY").ok()
+                    && !self.activity.shown
+                {
+                    self.toggle_activity(cx);
+                    match period.as_str() {
+                        "week" => {
+                            self.set_activity_period(crate::activity::report::Period::Week, cx)
+                        }
+                        "month" => {
+                            self.set_activity_period(crate::activity::report::Period::Month, cx)
+                        }
+                        _ => {}
+                    }
+                }
             }
             UiEvent::CommandStarted(command, block) => {
                 self.app.commands.insert(block, command);

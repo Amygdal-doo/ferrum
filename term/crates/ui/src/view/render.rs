@@ -70,7 +70,7 @@ impl TermView {
                         .h_full()
                         .gap_1()
                         .pr_2()
-                        .child(self.tab_chip(w, cx))
+                        .children(self.tab_chip(w, cx))
                         .child(
                             div()
                                 .truncate()
@@ -86,9 +86,10 @@ impl TermView {
                 let menu_id = window.id.to_string();
                 tabs.push(
                     h_flex()
+                        .relative()
                         .h_full()
                         .gap(px(1.))
-                        .child(chip)
+                        .children(chip)
                         .child({
                             let tab = self
                                 .tab(
@@ -107,6 +108,13 @@ impl TermView {
                                 .into_any_element();
                             self.tab_menu(menu_id, tab, None, cx)
                         })
+                        .when(crate::program::window_running(window), |group| {
+                            group.child(ferrum_ui::running_light(
+                                SharedString::from(format!("tab-light-{}", window.id)),
+                                colors.text_accent,
+                                px(6.),
+                            ))
+                        })
                         .id(ElementId::Name(format!("tab-group-{}", window.id).into())),
                 );
             }
@@ -120,7 +128,7 @@ impl TermView {
                 cx,
             ));
         }
-        if compact {
+        let bar = if compact {
             // Tabs keep their size and scroll sideways in a narrow pane.
             bar.child(
                 h_flex()
@@ -133,8 +141,9 @@ impl TermView {
                     .children(tabs.into_iter().map(|tab| tab.flex_none())),
             )
         } else {
-            bar.children(tabs)
-        }
+            bar.children(tabs).child(div().flex_1())
+        };
+        bar.child(div().flex_none().child(self.activity_toggle(cx)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -247,27 +256,40 @@ impl TermView {
     /// The button before a tab's name: its icon in its colour; click it to
     /// pick another (see `tab_menu`; the tab itself keeps the normal
     /// background).
-    pub(crate) fn tab_chip(&self, window: &WindowInfo, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn tab_chip(
+        &self,
+        window: &WindowInfo,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
         use crate::tab_style::TabStyle;
         use ferrum_ui::components::{ButtonCommon, Color, ContentButton, Icon, IconSize, Tooltip};
         let window_id = window.id.to_string();
         let custom = self.app.ui.tab_styles.get(&window_id).cloned();
-        // Unstyled tabs show the agent's logo, or the plain `>_` tile.
+        // Unstyled tabs show the agent's logo or the running program's
+        // icon; a plain shell shows none.
         let mark = match (&custom, TabStyle::agent_logo(window)) {
             (Some(style), _) => Icon::new(style.icon_name())
                 .size(IconSize::Small)
                 .color(Color::Custom(style.hsla()))
                 .into_any_element(),
             (None, Some(logo)) => ferrum_ui::agent_logo(logo, px(15.), cx).into_any_element(),
-            (None, None) => ferrum_ui::terminal_tile(px(17.), cx).into_any_element(),
+            (None, None) => {
+                let look = crate::program::tab_look(window)?;
+                Icon::new(look.icon)
+                    .size(IconSize::Small)
+                    .color(Color::Custom(look.hsla()))
+                    .into_any_element()
+            }
         };
-        ContentButton::new(SharedString::from(format!("chip-button-{window_id}")), mark)
-            .tooltip(Tooltip::text(
-                "Tab icon and colour (right-click the tab to rename)",
-            ))
-            .on_click(cx.listener(move |view, _, _, cx| {
-                view.pick_tab_icon(window_id.clone(), cx);
-            }))
+        Some(
+            ContentButton::new(SharedString::from(format!("chip-button-{window_id}")), mark)
+                .tooltip(Tooltip::text(
+                    "Tab icon and colour (right-click the tab to rename)",
+                ))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.pick_tab_icon(window_id.clone(), cx);
+                })),
+        )
     }
 
     /// ◧, the Settings gear, ⌘ and + : in the sidebar's title row, or at the start of the
@@ -323,7 +345,16 @@ impl TermView {
         let sidebar_open = self.app.ui.sidebar_open;
         let in_sidebar =
             crate::settings::get().tab_position == crate::settings::TabPosition::Sidebar;
+        // Tab, header and program are one surface: the header takes the
+        // running program's colour (Vim's green while Vim is open).
+        let look = self.app.window().and_then(crate::program::tab_look);
         let mut row = ferrum_ui::title_row("pane-header", !sidebar_open, window)
+            .when_some(look, |row, look| {
+                row.bg(gpui::Hsla {
+                    a: 0.14,
+                    ..look.hsla()
+                })
+            })
             .gap_1()
             .border_b_1()
             .border_color(colors.border_variant)
@@ -334,7 +365,7 @@ impl TermView {
         }
         if in_sidebar {
             if let Some(w) = self.app.window() {
-                row = row.child(self.tab_chip(w, cx)).child(
+                row = row.children(self.tab_chip(w, cx)).child(
                     div()
                         .min_w_0()
                         .truncate()
@@ -357,11 +388,19 @@ impl TermView {
                     active,
                     cx,
                 )
+                .relative()
                 .pl_0p5()
                 // No fill: the active tab stands out by its brighter title.
                 .bg(gpui::transparent_black())
-                .child(self.tab_chip(w, cx))
+                .children(self.tab_chip(w, cx))
                 .child(tab_label(w, 28))
+                .when(crate::program::window_running(w), |tab| {
+                    tab.child(ferrum_ui::running_light(
+                        SharedString::from(format!("header-light-{}", w.id)),
+                        colors.text_accent,
+                        px(7.),
+                    ))
+                })
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.app.click_tab(kind.clone());
                     view.after_change(cx);
@@ -393,6 +432,7 @@ impl TermView {
             .when(sidebar_open, |row| {
                 row.child(self.new_menu("header-new-menu", cx))
             })
+            .child(self.activity_toggle(cx))
             .when(self.options.standalone, |row| {
                 row.child(self.git_toggles(cx))
             })
@@ -529,6 +569,7 @@ impl Render for TermView {
                     .and_then(|stale| self.render_stale_server(stale, cx)),
                 ParentElement::child,
             )
+            .children(self.render_activity(cx))
             .when(compact && sidebar_open, |area| {
                 area.child(self.sidebar_overlay(cx))
             });
@@ -551,6 +592,10 @@ impl Render for TermView {
         };
 
         let dialog = self.render_dialog(cx);
+        let look = crate::settings::get();
+        let gap = look.pane_gap.pixels();
+        let rail =
+            !sidebar_open && cards && look.sidebar_fold == crate::settings::SidebarFold::Rail;
         let panes = h_flex()
             .flex_1()
             .min_h_0()
@@ -559,6 +604,7 @@ impl Render for TermView {
                 root.child(self.sidebar_column(window, cx))
                     .child(ferrum_ui::gap_splitter("sidebar", Axis::Horizontal, cx))
             })
+            .when(rail, |root| root.child(self.render_rail(cx)))
             .child(
                 div()
                     .flex()
@@ -566,11 +612,11 @@ impl Render for TermView {
                     .min_w_0()
                     .h_full()
                     .when(cards, |main| {
-                        main.py(ferrum_ui::PANE_GAP)
-                            .pr(ferrum_ui::PANE_GAP)
-                            .when(!sidebar_open, |main| main.pl(ferrum_ui::PANE_GAP))
+                        main.py(gap)
+                            .pr(gap)
+                            .when(!sidebar_open && !rail, |main| main.pl(gap))
                     })
-                    .gap(ferrum_ui::PANE_GAP)
+                    .gap(gap)
                     .child(terminal)
                     .children(self.file_editor_card(cx))
                     .children(self.git_card(cx))
@@ -659,6 +705,7 @@ pub(crate) fn tab_label(w: &WindowInfo, max: usize) -> String {
         b.label
             .clone()
             .filter(|l| !l.is_empty())
+            .or_else(|| crate::program::tab_name(w))
             .unwrap_or_else(|| {
                 if b.title.is_empty() {
                     b.command.first().map_or_else(
