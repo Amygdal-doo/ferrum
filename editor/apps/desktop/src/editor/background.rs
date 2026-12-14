@@ -83,10 +83,11 @@ impl EditorView {
             self.git_ui = Default::default();
             return;
         };
+        let host = self.host.clone();
         self.git_task = Some(cx.spawn(async move |this, cx| {
             let base = cx
                 .background_executor()
-                .spawn(async move { git::head_contents(&repo, &path) })
+                .spawn(async move { git::head_contents_with(&*host, &repo, &path) })
                 .await;
             this.update(cx, |this, cx| {
                 this.git_base = base.map(Arc::new);

@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use ferrum_ui::prelude::*;
+use ferrumeditor_core::host::Fs;
 use gpui::PathPromptOptions;
 
 use super::{PaneItem, Workspace};
@@ -19,8 +20,8 @@ fn file_name(path: &Path) -> String {
     )
 }
 
-fn read_side(path: &Path) -> Result<DiffSide, String> {
-    let file = ferrumeditor_core::files::load(path)
+fn read_side(fs: &dyn Fs, path: &Path) -> Result<DiffSide, String> {
+    let file = ferrumeditor_core::files::load_with(fs, path)
         .map_err(|e| format!("Could not read {}: {e}", file_name(path)))?;
     Ok(DiffSide {
         label: path.display().to_string().into(),
@@ -74,10 +75,13 @@ impl Workspace {
             return;
         };
         let lookup = (repo.clone(), path.clone());
+        let host = self.host.clone();
         cx.spawn_in(window, async move |this, cx| {
             let head = cx
                 .background_executor()
-                .spawn(async move { ferrumeditor_core::git::head_contents(&lookup.0, &lookup.1) })
+                .spawn(async move {
+                    ferrumeditor_core::git::head_contents_with(&*host, &lookup.0, &lookup.1)
+                })
                 .await;
             this.update_in(cx, |this, window, cx| {
                 let Some(head) = head else {
@@ -114,7 +118,7 @@ impl Workspace {
             self.info("That is the active file", cx);
             return;
         }
-        match read_side(&other) {
+        match read_side(self.host.fs(), &other) {
             Ok(right) => {
                 let left_name = path.as_deref().map_or("untitled".to_string(), file_name);
                 let title = format!("{left_name} ↔ {}", file_name(&other));
@@ -132,7 +136,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match (read_side(left), read_side(right)) {
+        let fs = self.host.fs();
+        match (read_side(fs, left), read_side(fs, right)) {
             (Ok(l), Ok(r)) => {
                 let title = format!("{} ↔ {}", file_name(left), file_name(right));
                 self.open_diff(l, r, title, Some(left.to_path_buf()), window, cx);
@@ -149,6 +154,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The dialog picks files on this machine.
+        if !self.local_only("Comparing files picked in a dialog", cx) {
+            return;
+        }
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -176,7 +185,7 @@ impl Workspace {
             .tree
             .as_ref()
             .and_then(|tree| tree.read(cx).selected_path().map(Path::to_path_buf))
-            .filter(|p| p.is_file());
+            .filter(|p| self.host.fs().is_file(p));
         let active = self.active_path(cx);
         match selected {
             Some(selected) if active.is_some() && active.as_ref() != Some(&selected) => {

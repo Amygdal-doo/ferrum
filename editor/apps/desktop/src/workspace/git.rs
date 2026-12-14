@@ -42,10 +42,11 @@ impl Workspace {
         if file == self.active_repo.file {
             return;
         }
-        let repo = file.as_deref().and_then(git::repo_root);
+        let fs = self.host.fs();
+        let repo = file.as_deref().and_then(|f| git::repo_root_with(fs, f));
         let moved = repo.is_some() && repo != self.active_repo.repo;
         self.active_repo = ActiveRepo {
-            branch: repo.as_deref().and_then(git::current_branch),
+            branch: repo.as_deref().and_then(|r| git::current_branch_with(fs, r)),
             file,
             repo,
         };
@@ -71,17 +72,23 @@ impl Workspace {
             .active_repo
             .repo
             .as_deref()
-            .and_then(git::current_branch);
+            .and_then(|r| git::current_branch_with(self.host.fs(), r));
     }
 }
 
 pub(super) fn register(r: &mut CommandRegistry) {
     for name in ["git:toggle-view", "git:show-panel"] {
         r.register(name, |w, window, cx| {
-            w.toggle_tool_focus(ToolKind::Git, window, cx)
+            // FerrumGIT's view runs git on this machine.
+            if w.local_only("The Git pane", cx) {
+                w.toggle_tool_focus(ToolKind::Git, window, cx)
+            }
         });
     }
     r.register("git:open-in-ferrumgit", |w, _, cx| {
+        if !w.local_only("Open in FerrumGIT", cx) {
+            return;
+        }
         let Some(root) = w.git_repo() else {
             w.info("Open a folder first", cx);
             return;

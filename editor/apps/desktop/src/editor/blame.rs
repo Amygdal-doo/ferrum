@@ -89,10 +89,11 @@ impl EditorView {
         let text = Arc::new(self.state.text());
         let version = self.state.buffer().version();
         let contents = text.clone();
+        let host = self.host.clone();
         self.git_ui.blame.task = Some(cx.spawn(async move |this, cx| {
             let blame = cx
                 .background_executor()
-                .spawn(async move { git_blame::blame(&repo, &path, &contents) })
+                .spawn(async move { git_blame::blame_with(&*host, &repo, &path, &contents) })
                 .await;
             this.update(cx, |this, cx| {
                 let state = &mut this.git_ui.blame;
@@ -221,11 +222,12 @@ impl EditorView {
         let Some(repo) = self.git_repo.clone() else {
             return;
         };
+        let host = self.host.clone();
         cx.spawn(async move |this, cx| {
             let lookup = hash.clone();
             let message = cx
                 .background_executor()
-                .spawn(async move { git_blame::commit_message(&repo, &lookup) })
+                .spawn(async move { git_blame::commit_message_with(&*host, &repo, &lookup) })
                 .await;
             if let Some(message) = message {
                 this.update(cx, |this, cx| {
