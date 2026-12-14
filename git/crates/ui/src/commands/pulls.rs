@@ -5,7 +5,7 @@ use crate::components::review::{DraftTarget, ReviewDraft};
 use crate::state::{Busy, Load, Page, PrTab};
 use ferrum_ui::TextInput;
 use ferrumgit_application::forge::{
-    MergeMethod, NewPullRequest, PrFilter, PullRequest, ReviewEvent,
+    MergeMethod, NewPullRequest, PrFilter, PrQuery, PrStateFilter, PullRequest, ReviewEvent,
 };
 use ferrumgit_domain::{RepoForge, RepoId};
 use gpui::{AppContext as _, Context, Window};
@@ -63,20 +63,41 @@ impl GitView {
         self.load_pull_requests(id, cx);
     }
 
+    pub fn set_pr_state(&mut self, id: RepoId, state: PrStateFilter, cx: &mut Context<Self>) {
+        self.state.update_view(id, |v| v.prs.state = state);
+        self.load_pull_requests(id, cx);
+    }
+
+    /// The search box: filters the loaded pull requests as you type.
+    pub fn set_pr_search(&mut self, id: RepoId, text: String, cx: &mut Context<Self>) {
+        self.state.update_view(id, |v| v.prs.search = text);
+        cx.notify();
+    }
+
+    /// Loads the first page (replacing the list).
     pub fn load_pull_requests(&mut self, id: RepoId, cx: &mut Context<Self>) {
         let Some(entry) = self.state.entry(id) else {
             return;
         };
-        let filter = self.state.view(id).prs.filter;
-        self.state.update_view(id, |v| v.prs.list = Load::Loading);
+        let view = self.state.view(id);
+        let query = PrQuery {
+            filter: view.prs.filter,
+            state: view.prs.state,
+            page: 1,
+        };
+        self.state.update_view(id, |v| {
+            v.prs.list = Load::Loading;
+            v.prs.loading_more = false;
+        });
         let services = self.services.clone();
+        let asked = query.clone();
         self.spawn_run(
             cx,
-            async move { services.pull_requests(&entry, filter).await },
+            async move { services.pull_requests_page(&entry, &asked).await },
             move |app, result, cx| {
                 let mut reselect = None;
                 app.state.update_view(id, |v| {
-                    if v.prs.filter != filter {
+                    if v.prs.filter != query.filter || v.prs.state != query.state {
                         return;
                     }
                     v.prs.list = match result {
@@ -97,6 +118,62 @@ impl GitView {
         );
     }
 
+    /// Appends the next page ("Load more" at the end of the list).
+    pub fn load_more_pull_requests(&mut self, id: RepoId, cx: &mut Context<Self>) {
+        let Some(entry) = self.state.entry(id) else {
+            return;
+        };
+        let view = self.state.view(id);
+        let Some(page) = view.prs.list.ready().and_then(|l| l.next_page) else {
+            return;
+        };
+        if view.prs.loading_more {
+            return;
+        }
+        let query = PrQuery {
+            filter: view.prs.filter,
+            state: view.prs.state,
+            page,
+        };
+        self.state.update_view(id, |v| v.prs.loading_more = true);
+        let services = self.services.clone();
+        let asked = query.clone();
+        self.spawn_run(
+            cx,
+            async move { services.pull_requests_page(&entry, &asked).await },
+            move |app, result, cx| {
+                let mut failed = None;
+                app.state.update_view(id, |v| {
+                    v.prs.loading_more = false;
+                    if v.prs.filter != query.filter || v.prs.state != query.state {
+                        return;
+                    }
+                    let Some(old) = v.prs.list.ready() else {
+                        return;
+                    };
+                    match result {
+                        Ok(more) => {
+                            let mut list = (**old).clone();
+                            for pr in more.prs {
+                                if !list.prs.iter().any(|p| p.number == pr.number) {
+                                    list.prs.push(pr);
+                                }
+                            }
+                            list.next_page = more.next_page;
+                            list.status_skipped |= more.status_skipped;
+                            v.prs.list = Load::Ready(Arc::new(list));
+                        }
+                        Err(e) => failed = Some(e),
+                    }
+                });
+                if let Some(e) = failed {
+                    app.notify(e, true, cx);
+                }
+            },
+        );
+        cx.notify();
+    }
+
     pub fn select_pull_request(&mut self, id: RepoId, number: u64, cx: &mut Context<Self>) {
         let Some(entry) = self.state.entry(id) else {
             return;
@@ -109,6 +186,7 @@ impl GitView {
             v.prs.selected = Some(number);
             v.prs.detail = Load::Loading;
         });
+        self.load_pending_review(id, number, cx);
         let services = self.services.clone();
         self.spawn_run(
             cx,
@@ -187,7 +265,7 @@ impl GitView {
     }
 
     /// Runs a forge/git job under the repository's busy indicator, then `done`.
-    fn pr_job<F, T>(
+    pub(crate) fn pr_job<F, T>(
         &mut self,
         id: RepoId,
         label: &str,
@@ -268,6 +346,7 @@ impl GitView {
                 app.state.update_view(id, |v| {
                     v.page = Page::PullRequests;
                     v.prs.filter = PrFilter::All;
+                    v.prs.state = PrStateFilter::Open;
                 });
                 app.load_pull_requests(id, cx);
                 app.select_pull_request(id, pr.number, cx);
@@ -337,8 +416,11 @@ impl GitView {
             return;
         }
         let placeholder = match target {
-            DraftTarget::Line(_) => "Comment on this line (Markdown)",
+            DraftTarget::Line(_) => {
+                "Comment on this line (Markdown; shift-click another line for a range)"
+            }
             DraftTarget::Reply(_) => "Reply (Markdown)",
+            DraftTarget::Edit(_) => "Edit the pending comment (Markdown)",
         };
         let input = cx.new(|cx| {
             TextInput::new(window, cx)
@@ -348,10 +430,17 @@ impl GitView {
         let sub = cx.subscribe(&input, |_, _, _, cx| cx.notify());
         self.review_subscription = Some(sub);
         input.update(cx, |input, cx| input.focus(window, cx));
+        if let DraftTarget::Edit(comment) = &target
+            && let Some(c) = self.state.view(id).prs.pending.get(comment)
+        {
+            let body = c.body.clone();
+            input.update(cx, |input, cx| input.set_text(body, cx));
+        }
         self.review_draft = Some(ReviewDraft {
             repo: id,
             number,
             target,
+            start: None,
             input,
             sending: false,
         });
@@ -384,7 +473,7 @@ impl GitView {
         let line = draft.line_comment(body.clone());
         let thread = match &draft.target {
             DraftTarget::Reply(t) => Some(t.clone()),
-            DraftTarget::Line(_) => None,
+            DraftTarget::Line(_) | DraftTarget::Edit(_) => None,
         };
         let services = self.services.clone();
         self.spawn_run(

@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app_info;
+mod whats_new;
 
 use ferrum_ui::AppConfig;
 use ferrumgit_ui::{AppServices, GitView, GitViewOptions};

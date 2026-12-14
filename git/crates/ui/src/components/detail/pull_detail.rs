@@ -352,6 +352,12 @@ fn files(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> Vec<AnyElement
                 repo: id,
                 number: d.pr.number,
                 threads: Arc::new(d.threads.clone()),
+                pending: Arc::new(
+                    view.prs
+                        .pending_of(d.pr.number)
+                        .map(|p| p.comments.clone())
+                        .unwrap_or_default(),
+                ),
             });
             for f in &changes.files {
                 let open = view.expanded.contains(&f.path);
@@ -368,6 +374,55 @@ fn files(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> Vec<AnyElement
             out
         }
     }
+}
+
+/// "Review with AI", the reviewer chooser, and progress / Cancel while it runs.
+fn ai_controls(app: &GitView, id: RepoId, open: bool, cx: &mut Context<GitView>) -> AnyElement {
+    let view = app.state.view(id);
+    if let Some(run) = &view.prs.ai {
+        let p = run.progress();
+        let what = if p.total == 0 {
+            format!("{} is preparing the diff…", run.reviewer)
+        } else {
+            format!(
+                "{} is reviewing… part {} of {}",
+                run.reviewer,
+                (p.done + 1).min(p.total),
+                p.total
+            )
+        };
+        return h_flex()
+            .gap_2()
+            .child(
+                Label::new(what)
+                    .size(LabelSize::XSmall)
+                    .color(Color::Accent),
+            )
+            .child(
+                ghost_button("pr-ai-cancel", "Cancel")
+                    .on_click(cx.listener(move |app, _, _, cx| app.cancel_ai_review(id, cx))),
+            )
+            .into_any_element();
+    }
+    let reviewer = app
+        .ai_reviewer
+        .as_ref()
+        .map_or_else(|| "Default model".to_owned(), |(_, l)| l.clone());
+    h_flex()
+        .gap_0p5()
+        .child(
+            small_button("pr-ai-review", "Review with AI")
+                .disabled(!open)
+                .on_click(cx.listener(move |app, _, _, cx| app.start_ai_review(id, cx))),
+        )
+        .child(
+            ghost_button("pr-ai-reviewer", format!("{reviewer} ▾")).on_click(cx.listener(
+                |app, event: &gpui::ClickEvent, _, cx| {
+                    app.open_ai_reviewer_menu(event.position(), cx);
+                },
+            )),
+        )
+        .into_any_element()
 }
 
 pub fn pull_detail(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyElement {
@@ -398,6 +453,7 @@ pub fn pull_detail(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyE
     };
     let pr = &detail.pr;
     let number = pr.number;
+    let pending_count = view.prs.pending_of(number).map_or(0, |p| p.comments.len());
     let busy = app.state.is_busy(id);
     let open = pr.state == PrState::Open;
     let (state_text, state_color) = state_chip(&detail);
@@ -478,19 +534,26 @@ pub fn pull_detail(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyE
                 })),
         )
         .child(
-            small_button("pr-review", "Review…")
-                .disabled(busy || !open)
-                .on_click(cx.listener(move |app, _, window, cx| {
-                    app.open_dialog(
-                        Dialog::PrReview {
-                            number,
-                            event: ReviewEvent::Approve,
-                        },
-                        window,
-                        cx,
-                    );
-                })),
+            small_button(
+                "pr-review",
+                match pending_count {
+                    0 => "Review…".to_owned(),
+                    n => format!("Review… ({n} pending)"),
+                },
+            )
+            .disabled(busy || !open)
+            .on_click(cx.listener(move |app, _, window, cx| {
+                app.open_dialog(
+                    Dialog::PrReview {
+                        number,
+                        event: ReviewEvent::Approve,
+                    },
+                    window,
+                    cx,
+                );
+            })),
         )
+        .child(ai_controls(app, id, open, cx))
         .when(open && !detail.merge_methods.is_empty(), |d| {
             d.child(
                 primary_button("pr-merge", "Merge…")
@@ -502,6 +565,7 @@ pub fn pull_detail(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyE
         });
 
     let now = now_secs();
+    let ai_note = view.prs.ai_note.clone().filter(|_| view.prs.ai.is_none());
     v_flex()
         .size_full()
         .child(
@@ -569,7 +633,10 @@ pub fn pull_detail(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyE
                                 .map(|(t, c)| Label::new(t).size(LabelSize::XSmall).color(c)),
                         ),
                 )
-                .child(actions),
+                .child(actions)
+                .children(
+                    ai_note.map(|n| Label::new(n).size(LabelSize::XSmall).color(Color::Muted)),
+                ),
         )
         .child(
             h_flex()
