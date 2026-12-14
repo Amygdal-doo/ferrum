@@ -39,6 +39,12 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("application:open-theme", |w, window, cx| {
         w.open_settings_file(SettingsFile::Theme, window, cx)
     });
+    r.register("application:open-project-config", |w, window, cx| {
+        w.open_project_config(window, cx)
+    });
+    r.register("application:import-from-vscode", |w, window, cx| {
+        w.import_from_vscode(window, cx)
+    });
     r.register("application:about", |w, window, cx| {
         w.show_about(window, cx)
     });

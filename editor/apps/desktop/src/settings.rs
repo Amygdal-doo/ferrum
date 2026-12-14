@@ -1,7 +1,10 @@
 //! The user's settings as a GPUI global: config, themes, icon themes,
 //! keymap, snippets and the command catalogue. Reloaded whenever a file in
 //! `~/.ferrum/editor/` (or its `themes/` / `icon-themes/` folders) changes.
+//! Each open project's `.ferrum/editor.toml` (or `.vscode/settings.json`)
+//! is laid over the config for that project's files.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferrumeditor_core::commands::{CommandInfo, builtin_commands};
@@ -9,6 +12,7 @@ use ferrumeditor_core::config::Config;
 use ferrumeditor_core::icons::{BUILTIN_ICON_THEME, IconTheme, IconThemeRegistry};
 use ferrumeditor_core::keymap::{Keymap, UserKeymap};
 use ferrumeditor_core::paths::UserFiles;
+use ferrumeditor_core::project_config::ProjectLayer;
 use ferrumeditor_core::snippets::SnippetSet;
 use ferrumeditor_core::theme::registry::ThemeRegistry;
 use ferrumeditor_core::theme::{Theme, ThemeOverrides};
@@ -16,8 +20,17 @@ use gpui::Global;
 
 pub const MAC: bool = cfg!(target_os = "macos");
 
+/// One open project's settings: its layer and the config with it applied.
+pub struct ProjectSettings {
+    pub root: PathBuf,
+    pub layer: ProjectLayer,
+    pub config: Config,
+}
+
 pub struct Settings {
     pub config: Config,
+    /// Open projects with settings of their own (see [`Settings::config_for`]).
+    pub projects: Vec<ProjectSettings>,
     pub theme: Arc<Theme>,
     pub themes: ThemeRegistry,
     pub icon_theme: Arc<IconTheme>,
@@ -95,6 +108,7 @@ impl Settings {
         });
         Self {
             config,
+            projects: Vec::new(),
             theme: Arc::new(theme),
             themes,
             icon_theme,
@@ -114,6 +128,10 @@ impl Settings {
     pub fn reload(&self) -> Self {
         let mut next = Self::load(self.files.clone(), self.commands.clone());
         next.font_size_delta = self.font_size_delta;
+        for project in &self.projects {
+            let warnings = next.load_project(&project.root);
+            next.problems.extend(warnings);
+        }
         if next.config.theme == self.config.theme
             && let Some(name) = &self.theme_override
             && next.themes.get(name).is_some()
@@ -126,6 +144,48 @@ impl Settings {
             next.set_icon_theme(name);
         }
         next
+    }
+
+    /// The config for a file: the user's, with the settings of the
+    /// innermost open project that contains `path` laid over it.
+    pub fn config_for(&self, path: Option<&Path>) -> &Config {
+        path.and_then(|path| {
+            self.projects
+                .iter()
+                .filter(|p| path.starts_with(&p.root))
+                .max_by_key(|p| p.root.components().count())
+        })
+        .map_or(&self.config, |p| &p.config)
+    }
+
+    pub fn project(&self, root: &Path) -> Option<&ProjectSettings> {
+        self.projects.iter().find(|p| p.root == root)
+    }
+
+    /// (Re)reads a project's own settings; returns their problems.
+    pub fn load_project(&mut self, root: &Path) -> Vec<String> {
+        let layer = ProjectLayer::load(root);
+        let (config, merge_warnings) = self.config.with_project(&layer.table);
+        let mut warnings = layer.warnings.clone();
+        if let Some(source) = &layer.source {
+            let name = source
+                .path()
+                .strip_prefix(root)
+                .unwrap_or(source.path())
+                .display()
+                .to_string();
+            warnings.extend(merge_warnings.into_iter().map(|w| format!("{name}: {w}")));
+        }
+        let project = ProjectSettings {
+            root: root.to_path_buf(),
+            layer,
+            config,
+        };
+        match self.projects.iter_mut().find(|p| p.root == root) {
+            Some(existing) => *existing = project,
+            None => self.projects.push(project),
+        }
+        warnings
     }
 
     /// Name of the theme in use (runtime choice or config).

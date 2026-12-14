@@ -4,22 +4,43 @@
 
 use ferrum_ui::whats_new::{Highlight, Release};
 
-pub const RELEASES: &[Release] = &[Release {
-    version: "0.23.0",
-    date: "Dec 4",
-    highlights: &[
-        Highlight::new(
-            "What's new",
-            "After an update FerrumIDE shows what changed, once. The app menu's What's New… shows it again.",
-        ),
-        Highlight::new(
-            "Terminal tabs follow the program",
-            "A terminal tab running Vim, htop or a build takes the program's name and colour, and a light travels round it while a command or agent works.",
-        ),
-        Highlight::new(
-            "Activity in the terminal",
-            "The terminal's Activity toggle shows the machine (CPU per core, memory, disks, network), what each terminal uses, and the tokens Claude Code, Codex, Gemini CLI and opencode used today, this week or this month.",
-        ),
-    ],
-    fixed: &[],
-}];
+pub const RELEASES: &[Release] = &[
+    Release {
+        version: "0.24.0",
+        date: "Dec 14",
+        highlights: &[
+            Highlight::new(
+                "Import from VS Code",
+                "Application: Import from VS Code… brings your settings, key bindings, snippets and colour theme from VS Code, Cursor, VSCodium or Windsurf. Your files are backed up first, and a report shows what could not be imported. It is offered once on first launch.",
+            ),
+            Highlight::new(
+                "Settings per project",
+                "A .ferrum/editor.toml at a project's root sets tab size, wrapping, formatting, rulers and language settings for that project only (Application: Open Project Config). Without one, the matching keys of .vscode/settings.json are used.",
+            ),
+            Highlight::new(
+                "Rulers and whitespace",
+                "rulers = [80, 100] draws lines at those columns; render_whitespace = \"boundary\" or \"all\" shows spaces and tabs.",
+            ),
+        ],
+        fixed: &[],
+    },
+    Release {
+        version: "0.23.0",
+        date: "Dec 4",
+        highlights: &[
+            Highlight::new(
+                "What's new",
+                "After an update FerrumIDE shows what changed, once. The app menu's What's New… shows it again.",
+            ),
+            Highlight::new(
+                "Terminal tabs follow the program",
+                "A terminal tab running Vim, htop or a build takes the program's name and colour, and a light travels round it while a command or agent works.",
+            ),
+            Highlight::new(
+                "Activity in the terminal",
+                "The terminal's Activity toggle shows the machine (CPU per core, memory, disks, network), what each terminal uses, and the tokens Claude Code, Codex, Gemini CLI and opencode used today, this week or this month.",
+            ),
+        ],
+        fixed: &[],
+    },
+];

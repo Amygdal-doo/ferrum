@@ -221,7 +221,7 @@ impl LspStore {
                 client: server.client.clone(),
             });
         }
-        let config = cx.global::<Settings>().config.lsp.clone();
+        let config = cx.global::<Settings>().config_for(Some(path)).lsp.clone();
         let root = servers::root_for(def, path, self.project.as_deref());
         let managed = match &self.servers_dir {
             Some(dir) => ferrumeditor_core::lsp::install::with_managed(path_env, dir),

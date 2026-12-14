@@ -40,6 +40,9 @@ handling are its own; nothing from Zed's editor stack (`editor`, `language`, `pr
 | Session restore (folder, pane layout, tabs, cursor and scroll) | ✅ headless-tested |
 | User dir `~/.ferrum/editor/`: `config.toml`, `keymap.toml`, `theme.toml`, `snippets.toml` created with documented defaults, watched and applied live (problems shown as a notice) | ✅ parsing tested; live reload headless-tested |
 | Snippets with `$1`, `${1:placeholder}`, mirrored stops, `$0`, Tab / Shift+Tab navigation | ✅ tested |
+| Per-project settings: `.ferrum/editor.toml` at the project root laid over `config.toml` (tab size, soft tabs, wrap, format on save, trim / final newline, rulers, render whitespace, auto-close / auto-indent, indent guides, `[languages.<id>]`, `[lsp] enabled`, `[lsp.<id>] enabled / initialization_options`; other keys warn and are ignored, and a project file can never choose a server's `command` / `args`); without it, the matching keys of `.vscode/settings.json` (JSONC); both watched live; *Application: Open Project Config* creates the file (pre-filled from `.vscode/settings.json`) | ✅ layering / filtering unit-tested; open, live reload, fallback and save headless-tested |
+| *Application: Import from VS Code…* (VS Code, Cursor, VSCodium, Windsurf; a picker when several are installed; offered once on first launch in a dismissible dialog): `settings.json` (font, size, line height, tab size, spaces, word wrap, minimap, render whitespace, format on save, rulers, trim / final newline, line numbers, indent guides, current line, auto-close, auto-indent, quick suggestions, scroll past end, restore windows, `[lang]` blocks); `workbench.colorTheme` converted from the installed extension in `~/.vscode/extensions` (VS Code's built-in themes → `ferrum-dark` / `ferrum-light`); `keybindings.json` through a table of ~140 common command ids; user `snippets/*.json` and `*.code-snippets` → `snippets.toml` (`$1`, `${1:x}`, `$0` kept; choices keep the first option; variables become their default). Written with comments kept, changed files backed up to `backups/vscode-import-<time>/`, idempotent; `vscode-import-report.md` lists what was imported, approximated and skipped and opens in a tab. `FERRUM_VSCODE_HOME` overrides the home folder searched | ✅ mappings unit-tested with JSONC fixtures; import, re-import, dialog and first-run offer headless-tested against a temp home; not tried against a real VS Code install |
+| Rulers (`rulers = [80, 100]`, per language too) and render whitespace (`render_whitespace = "none"` / `"boundary"` / `"all"`) | ✅ whitespace rules unit-tested; settings reaching the editor headless-tested; drawing not hand-tested |
 | Project bar at the top of the window (the shared Ferrum `ProjectBar`): project name with a switcher of recent projects from every Ferrum app (⌥⌘O, or click the name; picking one opens it like *Open Folder*), the path (click a segment to reveal it, right-click copies), the git branch (kept current after checkouts), buttons to open the project in FerrumGIT / FerrumTerm; the **[Git] [Agent] [Term]** pane toggles sit at its right end (see [Tool panes](#tool-panes)) | ✅ open-from-switcher headless-tested; drawing not hand-tested |
 | Built-in `ferrum-dark` / `ferrum-light` themes applied to the whole UI, plus bundled Material themes (Default, Darker, Palenight, Ocean, Deep Ocean, Lighter) | ✅ token tables unit-tested; selector headless-tested; not hand-tested |
 | Loadable themes in `~/.ferrum/editor/themes/`: our TOML format and VS Code colour themes (`.json`, comments / trailing commas / `include` allowed; workbench `colors` → UI + terminal tokens, `tokenColors` TextMate scopes → tree-sitter names); theme selector with live preview, Enter saves to `config.toml`, Escape reverts; install from file; folder watched live; bad files → notice | ✅ parsing / mapping unit-tested; selector headless-tested |
@@ -82,7 +85,7 @@ Incremental tree-sitter reparsing (every edit reparses the whole file in the bac
 the session restores only the window that quit last; packages/plugins (a `Package` trait and command registry seam exist);
 cursor blinking; encodings other than UTF-8; editing files
 over 64 MB; a project-wide replace; drag-and-drop of tabs or files; tree view drag-to-move;
-tab overflow menu; per-project settings; Linux/Windows key defaults beyond a mechanical
+tab overflow menu; Linux/Windows key defaults beyond a mechanical
 `cmd`→`ctrl` translation.
 Agents: CLI agents started with *Agents: New Session* are plain terminal tabs (no snapshot /
 diff review of their own; FerrumChat's review covers chat sessions). Debugger: conditional / log breakpoints, function and exception breakpoints (the
@@ -112,8 +115,12 @@ the other apps; before the rename to FerrumIDE it opened `config.toml`.
   `[[agents]]` and `agent_idle_seconds` (see [AI agents](#ai-agents)),
   `terminal_shell` (empty = your login shell), tab size, soft tabs, soft wrap,
   line numbers, indent guides, current-line highlight, auto-close, auto-indent, trim trailing
-  whitespace, final newline, scroll past end, session restore, `format_on_save`, and
-  `[languages.<id>]` overrides (`tab_size`, `soft_tabs`, `soft_wrap`, `format_on_save`).
+  whitespace, final newline, scroll past end, session restore, `format_on_save`, `rulers`,
+  `render_whitespace`, and `[languages.<id>]` overrides (`tab_size`, `soft_tabs`, `soft_wrap`,
+  `format_on_save`, `rulers`, `trim_trailing_whitespace`, `ensure_final_newline`).
+- **`<project>/.ferrum/editor.toml`** — the per-project keys above, laid over `config.toml`
+  for that project's files (*Application: Open Project Config*); without it,
+  `.vscode/settings.json` is read. See [What works today](#what-works-today) for the keys.
 - **`keymap.toml`** — `"keys" = "command:name"` under `[bindings]`; `""` unbinds. The default
   file lists every command and its default keys.
 - **`theme.toml`** — override any UI, syntax or terminal colour token of the selected theme
@@ -142,6 +149,8 @@ stop…):
 | `application:open-keymap` | — | window |
 | `application:open-snippets` | — | window |
 | `application:open-theme` | — | window |
+| `application:open-project-config` | — | window |
+| `application:import-from-vscode` | — | window |
 | `application:about` | — | window |
 | `application:quit` | `cmd-q` | window |
 | `core:save` | `cmd-s` | window |

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::editor::EditSettings;
 use crate::language::Language;
+use crate::whitespace::RenderWhitespace;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -23,6 +24,10 @@ pub struct Config {
     pub show_indent_guides: bool,
     /// A minimap of the file at the right of the text.
     pub minimap: bool,
+    /// Vertical lines at these columns (`[80, 100]`).
+    pub rulers: Vec<usize>,
+    /// Spaces and tabs drawn as marks: `none`, `boundary` or `all`.
+    pub render_whitespace: RenderWhitespace,
     pub highlight_current_line: bool,
     pub auto_close_brackets: bool,
     pub auto_indent: bool,
@@ -129,6 +134,9 @@ pub struct LanguageConfig {
     pub soft_tabs: Option<bool>,
     pub soft_wrap: Option<bool>,
     pub format_on_save: Option<bool>,
+    pub rulers: Option<Vec<usize>>,
+    pub trim_trailing_whitespace: Option<bool>,
+    pub ensure_final_newline: Option<bool>,
 }
 
 impl Default for Config {
@@ -144,6 +152,8 @@ impl Default for Config {
             show_line_numbers: true,
             show_indent_guides: true,
             minimap: true,
+            rulers: Vec::new(),
+            render_whitespace: RenderWhitespace::None,
             highlight_current_line: true,
             auto_close_brackets: true,
             auto_indent: true,
@@ -176,6 +186,8 @@ const KNOWN_KEYS: &[&str] = &[
     "show_line_numbers",
     "show_indent_guides",
     "minimap",
+    "rulers",
+    "render_whitespace",
     "highlight_current_line",
     "auto_close_brackets",
     "auto_indent",
@@ -208,6 +220,15 @@ impl Config {
         let mut config: Config = toml::Value::Table(table)
             .try_into()
             .map_err(|e: toml::de::Error| e.message().to_string())?;
+        warnings.extend(config.check());
+        Ok((config, warnings))
+    }
+
+    /// Warnings for values that parse but make no sense; values out of
+    /// range are clamped.
+    pub(crate) fn check(&mut self) -> Vec<String> {
+        let config = self;
+        let mut warnings = Vec::new();
         for language in config.languages.keys() {
             if Language::from_id(language).is_none() {
                 warnings.push(format!("unknown language `{language}` in [languages]"));
@@ -249,7 +270,19 @@ impl Config {
             warnings.push(format!("tab_size {} out of range 1–16", config.tab_size));
             config.tab_size = config.tab_size.clamp(1, 16);
         }
-        Ok((config, warnings))
+        let rulers = config.rulers.iter_mut().chain(
+            config
+                .languages
+                .values_mut()
+                .flat_map(|l| l.rulers.iter_mut().flatten()),
+        );
+        for column in rulers {
+            if !(1..=1000).contains(column) {
+                warnings.push(format!("ruler {column} out of range 1–1000"));
+                *column = (*column).clamp(1, 1000);
+            }
+        }
+        warnings
     }
 
     fn language(&self, language: Language) -> Option<&LanguageConfig> {
@@ -280,6 +313,29 @@ impl Config {
         self.language(language)
             .and_then(|l| l.soft_wrap)
             .unwrap_or(self.soft_wrap)
+    }
+
+    /// Ruler columns for `language` (sorted, without repeats).
+    pub fn rulers_for(&self, language: Language) -> Vec<usize> {
+        let mut rulers = self
+            .language(language)
+            .and_then(|l| l.rulers.clone())
+            .unwrap_or_else(|| self.rulers.clone());
+        rulers.sort_unstable();
+        rulers.dedup();
+        rulers
+    }
+
+    pub fn trim_trailing_whitespace_for(&self, language: Language) -> bool {
+        self.language(language)
+            .and_then(|l| l.trim_trailing_whitespace)
+            .unwrap_or(self.trim_trailing_whitespace)
+    }
+
+    pub fn ensure_final_newline_for(&self, language: Language) -> bool {
+        self.language(language)
+            .and_then(|l| l.ensure_final_newline)
+            .unwrap_or(self.ensure_final_newline)
     }
 
     /// Editing settings for a buffer in `language`.
@@ -318,6 +374,8 @@ soft_wrap = false
 show_line_numbers = true
 show_indent_guides = true
 minimap = true               # a map of the file at the right ("Editor: Toggle Minimap")
+rulers = []                  # vertical lines at these columns, e.g. [80, 100]
+render_whitespace = "none"   # "boundary" (all but single spaces between words) or "all"
 highlight_current_line = true
 auto_close_brackets = true
 auto_indent = true
@@ -329,7 +387,12 @@ confirm_reload_dirty = true
 
 # Per-language overrides (ids: rust javascript typescript tsx json toml yaml
 # markdown python go html css shell text). Keys: tab_size, soft_tabs,
-# soft_wrap, format_on_save.
+# soft_wrap, format_on_save, rulers, trim_trailing_whitespace,
+# ensure_final_newline.
+#
+# A project can override these (and the [languages] / [lsp] sections) in
+# .ferrum/editor.toml at its root ("Application: Open Project Config"); a
+# project without one uses the matching keys of .vscode/settings.json.
 [languages.markdown]
 soft_wrap = true
 

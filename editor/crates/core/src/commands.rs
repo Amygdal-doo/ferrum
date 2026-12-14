@@ -60,6 +60,9 @@ pub fn title_for(name: &str) -> String {
                 if w == "vscode" {
                     return "VS Code".to_string();
                 }
+                if w == "from" {
+                    return w.to_string();
+                }
                 let mut chars = w.chars();
                 chars
                     .next()
@@ -91,6 +94,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("application:open-keymap", W, &[]),
     ("application:open-snippets", W, &[]),
     ("application:open-theme", W, &[]),
+    // .ferrum/editor.toml of the open project (created when missing)
+    ("application:open-project-config", W, &[]),
+    // Settings, key bindings, snippets and theme from VS Code / Cursor /
+    // VSCodium / Windsurf
+    ("application:import-from-vscode", W, &[]),
     ("application:about", W, &[]),
     ("application:quit", W, &["cmd-q"]),
     ("core:save", W, &["cmd-s"]),
@@ -369,6 +377,10 @@ mod tests {
         assert_eq!(
             title_for("theme:import-vscode-theme"),
             "Theme: Import VS Code Theme"
+        );
+        assert_eq!(
+            title_for("application:import-from-vscode"),
+            "Application: Import from VS Code"
         );
     }
 

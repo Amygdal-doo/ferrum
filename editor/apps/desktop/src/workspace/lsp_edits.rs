@@ -303,7 +303,7 @@ impl Workspace {
             e.path.is_some()
                 && cx
                     .global::<Settings>()
-                    .config
+                    .config_for(e.path.as_deref())
                     .format_on_save_for(e.language())
         };
         let task = if wanted {

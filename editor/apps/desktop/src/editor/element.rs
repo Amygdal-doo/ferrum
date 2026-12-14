@@ -337,6 +337,7 @@ impl EditorView {
             layout,
         };
         self.decorate(&mut frame, style, &theme);
+        self.rulers_and_whitespace(&mut frame, &theme);
         self.gutter(&mut frame, style, &theme, window);
         if self.show_minimap {
             let input = super::minimap::MinimapInput {
