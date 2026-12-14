@@ -159,6 +159,15 @@ pub(crate) fn grammar(language: Language) -> Option<tree_sitter::Language> {
     config(language).map(|config| config.language.clone())
 }
 
+/// The syntax tree of `source` (for folding and the outline); `None` for
+/// plain text or when parsing fails.
+pub fn parse_tree(language: Language, source: &str) -> Option<tree_sitter::Tree> {
+    let grammar = grammar(language)?;
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(&grammar).ok()?;
+    parser.parse(source, None)
+}
+
 fn markdown_inline_config() -> Option<&'static HighlightConfiguration> {
     static INLINE: Slot = OnceLock::new();
     INLINE
@@ -285,9 +294,80 @@ fn build(language: Language) -> Option<HighlightConfiguration> {
     }
 }
 
+/// `base` spans with `over` laid on top: where an `over` span lies, it
+/// wins (language server semantic tokens over tree-sitter). Both inputs
+/// sorted and non-overlapping; so is the result.
+pub fn overlay(base: &[HighlightSpan], over: &[HighlightSpan]) -> Vec<HighlightSpan> {
+    if over.is_empty() {
+        return base.to_vec();
+    }
+    let mut out: Vec<HighlightSpan> = Vec::with_capacity(base.len() + over.len());
+    let mut next = 0;
+    for span in base {
+        while next < over.len() && over[next].range.end <= span.range.start {
+            next += 1;
+        }
+        let mut start = span.range.start;
+        let mut k = next;
+        while start < span.range.end {
+            match over.get(k) {
+                Some(o) if o.range.start < span.range.end => {
+                    if o.range.start > start {
+                        out.push(HighlightSpan {
+                            range: start..o.range.start,
+                            kind: span.kind,
+                        });
+                    }
+                    start = start.max(o.range.end);
+                    k += 1;
+                }
+                _ => {
+                    out.push(HighlightSpan {
+                        range: start..span.range.end,
+                        kind: span.kind,
+                    });
+                    start = span.range.end;
+                }
+            }
+        }
+    }
+    out.extend(over.iter().cloned());
+    out.sort_by_key(|s| s.range.start);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlay_cuts_base_spans_around_the_top_ones() {
+        let span = |r: std::ops::Range<usize>, kind: usize| HighlightSpan { range: r, kind };
+        let base = vec![span(0..10, 1), span(12..20, 2), span(25..30, 3)];
+        let over = vec![
+            span(2..4, 7),
+            span(8..14, 8),
+            span(26..30, 9),
+            span(40..41, 9),
+        ];
+        let merged = overlay(&base, &over);
+        let ranges: Vec<(std::ops::Range<usize>, usize)> =
+            merged.iter().map(|s| (s.range.clone(), s.kind)).collect();
+        assert_eq!(
+            ranges,
+            vec![
+                (0..2, 1),
+                (2..4, 7),
+                (4..8, 1),
+                (8..14, 8),
+                (14..20, 2),
+                (25..26, 3),
+                (26..30, 9),
+                (40..41, 9),
+            ]
+        );
+        assert_eq!(overlay(&base, &[]), base);
+    }
 
     fn kinds_of(language: Language, source: &str, needle: &str) -> Vec<&'static str> {
         let start = source.find(needle).expect("needle in source");

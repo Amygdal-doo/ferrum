@@ -30,6 +30,9 @@ pub struct RowLayout {
     pub display_start: usize,
     pub shaped: ShapedLine,
     pub top: Pixels,
+    /// Inlay hints drawn in this row: (display byte of the row's text they
+    /// sit before, byte length of the hint text in `shaped`), sorted.
+    pub inlays: Vec<(usize, usize)>,
 }
 
 impl RowLayout {
@@ -49,14 +52,107 @@ impl RowLayout {
             .expanded
             .to_display(col)
             .saturating_sub(self.display_start);
-        self.shaped.x_for_index(display)
+        self.shaped.x_for_index(shaped_index(&self.inlays, display))
     }
 
     pub fn offset_for_x(&self, x: Pixels) -> usize {
         let index = self.shaped.closest_index_for_x(x.max(px(0.)));
+        let index = text_index(&self.inlays, index);
         let col = self.expanded.to_buffer(self.display_start + index);
         self.line_start + col.clamp(self.segment.start, self.segment.end)
     }
+
+    /// Width of the inlay hints drawn left of `x` (text-relative).
+    pub fn inlay_width_before(&self, x: Pixels) -> Pixels {
+        let mut width = px(0.);
+        let mut shift = 0;
+        for (at, len) in &self.inlays {
+            let start = self.shaped.x_for_index(at + shift);
+            let end = self.shaped.x_for_index(at + shift + len);
+            if start >= x {
+                break;
+            }
+            width += end.min(x) - start;
+            shift += len;
+        }
+        width
+    }
+}
+
+/// Index in the shaped text (hints included) of display byte `display`
+/// of the row's own text: a caret right at a hint stays left of it.
+pub fn shaped_index(inlays: &[(usize, usize)], display: usize) -> usize {
+    display
+        + inlays
+            .iter()
+            .take_while(|(at, _)| *at < display)
+            .map(|(_, len)| len)
+            .sum::<usize>()
+}
+
+/// Display byte of the row's own text for an index in the shaped text;
+/// an index inside a hint snaps to where the hint sits.
+pub fn text_index(inlays: &[(usize, usize)], index: usize) -> usize {
+    let mut shift = 0;
+    for (at, len) in inlays {
+        if index < at + shift {
+            break;
+        }
+        if index < at + shift + len {
+            return *at;
+        }
+        shift += len;
+    }
+    index - shift
+}
+
+/// Inserts inlay hint runs into `runs` (which cover the row's own text) at
+/// their display positions.
+pub fn splice_inlay_runs(
+    runs: Vec<TextRun>,
+    inlays: &[(usize, usize)],
+    hint: &TextRun,
+) -> Vec<TextRun> {
+    if inlays.is_empty() {
+        return runs;
+    }
+    let mut out = Vec::with_capacity(runs.len() + inlays.len() * 2);
+    let mut pending = inlays.iter().peekable();
+    let mut pos = 0;
+    for run in runs {
+        let end = pos + run.len;
+        let mut start = pos;
+        while let Some((at, len)) = pending.peek().copied() {
+            if *at >= end {
+                break;
+            }
+            if *at > start {
+                let mut piece = run.clone();
+                piece.len = at - start;
+                out.push(piece);
+                start = *at;
+            }
+            out.push(TextRun {
+                len: *len,
+                ..hint.clone()
+            });
+            pending.next();
+        }
+        if end > start {
+            let mut piece = run;
+            piece.len = end - start;
+            out.push(piece);
+        }
+        pos = end;
+    }
+    // Hints at the end of the row.
+    for (_, len) in pending {
+        out.push(TextRun {
+            len: *len,
+            ..hint.clone()
+        });
+    }
+    out
 }
 
 /// What the last paint looked like; used for mouse hit-testing, IME
@@ -74,9 +170,29 @@ pub struct LayoutSnapshot {
     pub rows: Vec<RowLayout>,
     /// The minimap strip, when shown.
     pub minimap: Option<super::minimap::MinimapLayout>,
+    /// Buffer rows of the header lines sticky scroll pinned at the top.
+    pub sticky_rows: Vec<usize>,
 }
 
 impl LayoutSnapshot {
+    /// Which pinned sticky line is under `position`, if any (the minimap
+    /// and scrollbar beside them excluded).
+    pub fn sticky_line_at(&self, position: Point<Pixels>) -> Option<usize> {
+        let y = position.y - self.bounds.top();
+        if self.sticky_rows.is_empty() || y < px(0.) || position.x < self.bounds.left() {
+            return None;
+        }
+        if self
+            .minimap
+            .as_ref()
+            .is_some_and(|m| position.x >= m.bounds.left())
+        {
+            return None;
+        }
+        let index = (y / self.line_height).floor() as usize;
+        (index < self.sticky_rows.len()).then_some(index)
+    }
+
     pub fn display_row_at(&self, y: Pixels) -> isize {
         ((y - self.bounds.top() + self.scroll_y) / self.line_height).floor() as isize
     }
@@ -110,10 +226,14 @@ impl LayoutSnapshot {
         )
     }
 
-    /// Display point (row, cell column) under a position, for column selection.
+    /// Display point (row, cell column) under a position, for column
+    /// selection (inlay hints left of it don't count).
     pub fn display_point_at(&self, position: Point<Pixels>) -> DisplayPoint {
         let row = self.display_row_at(position.y).max(0) as usize;
-        let x = position.x - self.text_left + self.scroll_x;
+        let mut x = position.x - self.text_left + self.scroll_x;
+        if let Some(layout) = self.rows.iter().find(|r| r.display_row == row) {
+            x -= layout.inlay_width_before(x);
+        }
         DisplayPoint {
             row,
             col: (x / self.char_width).round().max(0.) as usize,
@@ -324,4 +444,62 @@ fn restyle_range(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inlay_indices_map_both_ways() {
+        // Row text `let x = f(1);` with ": i32" (5 bytes) before display
+        // byte 5 and "n: " (3 bytes) before byte 10.
+        let inlays = [(5, 5), (10, 3)];
+        assert_eq!(shaped_index(&inlays, 0), 0);
+        // A caret right at a hint stays left of it.
+        assert_eq!(shaped_index(&inlays, 5), 5);
+        assert_eq!(shaped_index(&inlays, 6), 11);
+        assert_eq!(shaped_index(&inlays, 10), 15);
+        assert_eq!(shaped_index(&inlays, 11), 19);
+        for display in 0..14 {
+            assert_eq!(text_index(&inlays, shaped_index(&inlays, display)), display);
+        }
+        // Inside a hint snaps to its position.
+        assert_eq!(text_index(&inlays, 7), 5);
+        assert_eq!(text_index(&inlays, 16), 10);
+        assert_eq!(text_index(&[], 4), 4);
+    }
+
+    #[test]
+    fn inlay_runs_are_spliced_at_their_positions() {
+        let font = gpui::font("Menlo");
+        let run = |len: usize, color: Hsla| TextRun {
+            len,
+            font: font.clone(),
+            color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let (a, b, hint_color) = (gpui::red(), gpui::blue(), gpui::green());
+        let hint = run(0, hint_color);
+        let runs = splice_inlay_runs(
+            vec![run(4, a), run(6, b)],
+            &[(2, 3), (4, 1), (10, 2)],
+            &hint,
+        );
+        let shape: Vec<(usize, Hsla)> = runs.iter().map(|r| (r.len, r.color)).collect();
+        assert_eq!(
+            shape,
+            vec![
+                (2, a),
+                (3, hint_color),
+                (2, a),
+                (1, hint_color),
+                (6, b),
+                (2, hint_color)
+            ]
+        );
+        assert_eq!(runs.iter().map(|r| r.len).sum::<usize>(), 16);
+    }
 }

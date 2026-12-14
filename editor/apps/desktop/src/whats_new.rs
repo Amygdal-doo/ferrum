@@ -29,6 +29,42 @@ pub const RELEASES: &[Release] = &[
                 "A blinking caret",
                 "The caret blinks, stays on while you type and stops when the window is in the background (cursor_blink = false keeps it steady).",
             ),
+            Highlight::new(
+                "Import from VS Code",
+                "Application: Import from VS Code… brings your settings, key bindings, snippets and colour theme from VS Code, Cursor, VSCodium or Windsurf. Your files are backed up first, and a report shows what could not be imported. It is offered once on first launch.",
+            ),
+            Highlight::new(
+                "Settings per project",
+                "A .ferrum/editor.toml at a project's root sets tab size, wrapping, formatting, rulers and language settings for that project only (Application: Open Project Config). Without one, the matching keys of .vscode/settings.json are used.",
+            ),
+            Highlight::new(
+                "Rulers and whitespace",
+                "rulers = [80, 100] draws lines at those columns; render_whitespace = \"boundary\" or \"all\" shows spaces and tabs.",
+            ),
+            Highlight::new(
+                "Inlay hints and semantic colours",
+                "Parameter names and inferred types from the language server appear muted between the characters (View → Toggle Inlay Hints), and its semantic tokens colour the code over the syntax highlighting.",
+            ),
+            Highlight::new(
+                "Lightbulb and symbol highlights",
+                "A lightbulb in the gutter shows when code actions exist on the caret's line; click it for the fixes. The other uses of the symbol under the caret are highlighted.",
+            ),
+            Highlight::new(
+                "Format selection and as you type",
+                "Cmd+K Cmd+F formats the selection (or the line). Turn on format_on_type to let the server tidy a line after `;`, `}` or Enter. Edits now reach the server as small changes instead of the whole file.",
+            ),
+            Highlight::new(
+                "Go to Symbol",
+                "⌘R lists the file's functions, types and sections; moving through the list shows each one, Escape goes back. ⌘T searches the whole project through its language servers (⌘P still finds files).",
+            ),
+            Highlight::new(
+                "Breadcrumbs and Outline",
+                "Above the editor, the file's path and the symbols around the caret; click one to pick among its neighbours. The Outline under the tree view lists the file's symbols and follows the caret. Files without a language server get them from the syntax tree.",
+            ),
+            Highlight::new(
+                "Sticky scroll",
+                "The first lines of the function, impl or class you are scrolling through stay pinned at the top; click one to jump to it. Settings › Editor turns it and the breadcrumbs off.",
+            ),
         ],
         fixed: &[],
     },

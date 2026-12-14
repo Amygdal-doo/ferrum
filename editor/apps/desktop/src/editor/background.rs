@@ -1,11 +1,11 @@
 //! Background work for an editor: tree-sitter highlighting (with the
-//! foldable regions and the bracket pairs) and git line marks, both debounced and computed off the main thread on a snapshot.
+//! foldable regions, the outline and the bracket pairs) and git line marks, both debounced and computed off the main thread on a snapshot.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use ferrumeditor_core::{bracket_pairs, folding, git, highlight};
+use ferrumeditor_core::{bracket_pairs, folding, git, highlight, symbols};
 use gpui::Context;
 
 use super::{EditorView, HIGHLIGHT_LIMIT};
@@ -23,7 +23,9 @@ impl EditorView {
         if !highlight::supports(language) || self.state.buffer().len() > HIGHLIGHT_LIMIT {
             self.highlights = Arc::default();
             self.brackets = Arc::default();
+            self.merge_semantic_tokens();
             self.fold_regions = Arc::default();
+            self.set_syntax_symbols(Vec::new(), cx);
             self.highlight_version = Some(version);
             self.highlight_task = None;
             return;
@@ -38,12 +40,21 @@ impl EditorView {
                 cx.background_executor().timer(HIGHLIGHT_DEBOUNCE).await;
             }
             let flag = cancel.clone();
-            let (spans, regions, brackets) = cx
+            let (spans, regions, outline, brackets) = cx
                 .background_executor()
                 .spawn(async move {
                     let spans = highlight::highlight(language, &text, Some(&flag));
+                    let tree = highlight::parse_tree(language, &text);
+                    let regions = tree
+                        .as_ref()
+                        .map(|t| folding::fold_regions_in(t, &text))
+                        .unwrap_or_default();
+                    let outline = tree
+                        .as_ref()
+                        .map(|t| symbols::outline_in(t, language, &text))
+                        .unwrap_or_default();
                     let brackets = bracket_pairs::bracket_pairs(&text, &spans);
-                    (spans, folding::fold_regions(language, &text), brackets)
+                    (spans, regions, outline, brackets)
                 })
                 .await;
             if cancel.load(Ordering::Relaxed) != 0 {
@@ -52,7 +63,9 @@ impl EditorView {
             this.update(cx, |this, cx| {
                 this.highlights = Arc::new(spans);
                 this.brackets = Arc::new(brackets);
+                this.merge_semantic_tokens();
                 this.fold_regions = Arc::new(regions);
+                this.set_syntax_symbols(outline, cx);
                 this.highlight_version = Some(version);
                 cx.notify();
             })

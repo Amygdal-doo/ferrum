@@ -46,7 +46,10 @@ impl EditorView {
         self.blink.visible = true;
         self.blink.epoch += 1;
         self.blink.task = None;
-        let enabled = cx.global::<Settings>().config.cursor_blink;
+        let enabled = cx
+            .global::<Settings>()
+            .config_for(self.path.as_deref())
+            .cursor_blink;
         if !enabled || !self.blink.focused || !self.blink.window_active {
             cx.notify();
             return;

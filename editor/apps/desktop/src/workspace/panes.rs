@@ -564,6 +564,10 @@ impl Workspace {
             let tabs = self.pane_tabs(index, cx);
             self.tab_strip(index, tabs, cx)
         });
+        let breadcrumbs = match pane.active_item() {
+            Some(PaneItem::Editor(editor)) => self.render_breadcrumbs(id, editor, cx),
+            _ => None,
+        };
         let content = match pane.active_item() {
             Some(PaneItem::Editor(editor)) => editor.clone().into_any_element(),
             Some(PaneItem::Preview(preview, _)) => preview.clone().into_any_element(),
@@ -614,6 +618,7 @@ impl Workspace {
                         .child(tab_bar),
                 )
             })
+            .children(breadcrumbs)
             .child(div().flex_1().min_h_0().child(content))
             .into_any_element()
     }
