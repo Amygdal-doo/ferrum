@@ -436,8 +436,7 @@ impl LspStore {
             .file_name()
             .map_or_else(|| def.id.to_string(), |n| n.to_string_lossy().to_string());
         let (tx, rx) = futures::channel::mpsc::unbounded();
-        let (client, state) = match Client::spawn_on(&**host, &name, &launch, &root, options, tx)
-        {
+        let (client, state) = match Client::spawn_on(&**host, &name, &launch, &root, options, tx) {
             Ok(client) => (client, ServerState::Starting),
             Err(error) => {
                 self.missing

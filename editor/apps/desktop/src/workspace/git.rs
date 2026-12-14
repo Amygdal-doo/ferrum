@@ -46,7 +46,9 @@ impl Workspace {
         let repo = file.as_deref().and_then(|f| git::repo_root_with(fs, f));
         let moved = repo.is_some() && repo != self.active_repo.repo;
         self.active_repo = ActiveRepo {
-            branch: repo.as_deref().and_then(|r| git::current_branch_with(fs, r)),
+            branch: repo
+                .as_deref()
+                .and_then(|r| git::current_branch_with(fs, r)),
             file,
             repo,
         };

@@ -195,9 +195,7 @@ pub fn stage_hunk_with(
         pipe.read_to_end(&mut stderr)
             .map_err(|e| format!("git apply failed: {e}"))?;
     }
-    let status = child
-        .wait()
-        .map_err(|e| format!("git apply failed: {e}"))?;
+    let status = child.wait().map_err(|e| format!("git apply failed: {e}"))?;
     if status.success() {
         Ok(())
     } else {

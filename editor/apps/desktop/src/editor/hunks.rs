@@ -141,7 +141,9 @@ impl EditorView {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { git_hunks::stage_hunk_with(&*host, &repo, &path, &base, &hunk) })
+                .spawn(
+                    async move { git_hunks::stage_hunk_with(&*host, &repo, &path, &base, &hunk) },
+                )
                 .await;
             this.update(cx, |_, cx| {
                 cx.emit(EditorEvent::Notice(match result {

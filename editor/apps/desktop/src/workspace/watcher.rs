@@ -194,15 +194,12 @@ fn watch(
         })
     };
     let mut watches = Vec::new();
-    let targets = roots
-        .into_iter()
-        .map(|root| (host.fs(), root, true))
-        .chain(
-            settings_dirs
-                .into_iter()
-                .filter(|(dir, _)| LocalFs.exists(dir))
-                .map(|(dir, recursive)| (&LocalFs as &dyn Fs, dir, recursive)),
-        );
+    let targets = roots.into_iter().map(|root| (host.fs(), root, true)).chain(
+        settings_dirs
+            .into_iter()
+            .filter(|(dir, _)| LocalFs.exists(dir))
+            .map(|(dir, recursive)| (&LocalFs as &dyn Fs, dir, recursive)),
+    );
     for (fs, dir, recursive) in targets {
         match fs.watch(&dir, recursive, callback(&sender)) {
             Ok(watch) => watches.push(watch),

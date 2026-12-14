@@ -116,7 +116,10 @@ fn a_remote_project_lists_opens_saves_and_searches(cx: &mut TestAppContext) {
     let hits = workspace
         .read_with(cx, |w, _| w.text_search("Remote"))
         .expect("search");
-    assert_eq!(hits, vec![("README.md".to_string(), "# Remote".to_string())]);
+    assert_eq!(
+        hits,
+        vec![("README.md".to_string(), "# Remote".to_string())]
+    );
 
     // Features of this machine only say so.
     workspace.update_in(cx, |w, window, cx| w.open_folder_dialog(window, cx));
@@ -141,5 +144,9 @@ fn a_remote_watch_refreshes_the_tree(cx: &mut TestAppContext) {
     std::thread::sleep(Duration::from_millis(300));
     std::fs::write(root.join("added.txt"), "new\n").expect("write");
     let refreshed = wait_for(cx, |cx| rows(&workspace, cx).contains(&"added.txt".into()));
-    assert!(refreshed, "the tree shows the new file: {:?}", rows(&workspace, cx));
+    assert!(
+        refreshed,
+        "the tree shows the new file: {:?}",
+        rows(&workspace, cx)
+    );
 }

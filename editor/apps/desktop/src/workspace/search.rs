@@ -14,8 +14,8 @@ use ferrum_ui::search::{
     TextSearcher,
 };
 use ferrumeditor_core::find::SearchQuery;
-use ferrumeditor_core::keymap::display_keys;
 use ferrumeditor_core::host::Host;
+use ferrumeditor_core::keymap::display_keys;
 use ferrumeditor_core::project_search::{SearchLimits, search_roots_with};
 use ferrumeditor_core::workspace_file::WorkspaceRoot;
 

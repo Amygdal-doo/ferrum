@@ -18,8 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ferrum_ui::prelude::*;
 use ferrum_ui::{TextInput, TextInputEvent};
 use ferrumeditor_core::find::{CompiledQuery, SearchQuery};
-use ferrumeditor_core::project_replace::{ReplaceTarget, preview_line};
 use ferrumeditor_core::host::{Host, LocalHost};
+use ferrumeditor_core::project_replace::{ReplaceTarget, preview_line};
 use ferrumeditor_core::project_search::{ProjectSearchResult, SearchLimits, search_roots_with};
 use ferrumeditor_core::workspace_file::{self, WorkspaceRoot};
 

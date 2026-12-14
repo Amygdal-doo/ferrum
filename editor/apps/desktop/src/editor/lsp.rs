@@ -84,7 +84,9 @@ impl EditorView {
         };
         let language = self.state.language;
         let host = self.host.clone();
-        let task = store.update(cx, |store, cx| store.attach(path.clone(), language, host, cx));
+        let task = store.update(cx, |store, cx| {
+            store.attach(path.clone(), language, host, cx)
+        });
         self.lsp.attach_task = Some(cx.spawn(async move |this, cx| {
             if let Some(attachment) = task.await {
                 this.update(cx, |this, cx| this.open_on_server(attachment, path, cx))

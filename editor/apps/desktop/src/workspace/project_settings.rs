@@ -76,10 +76,10 @@ impl Workspace {
                 .filter(|p| matches!(p.layer.source, Some(ProjectSource::VsCode(_))))
                 .map(|p| p.layer.table.clone())
                 .unwrap_or_default();
-            let created = host
-                .fs()
-                .create_file(&path)
-                .and_then(|()| host.fs().write_atomic(&path, template(&from_vscode).as_bytes()));
+            let created = host.fs().create_file(&path).and_then(|()| {
+                host.fs()
+                    .write_atomic(&path, template(&from_vscode).as_bytes())
+            });
             if let Err(error) = created {
                 self.error(format!("Could not create {}: {error}", path.display()), cx);
                 return;
