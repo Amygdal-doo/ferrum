@@ -4,7 +4,9 @@
 //! dispatch in `commands`, background work in `background`, find support
 //! in `search`, code folding in `folding`, the minimap in `minimap`,
 //! ⌘K agent edits in `inline_edit`; language server features in `lsp`, `lsp_actions`,
-//! `completion` and `popups`.
+//! `completion`, `popups`, `lsp_decor` (inlay hints), `semantic` (semantic
+//! tokens) and `lsp_assist` (lightbulb, symbol highlights, format selection
+//! and on type).
 
 mod background;
 mod commands;
@@ -17,9 +19,12 @@ mod input;
 mod layout;
 mod lsp;
 mod lsp_actions;
+mod lsp_assist;
+mod lsp_decor;
 mod minimap;
 mod popups;
 mod search;
+mod semantic;
 
 use ferrum_ui::theme::ActiveTheme as _;
 use std::ops::Range;
@@ -159,6 +164,9 @@ pub struct EditorView {
     widest_line: (u64, usize),
     pub(crate) lsp: lsp::LspState,
     actions: lsp_actions::LspActions,
+    inlays: lsp_decor::InlayState,
+    semantic: semantic::SemanticState,
+    assist: lsp_assist::AssistState,
     completion: Option<completion::CompletionMenu>,
     completion_task: Option<Task<()>>,
     /// The ⌘K agent edit: its prompt, then its answer under review.
@@ -237,6 +245,9 @@ impl EditorView {
             widest_line: (u64::MAX, 0),
             lsp: lsp::LspState::default(),
             actions: lsp_actions::LspActions::default(),
+            inlays: lsp_decor::InlayState::new(config.inlay_hints),
+            semantic: semantic::SemanticState::default(),
+            assist: lsp_assist::AssistState::default(),
             completion: None,
             completion_task: None,
             inline: None,
@@ -286,6 +297,7 @@ impl EditorView {
         self.show_line_numbers = settings.config.show_line_numbers;
         self.show_indent_guides = settings.config.show_indent_guides;
         self.show_minimap = settings.config.minimap;
+        self.apply_inlay_setting(cx);
         cx.notify();
     }
 
@@ -394,6 +406,7 @@ impl EditorView {
 
     /// Called after every command that may have edited the buffer.
     pub(crate) fn after_edit(&mut self, cx: &mut Context<Self>) {
+        self.follow_lsp_decorations();
         self.schedule_highlight(cx);
         self.schedule_git_diff(cx);
         self.schedule_lsp_sync(cx);
@@ -470,6 +483,19 @@ impl EditorView {
 
     pub fn server_ready(&self) -> bool {
         self.lsp.doc.as_ref().is_some_and(|d| d.client.is_ready())
+    }
+
+    /// The attached server's client (to ask the scripted server things).
+    pub fn lsp_client(&self) -> Option<ferrumeditor_core::lsp::Client> {
+        self.lsp.doc.as_ref().map(|d| d.client.clone())
+    }
+
+    pub fn inlay_hints_enabled(&self) -> bool {
+        self.inlays.enabled
+    }
+
+    pub fn layout(&self) -> Option<&LayoutSnapshot> {
+        self.last_layout.as_ref()
     }
 
     pub fn rename_open(&self) -> bool {

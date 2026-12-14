@@ -30,6 +30,8 @@ pub enum LspEvent {
     Installed(&'static str),
     /// A message for the window's notice.
     Notice { message: String, error: bool },
+    /// The server asks for its inlay hints / semantic tokens again.
+    Refresh { server_id: u64 },
     /// A server asks to apply a `WorkspaceEdit` (often while running a
     /// code action's command); answer with [`LspStore::reply`].
     ApplyEdit {
@@ -350,6 +352,9 @@ impl LspStore {
                 }
                 "$/progress" if update_progress(&mut server.progress, &params) => {
                     cx.emit(LspEvent::Status);
+                }
+                "workspace/inlayHint/refresh" | "workspace/semanticTokens/refresh" => {
+                    cx.emit(LspEvent::Refresh { server_id: id });
                 }
                 _ => {}
             },

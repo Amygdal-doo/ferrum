@@ -201,6 +201,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:toggle-line-numbers", W, &[]),
     ("editor:toggle-indent-guides", W, &[]),
     ("editor:toggle-minimap", W, &[]),
+    ("editor:toggle-inlay-hints", W, &[]),
     // Editing
     ("editor:undo", E, &["cmd-z"]),
     ("editor:redo", E, &["cmd-shift-z", "cmd-y"]),
@@ -250,6 +251,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:find-references", E, &["shift-f12"]),
     ("editor:show-code-actions", E, &["cmd-."]),
     ("editor:format-document", E, &["shift-alt-f"]),
+    ("editor:format-selection", E, &["cmd-k cmd-f"]),
     ("editor:show-signature-help", E, &["cmd-shift-space"]),
     ("editor:show-hover", E, &["cmd-k cmd-i"]),
     // Agent edit: prompt, then the answer to accept (⌘Enter) or reject

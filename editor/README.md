@@ -46,7 +46,12 @@ handling are its own; nothing from Zed's editor stack (`editor`, `language`, `pr
 | *Theme: Import VS Code Theme…*: a `.json` theme (its `include` chain resolved) or a `.vsix` extension (every theme in `package.json` → `contributes.themes`, light/dark from `uiTheme`) converted to Ferrum TOML in `themes/` and applied | ✅ fixtures unit-tested (JSONC, include, vsix); import headless-tested |
 | File icons (own SVG set, tinted per type) in the tree view, tabs, file finder and find-in-files results; a bundled `material` icon theme (solid Material-style glyphs, folders coloured by role: `src`, `tests`, `docs`, `node_modules`, `.github`, `dist`/`target`…); icon themes in `~/.ferrum/editor/icon-themes/<name>/`; icon theme selector with preview; `show_file_icons` | ✅ resolution unit- and headless-tested; drawing not hand-tested |
 | Tool panes inside the window: Git (FerrumGIT's `GitView`), Agent (FerrumChat's `ChatView`), Term (FerrumTerm's `TermView`), CI, Logs and Debug as split panes docked right / left / bottom; several open at once; drag a pane's header or use its ⋯ menu to move it, drag dividers to resize, close from the header; layout saved per project | ✅ open-all / move / resize / close / restore and event wiring headless-tested; drawing and dragging not hand-tested |
-| Language servers (LSP): one server per language and project folder, found on your login shell's `PATH` (rust-analyzer, typescript-language-server, pyright / pylsp, gopls, vscode-json/css/html, taplo, yaml-language-server, bash-language-server; override in `[lsp.<id>]`); full-text sync, UTF-8 / UTF-16 positions | ✅ client unit-tested over pipes; end to end headless-tested with a scripted server |
+| Language servers (LSP): one server per language and project folder, found on your login shell's `PATH` (rust-analyzer, typescript-language-server, pyright / pylsp, gopls, vscode-json/css/html, taplo, yaml-language-server, bash-language-server; override in `[lsp.<id>]`); incremental sync (range changes built from the buffer's edit journal when the server offers `TextDocumentSyncKind.Incremental`, whole text otherwise or before `initialize` is answered), UTF-8 / UTF-16 positions | ✅ client and range changes unit-tested (incl. a randomised round trip in both encodings); end to end headless-tested with scripted servers (full sync, and incremental sync checked against the server's copy of the text after edits behind an emoji) |
+| Inlay hints (`inlay_hints = true`, *Editor: Toggle Inlay Hints*): parameter names and types drawn muted between the characters for the visible rows (±100), asked again after edits (300 ms pause), on scroll and on `workspace/inlayHint/refresh`; they move with the text meanwhile; carets, clicks and selections skip over them | ✅ parsing and the caret ↔ x mapping unit-tested; hints, caret round trip, toggle and a second file headless-tested; drawing not hand-tested; `inlayHint/resolve` (tooltips) not used |
+| Semantic highlighting (`semantic_highlighting = true`): `semanticTokens/full`, then `/full/delta` when the server offers it; token types and modifiers mapped onto the theme's syntax names and laid over the tree-sitter colours | ✅ decoding, delta edits, mapping and overlay unit-tested; full answer and delta headless-tested |
+| Lightbulb: a bulb in the gutter's left lane on the caret's line when the server has code actions there (asked 250 ms after the caret settles); a click opens the Cmd+. picker (instead of toggling a breakpoint on that line) | ✅ show / hide / click → picker → fix headless-tested; drawing not hand-tested |
+| Symbol highlights: the other occurrences of the symbol at the caret (`documentHighlight`), written ones stronger | ✅ headless-tested; drawing not hand-tested |
+| Format selection (Cmd+K Cmd+F; the caret's line when nothing is selected) and format on type (`format_on_type = true`, off by default as in VS Code; the server's trigger characters such as `;`, `}` or Enter) | ✅ both headless-tested with a scripted server |
 | Autocomplete: as you type (and on trigger characters such as `.`) or with Ctrl+Space / Cmd+I; server items (snippets with tab stops, auto-import edits) or words from the file when there is no server; ↑/↓, Enter / Tab to insert, Escape to close; `autocomplete = false` turns off the automatic menu | ✅ ranking / snippets unit-tested; typing → menu → insert headless-tested; menu drawing not hand-tested |
 | Problems: wavy underlines and gutter dots coloured by severity, hover (or Cmd+K Cmd+I) for the message and the server's type / docs, F8 / Shift+F8 to step through, error / warning counts in the status bar, Ctrl+Shift+M lists every problem in the project | ✅ mapping and list headless-tested; drawing not hand-tested |
 | Go to definition: F12 or Cmd+click; several results open a picker; Ctrl+- / Ctrl+Shift+- go back / forward | ✅ headless-tested |
@@ -72,9 +77,9 @@ choice by drop position), docks cannot be nested beyond left / right / bottom, a
 pane's tab titles come from FerrumTerm (a task's tab shows `sh`, its OSC title aside). VS Code font
 styles (bold / italic) and semantic token colours are not imported; icon SVGs are single-colour
 masks (multi-colour icons are flattened to one tint).
-Language servers: range / on-type formatting, a lightbulb or gutter hint for code actions,
-inlay hints, semantic highlighting, workspace symbols, incremental document
-sync; undo for edits a rename makes in files that are not open (they are saved directly);
+Language servers: workspace symbols; inlay hint tooltips (`inlayHint/resolve`) and
+semantic tokens for a range only; hints are not counted when soft wrap or the horizontal
+scroll measure lines; undo for edits a rename makes in files that are not open (they are saved directly);
 updating installed servers (Language Server: Install reinstalls the latest). The project bar's
 recent-projects list is not updated by the headless tests (they never write
 `~/.ferrum/projects.json`).
@@ -231,6 +236,7 @@ stop…):
 | `icon-theme:open-folder` | — | window |
 | `icon-theme:reload` | — | window |
 | `editor:toggle-soft-wrap` | `alt-z` | window |
+| `editor:toggle-inlay-hints` | — | window |
 | `editor:toggle-line-numbers` | — | window |
 | `editor:toggle-indent-guides` | — | window |
 | `editor:undo` | `cmd-z` | editor |
@@ -275,6 +281,7 @@ stop…):
 | `editor:find-references` | `shift-f12` | editor |
 | `editor:show-code-actions` | `cmd-.` | editor |
 | `editor:format-document` | `shift-alt-f` | editor |
+| `editor:format-selection` | `cmd-k cmd-f` | editor |
 | `editor:show-signature-help` | `cmd-shift-space` | editor |
 | `editor:show-hover` | `cmd-k cmd-i` | editor |
 | `editor:go-to-next-problem` | `f8` | editor |
@@ -306,8 +313,9 @@ stop…):
 
 ## Language servers
 Completions, problems, go to definition, rename (F2), references (Shift+F12), code actions
-(Cmd+.), formatting (Shift+Alt+F, and on save) and signature help come from the language
-server for the file's language. The project switcher (⌥⌘O) is not an editor command: it is
+(Cmd+., or the gutter lightbulb), formatting (Shift+Alt+F, Cmd+K Cmd+F for the selection, on
+save and on type), signature help, inlay hints, semantic colours and symbol highlights come
+from the language server for the file's language. The project switcher (⌥⌘O) is not an editor command: it is
 bound by the shared project bar. You don't need to install anything: the first time you open a Rust, Go, TypeScript /
 JavaScript (or Python, JSON, CSS, HTML, YAML, TOML, shell) file without its server,
 FerrumIDE installs it into `~/.ferrum/editor/servers/` and starts it; the status bar shows
@@ -340,6 +348,9 @@ status bar shows its state (`rust-analyzer`, its indexing progress, `Installing 
 ```toml
 autocomplete = true          # menu while typing; Ctrl+Space always asks
 format_on_save = true        # Rust, Go, TS/JS by default when the server can format
+format_on_type = false       # format after the server's trigger characters (`;`, `}`, Enter…)
+inlay_hints = true           # parameter names / types between the characters
+semantic_highlighting = true # server colours over tree-sitter's
 
 [languages.python]
 format_on_save = true        # opt a language in (or out with false)

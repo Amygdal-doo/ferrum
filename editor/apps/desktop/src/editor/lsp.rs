@@ -1,14 +1,17 @@
 //! The editor's side of language servers: opening the document on its
-//! server, sending edits, turning published diagnostics into buffer
-//! ranges, hover popups, problem navigation and go to definition.
+//! server, sending edits (range changes when the server takes them, else
+//! the whole text), turning published diagnostics into buffer ranges,
+//! hover popups, problem navigation and go to definition.
 
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferrumeditor_core::buffer::Buffer;
 use ferrumeditor_core::completion::is_word_char;
 use ferrumeditor_core::lsp::position::{offset_to_position, position_to_offset, range_to_offsets};
+use ferrumeditor_core::lsp::sync::{SyncKind, incremental_changes, sync_kind};
 use ferrumeditor_core::lsp::types::{parse_hover, parse_locations};
 use ferrumeditor_core::lsp::{Client, Position, PositionEncoding, Severity, path_to_uri, servers};
 use gpui::{Context, Task};
@@ -40,6 +43,11 @@ pub(super) struct LspDoc {
     version: i32,
     /// Buffer version the server has seen.
     synced: u64,
+    /// The text the server has (cheap: ropes share their nodes), for
+    /// range changes.
+    shadow: Buffer,
+    /// The server answered `initialize` and the editor has noticed.
+    pub ready: bool,
 }
 
 /// What the hover popup shows.
@@ -106,6 +114,8 @@ impl EditorView {
             uri,
             version: 1,
             synced: self.state.buffer().version(),
+            shadow: self.state.buffer().clone(),
+            ready: false,
         });
         self.refresh_diagnostics(cx);
         cx.notify();
@@ -118,6 +128,7 @@ impl EditorView {
         self.lsp.hover = None;
         self.completion = None;
         self.actions = Default::default();
+        self.clear_lsp_decorations(cx);
         if let Some(doc) = self.lsp.doc.take() {
             doc.client.notify(
                 "textDocument/didClose",
@@ -145,6 +156,20 @@ impl EditorView {
                 // The old server is gone; don't send it didClose.
                 self.lsp.doc = None;
                 self.attach_lsp(cx);
+            }
+            // The server became ready: hints, tokens and the lightbulb can
+            // ask now (prepaint schedules them).
+            LspEvent::Status => {
+                if let Some(doc) = self.lsp.doc.as_mut()
+                    && !doc.ready
+                    && doc.client.is_ready()
+                {
+                    doc.ready = true;
+                    cx.notify();
+                }
+            }
+            LspEvent::Refresh { server_id } if self.server_id() == Some(*server_id) => {
+                self.invalidate_lsp_decorations(cx);
             }
             _ => {}
         }
@@ -179,22 +204,38 @@ impl EditorView {
         }));
     }
 
-    /// Sends the full text if the server hasn't seen this version.
+    /// Sends what the server hasn't seen: range changes when it takes
+    /// them (and the edits are still known), else the whole text. Before
+    /// `initialize` is answered the encoding is unknown, so the whole text
+    /// goes.
     pub(super) fn flush_lsp_changes(&mut self) {
-        let version = self.state.buffer().version();
+        let buffer = self.state.buffer();
+        let version = buffer.version();
         let Some(doc) = self.lsp.doc.as_mut() else {
             return;
         };
         if doc.synced == version {
             return;
         }
+        let incremental = doc
+            .client
+            .capabilities()
+            .is_some_and(|c| sync_kind(&c) == SyncKind::Incremental);
+        let changes = incremental
+            .then(|| buffer.edits_since(doc.synced))
+            .flatten()
+            .and_then(|edits| {
+                incremental_changes(&doc.shadow, buffer, &edits, doc.client.position_encoding())
+            })
+            .unwrap_or_else(|| vec![json!({ "text": buffer.text() })]);
         doc.version += 1;
         doc.synced = version;
+        doc.shadow = buffer.clone();
         doc.client.notify(
             "textDocument/didChange",
             json!({
                 "textDocument": { "uri": doc.uri, "version": doc.version },
-                "contentChanges": [{ "text": self.state.text() }],
+                "contentChanges": changes,
             }),
         );
     }

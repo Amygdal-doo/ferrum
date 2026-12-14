@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use super::EditorView;
-use super::layout::{LayoutSnapshot, RowLayout, RunInput, build_runs};
+use super::layout::{LayoutSnapshot, RowLayout, RunInput, build_runs, splice_inlay_runs};
 use crate::settings::Settings;
 use crate::theme_apply::ui;
 
@@ -261,7 +261,7 @@ impl EditorView {
         let last_row = (first_row + visible).min(total_rows);
 
         let text_color = ui(&theme, "text");
-        let highlights = self.highlights.clone();
+        let highlights = self.drawn_highlights();
         let squiggles: Vec<(std::ops::Range<usize>, Hsla)> = self
             .lsp
             .diagnostics
@@ -282,6 +282,10 @@ impl EditorView {
             &highlights,
             window,
         );
+        if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
+            let visible = first.buffer_row..last.buffer_row + 1;
+            self.schedule_lsp_decorations(visible, cx);
+        }
 
         // Horizontal scroll (only without soft wrap).
         if wrap.is_none() {
@@ -408,14 +412,35 @@ impl EditorView {
             let line_len = buffer.line_len(buffer_row);
             let display_start = expanded.to_display(segment.start);
             let display_end = expanded.to_display(segment.end).max(display_start);
-            let mut text: String = expanded.text[display_start..display_end].to_string();
+            let own = &expanded.text[display_start..display_end];
+            let text_len = own.len();
+            // Inlay hints go between the characters (the buffer never
+            // sees them).
+            let row_start = line_start + segment.start;
+            let row_end = line_start + segment.end;
+            let mut inlays: Vec<(usize, usize)> = Vec::new();
+            let mut text = String::with_capacity(own.len());
+            for (at, hint) in self.inlays_in(row_start, row_end, segment.end >= line_len) {
+                let display = expanded
+                    .to_display(at - line_start)
+                    .saturating_sub(display_start)
+                    .min(text_len);
+                let copied = text.len() - inlays.iter().map(|(_, len)| len).sum::<usize>();
+                if display < copied || !own.is_char_boundary(display) {
+                    continue;
+                }
+                text.push_str(&own[copied..display]);
+                text.push_str(hint);
+                inlays.push((display, hint.len()));
+            }
+            let copied = text.len() - inlays.iter().map(|(_, len)| len).sum::<usize>();
+            text.push_str(&own[copied..]);
             // A folded region shows as `⋯` after the row it hangs from.
             let folded = segment.end >= line_len && self.folds.is_folded(buffer, buffer_row);
             if folded {
                 text.push_str(FOLD_PLACEHOLDER);
             }
             let text: SharedString = text.into();
-            let text_len = text.len() - if folded { FOLD_PLACEHOLDER.len() } else { 0 };
             let marked = self.marked_range.clone().filter(|m| {
                 m.start >= line_start + segment.start && m.end <= line_start + segment.end
             });
@@ -425,8 +450,8 @@ impl EditorView {
                     font: &style.font,
                     text_color,
                     highlights,
-                    row_start: line_start + segment.start,
-                    row_end: line_start + segment.end,
+                    row_start,
+                    row_end,
                     line_start,
                     expanded,
                     display_start,
@@ -435,7 +460,15 @@ impl EditorView {
                 },
                 text_len,
             );
-            let mut runs = runs;
+            let hint_run = TextRun {
+                len: 0,
+                font: style.font.clone(),
+                color: ui(theme, "text_muted").opacity(0.85),
+                background_color: Some(ui(theme, "current_line")),
+                underline: None,
+                strikethrough: None,
+            };
+            let mut runs = splice_inlay_runs(runs, &inlays, &hint_run);
             if folded {
                 runs.push(TextRun {
                     len: FOLD_PLACEHOLDER.len(),
@@ -459,6 +492,7 @@ impl EditorView {
                 display_start,
                 shaped,
                 top: bounds.top() + style.line_height * display_row as f32 - self.scroll_y,
+                inlays,
             });
         }
         out

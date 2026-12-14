@@ -46,6 +46,15 @@ pub struct Config {
     /// format; `false` turns it off everywhere, `[languages.<id>]
     /// format_on_save` decides per language.
     pub format_on_save: bool,
+    /// Format with the language server as you type its trigger
+    /// characters (`}`, `;`, Enter…), when it offers that.
+    pub format_on_type: bool,
+    /// Parameter names and inferred types from the language server, drawn
+    /// muted between the characters ("Editor: Toggle Inlay Hints").
+    pub inlay_hints: bool,
+    /// Colours from the language server's semantic tokens over the
+    /// tree-sitter ones.
+    pub semantic_highlighting: bool,
     pub languages: BTreeMap<String, LanguageConfig>,
     pub lsp: LspConfig,
     /// `[[agents]]`: AI coding agents besides (or overriding) the built-in
@@ -157,6 +166,9 @@ impl Default for Config {
             terminal_shell: String::new(),
             autocomplete: true,
             format_on_save: true,
+            format_on_type: false,
+            inlay_hints: true,
+            semantic_highlighting: true,
             languages: BTreeMap::new(),
             lsp: LspConfig::default(),
             agents: Vec::new(),
@@ -189,6 +201,9 @@ const KNOWN_KEYS: &[&str] = &[
     "terminal_shell",
     "autocomplete",
     "format_on_save",
+    "format_on_type",
+    "inlay_hints",
+    "semantic_highlighting",
     "languages",
     "lsp",
     "agents",
@@ -311,6 +326,9 @@ show_file_icons = true
 terminal_shell = ""          # empty: your login shell ($SHELL)
 autocomplete = true          # suggestions while typing; Ctrl+Space always works
 format_on_save = true        # Rust, Go, TS/JS by default (if the server formats); per language below
+format_on_type = false       # let the language server format after `}`, `;`, Enter…
+inlay_hints = true           # parameter names / types from the language server ("Editor: Toggle Inlay Hints")
+semantic_highlighting = true # language server colours over tree-sitter's
 
 tab_size = 4
 soft_tabs = true             # insert spaces for Tab
@@ -499,6 +517,14 @@ mod tests {
         assert!(warnings[0].contains("cobol"));
         assert!(Config::default().lsp.enabled);
         assert!(Config::default().autocomplete);
+        let defaults = Config::default();
+        assert!(defaults.inlay_hints && defaults.semantic_highlighting && !defaults.format_on_type);
+        let (off, warnings) = Config::parse(
+            "inlay_hints = false\nsemantic_highlighting = false\nformat_on_type = true",
+        )
+        .expect("valid");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!off.inlay_hints && !off.semantic_highlighting && off.format_on_type);
     }
 
     #[test]

@@ -39,6 +39,13 @@ impl EditorView {
         }
         let offset = layout.offset_at(event.position, &self.state, &self.display_map);
         let in_gutter = event.position.x < layout.bounds.left() + layout.gutter_width;
+        // The lightbulb (in the left lane) opens the code actions.
+        if in_gutter
+            && event.position.x < layout.bounds.left() + BREAKPOINT_LANE
+            && self.lightbulb_clicked(self.state.buffer().row_of(offset), cx)
+        {
+            return;
+        }
         // The gutter's left lane toggles breakpoints.
         if in_gutter
             && event.position.x < layout.bounds.left() + BREAKPOINT_LANE
