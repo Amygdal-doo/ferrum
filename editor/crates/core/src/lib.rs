@@ -57,3 +57,7 @@ pub mod trust;
 pub mod vscode_import;
 pub mod whitespace;
 pub mod workspace_file;
+
+/// The machine a project lives on (files, search, processes): see
+/// `ferrumeditor_host`.
+pub use ferrumeditor_host as host;

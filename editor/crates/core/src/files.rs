@@ -3,7 +3,9 @@
 
 use std::io;
 use std::path::Path;
-use std::time::SystemTime;
+
+pub use ferrumeditor_host::DiskStamp;
+use ferrumeditor_host::{Fs, LocalFs};
 
 /// Files larger than this are refused (the editor keeps them in memory).
 pub const MAX_FILE_SIZE: u64 = 64 * 1024 * 1024;
@@ -74,11 +76,15 @@ pub fn decode(bytes: Vec<u8>) -> Result<LoadedFile, LoadError> {
 }
 
 pub fn load(path: &Path) -> Result<LoadedFile, LoadError> {
-    let metadata = std::fs::metadata(path)?;
-    if metadata.len() > MAX_FILE_SIZE {
+    load_with(&LocalFs, path)
+}
+
+/// [`load`] from `fs`.
+pub fn load_with(fs: &dyn Fs, path: &Path) -> Result<LoadedFile, LoadError> {
+    if fs.metadata(path)?.len > MAX_FILE_SIZE {
         return Err(LoadError::TooLarge);
     }
-    decode(std::fs::read(path)?)
+    decode(fs.read(path)?)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -116,31 +122,22 @@ pub fn encode(text: &str, options: SaveOptions) -> Vec<u8> {
 /// Writes via a temporary file in the same folder and renames it over the
 /// target, keeping the original file's permissions.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
-    let tmp = dir.join(format!(".{name}.ferrum-tmp"));
-    std::fs::write(&tmp, bytes)?;
-    if let Ok(metadata) = std::fs::metadata(path) {
-        let _ = std::fs::set_permissions(&tmp, metadata.permissions());
-    }
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    write_atomic_with(&LocalFs, path, bytes)
+}
+
+/// [`write_atomic`] on `fs`.
+pub fn write_atomic_with(fs: &dyn Fs, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    fs.write_atomic(path, bytes)
 }
 
 /// Modification time and size, used to notice changes on disk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DiskStamp {
-    pub modified: Option<SystemTime>,
-    pub len: u64,
+pub fn disk_stamp(path: &Path) -> Option<DiskStamp> {
+    disk_stamp_with(&LocalFs, path)
 }
 
-pub fn disk_stamp(path: &Path) -> Option<DiskStamp> {
-    let metadata = std::fs::metadata(path).ok()?;
-    Some(DiskStamp {
-        modified: metadata.modified().ok(),
-        len: metadata.len(),
-    })
+/// [`disk_stamp`] on `fs`.
+pub fn disk_stamp_with(fs: &dyn Fs, path: &Path) -> Option<DiskStamp> {
+    fs.stamp(path).ok()
 }
 
 #[cfg(test)]
