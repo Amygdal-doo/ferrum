@@ -1,5 +1,6 @@
 //! Find in files: walks a folder (respecting `.gitignore`), skips binary and
-//! oversized files, and reports matches per line.
+//! oversized files, and reports matches per line. A multi-root workspace
+//! searches each root in turn ([`search_roots`]).
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -7,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::find::{FindError, SearchQuery};
+use crate::workspace_file::{self, WorkspaceRoot};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchLimits {
@@ -170,6 +172,62 @@ pub fn search_project_with_buffers(
         }
     }
     Ok(result)
+}
+
+/// One root's part of a multi-root search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootMatches {
+    pub root: PathBuf,
+    /// The root's unique label (see `workspace_file::labels`).
+    pub label: String,
+    pub result: ProjectSearchResult,
+}
+
+/// [`search_project_with_buffers`] over every root, in order, sharing
+/// `limits.max_results`. A file inside a root nested in another is only
+/// searched in the inner one; `allow` sees paths relative to their root.
+/// Roots without matches are left out.
+pub fn search_roots(
+    roots: &[WorkspaceRoot],
+    query: &SearchQuery,
+    limits: &SearchLimits,
+    cancel: &AtomicBool,
+    allow: &dyn Fn(&Path) -> bool,
+    buffers: &HashMap<PathBuf, String>,
+) -> Result<Vec<RootMatches>, FindError> {
+    let labels = workspace_file::labels(roots);
+    let mut found = Vec::new();
+    let mut remaining = limits.max_results;
+    for (root, label) in roots.iter().zip(labels) {
+        let inner: Vec<&Path> = roots
+            .iter()
+            .map(|r| r.path.as_path())
+            .filter(|p| *p != root.path && p.starts_with(&root.path))
+            .collect();
+        let allow_here = |relative: &Path| {
+            let absolute = root.path.join(relative);
+            !inner.iter().any(|i| absolute.starts_with(i)) && allow(relative)
+        };
+        let limits = SearchLimits {
+            max_results: remaining,
+            ..limits.clone()
+        };
+        let result =
+            search_project_with_buffers(&root.path, query, &limits, cancel, &allow_here, buffers)?;
+        remaining = remaining.saturating_sub(result.total_matches);
+        let stop = result.truncated || result.cancelled;
+        if !result.files.is_empty() || stop {
+            found.push(RootMatches {
+                root: root.path.clone(),
+                label,
+                result,
+            });
+        }
+        if stop {
+            break;
+        }
+    }
+    Ok(found)
 }
 
 /// A walker that honours `.gitignore` (even outside a git repo), shows
@@ -341,6 +399,57 @@ mod tests {
             &AtomicBool::new(false),
         );
         assert!(matches!(error, Err(FindError::InvalidRegex(_))));
+    }
+
+    #[test]
+    fn several_roots_are_searched_with_labels() {
+        let one = project();
+        let two = tempfile::tempdir().expect("tempdir");
+        fs::create_dir_all(two.path().join("api/inner")).expect("mkdir");
+        fs::write(two.path().join("api/b.rs"), "needle\n").expect("write");
+        fs::write(two.path().join("api/inner/c.rs"), "needle needle\n").expect("write");
+        let roots = [
+            WorkspaceRoot::new(one.path()),
+            WorkspaceRoot {
+                path: two.path().join("api"),
+                name: Some("API".into()),
+            },
+            WorkspaceRoot::new(two.path().join("api/inner")),
+            WorkspaceRoot::new(two.path().join("nothing-here")),
+        ];
+        let query = SearchQuery::plain("needle");
+        let search = |limits: &SearchLimits| {
+            search_roots(
+                &roots,
+                &query,
+                limits,
+                &AtomicBool::new(false),
+                &|_| true,
+                &HashMap::new(),
+            )
+            .expect("search")
+        };
+        let found = search(&SearchLimits::default());
+        let labels: Vec<&str> = found.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels.len(), 3);
+        assert_eq!(labels[1..], ["API", "inner"]);
+        assert_eq!(
+            found[0].result,
+            run(one.path(), SearchQuery::plain("needle"))
+        );
+        // inner/c.rs belongs to the inner root only.
+        assert_eq!(found[1].result.files.len(), 1);
+        assert_eq!(found[2].result.total_matches, 2);
+        // The limit is for all roots together.
+        let first = found[0].result.total_matches;
+        let found = search(&SearchLimits {
+            max_results: first + 2,
+            ..SearchLimits::default()
+        });
+        assert_eq!(found.len(), 3);
+        assert!(!found[1].result.truncated);
+        assert!(found[2].result.truncated);
+        assert_eq!(found[2].result.total_matches, 1);
     }
 
     #[test]

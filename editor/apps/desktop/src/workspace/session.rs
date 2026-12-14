@@ -153,6 +153,9 @@ impl Workspace {
                 tools
             },
             profile: Self::session_profile(cx),
+            // One root until the window can hold several.
+            workspace_file: None,
+            roots: Vec::new(),
         };
         if let Err(error) = session::save(&path, &session) {
             eprintln!("ferrumeditor: could not save the session: {error}");

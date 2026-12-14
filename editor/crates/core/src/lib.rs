@@ -56,3 +56,4 @@ pub mod tool_layout;
 pub mod trust;
 pub mod vscode_import;
 pub mod whitespace;
+pub mod workspace_file;
