@@ -25,6 +25,7 @@ pub mod diff;
 pub mod format;
 mod launch;
 pub mod model;
+mod review;
 
 #[cfg(test)]
 mod tests;
