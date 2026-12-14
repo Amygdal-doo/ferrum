@@ -26,6 +26,7 @@ mod lsp_nav;
 mod outline;
 mod overlays;
 mod panes;
+mod profiles;
 mod project_settings;
 mod quit;
 mod replace;
@@ -100,6 +101,10 @@ pub struct Workspace {
     notice: Option<Notice>,
     notice_task: Option<Task<()>>,
     watcher: Option<watcher::Watcher>,
+    /// The machine the project lives on. Always this one for now; call
+    /// sites move onto it one by one.
+    #[allow(dead_code)]
+    pub(crate) host: std::sync::Arc<dyn ferrumeditor_core::host::Host>,
     file_list: Option<std::sync::Arc<Vec<PathBuf>>>,
     file_list_task: Option<Task<()>>,
     window_title: String,
@@ -234,6 +239,7 @@ impl Workspace {
             notice: None,
             notice_task: None,
             watcher: None,
+            host: std::sync::Arc::new(ferrumeditor_core::host::LocalHost),
             file_list: None,
             file_list_task: None,
             window_title: String::new(),

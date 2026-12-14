@@ -264,52 +264,26 @@ pub fn with_project_bins(path_env: &str, root: &Path, file: &Path) -> String {
 
 /// Asks the user's login shell for its `PATH` (a few seconds at most).
 pub fn login_shell_path() -> Option<String> {
-    if cfg!(windows) {
-        return None;
-    }
-    let shell = std::env::var("SHELL").ok().filter(|s| !s.is_empty())?;
-    let mut child = std::process::Command::new(shell)
-        .args([
-            "-l",
-            "-i",
-            "-c",
-            "printf '\\n__FERRUM_PATH__%s\\n' \"$PATH\"",
-        ])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            _ => {
-                child.kill().ok();
-                child.wait().ok();
-                return None;
-            }
-        }
-    }
-    let mut out = String::new();
-    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
-    out.lines()
-        .find_map(|l| l.strip_prefix("__FERRUM_PATH__"))
-        .map(str::to_string)
-        .filter(|p| !p.is_empty())
+    ferrumeditor_host::login_shell_path()
 }
 
 /// Folder a server for `file` is started in: the open project if the file
 /// is inside it, else the nearest folder with a root marker, else the
 /// file's folder.
 pub fn root_for(def: &ServerDef, file: &Path, project: Option<&Path>) -> PathBuf {
-    if let Some(project) = project
-        && file.starts_with(project)
+    let projects: Vec<PathBuf> = project.map(Path::to_path_buf).into_iter().collect();
+    root_for_projects(def, file, &projects)
+}
+
+/// [`root_for`] with several open projects (a multi-root workspace): the
+/// innermost one holding `file`, else as without a project.
+pub fn root_for_projects(def: &ServerDef, file: &Path, projects: &[PathBuf]) -> PathBuf {
+    if let Some(project) = projects
+        .iter()
+        .filter(|p| file.starts_with(p))
+        .max_by_key(|p| p.components().count())
     {
-        return project.to_path_buf();
+        return project.clone();
     }
     let parent = file.parent().unwrap_or(file);
     parent
@@ -406,6 +380,30 @@ mod tests {
         assert_eq!(root_for(rust, &file, None), crate_dir);
         let yaml = server_by_id("yaml").expect("test value");
         assert_eq!(root_for(yaml, &file, None), crate_dir.join("src"));
+    }
+
+    #[test]
+    fn roots_pick_the_innermost_of_several_projects() {
+        let dir = tempfile::tempdir().expect("test value");
+        let api = dir.path().join("api");
+        let nested = api.join("tools");
+        let web = dir.path().join("web");
+        std::fs::create_dir_all(nested.join("src")).expect("test value");
+        std::fs::create_dir_all(web.join("src")).expect("test value");
+        std::fs::write(dir.path().join("Cargo.toml"), "").expect("test value");
+        let rust = server_by_id("rust").expect("test value");
+        let projects = vec![web.clone(), api.clone(), nested.clone()];
+        let in_nested = nested.join("src/main.rs");
+        assert_eq!(root_for_projects(rust, &in_nested, &projects), nested);
+        assert_eq!(root_for_projects(rust, &api.join("lib.rs"), &projects), api);
+        assert_eq!(
+            root_for_projects(rust, &web.join("src/a.rs"), &projects),
+            web
+        );
+        // Outside them all: the markers decide, as with no project.
+        let outside = dir.path().join("other/x.rs");
+        assert_eq!(root_for_projects(rust, &outside, &projects), dir.path());
+        assert_eq!(root_for_projects(rust, &outside, &[]), dir.path());
     }
 
     #[test]

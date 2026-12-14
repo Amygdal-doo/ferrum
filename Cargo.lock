@@ -3067,6 +3067,7 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "ferrumagent-core",
+ "ferrumeditor-host",
  "flate2",
  "futures",
  "ignore",
@@ -3133,6 +3134,19 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "trash",
+]
+
+[[package]]
+name = "ferrumeditor-host"
+version = "0.1.0"
+dependencies = [
+ "ferrumeditor-host",
+ "ignore",
+ "notify",
+ "regex",
+ "tempfile",
+ "thiserror 2.0.21",
  "trash",
 ]
 

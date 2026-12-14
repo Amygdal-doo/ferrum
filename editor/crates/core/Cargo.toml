@@ -13,6 +13,8 @@ directories.workspace = true
 ferrumagent-core.workspace = true
 flate2.workspace = true
 futures.workspace = true
+# Files, search, git and task detection run on the project's host.
+ferrumeditor-host.workspace = true
 ignore.workspace = true
 # The image viewer: checking images decode, their size, drawing SVGs. The
 # same crates and features GPUI already builds.

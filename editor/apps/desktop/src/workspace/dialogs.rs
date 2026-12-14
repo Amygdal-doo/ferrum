@@ -17,6 +17,8 @@ pub enum DialogKind {
     NewFile,
     NewFolder,
     Rename(PathBuf),
+    /// A profile's name (see `profiles`).
+    Profile(super::profiles::ProfileDialog),
 }
 
 pub enum Dialog {
@@ -118,10 +120,31 @@ impl Workspace {
         cx.notify();
     }
 
-    fn submit_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn submit_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Dialog::Input { kind, input, .. }) = &self.dialog else {
             return;
         };
+        if matches!(kind, DialogKind::Profile(_)) {
+            let name = input.read(cx).text().trim().to_string();
+            // Taken out while it runs; put back when the name is refused.
+            let Some(Dialog::Input {
+                kind: DialogKind::Profile(profile),
+                input,
+                _subscription,
+            }) = self.dialog.take()
+            else {
+                return;
+            };
+            if !self.submit_profile_dialog(&profile, &name, window, cx) && self.dialog.is_none() {
+                self.dialog = Some(Dialog::Input {
+                    kind: DialogKind::Profile(profile),
+                    input,
+                    _subscription,
+                });
+            }
+            cx.notify();
+            return;
+        }
         let target = PathBuf::from(input.read(cx).text().trim());
         let result = match kind {
             DialogKind::NewFile => create_file(&target).map(|()| Some(target.clone())),
@@ -133,6 +156,7 @@ impl Workspace {
                     None
                 })
             }
+            DialogKind::Profile(_) => return,
         };
         match result {
             Ok(open) => {
@@ -231,6 +255,7 @@ impl Workspace {
                     DialogKind::NewFile => ("New File", "Create"),
                     DialogKind::NewFolder => ("New Folder", "Create"),
                     DialogKind::Rename(_) => ("Rename", "Rename"),
+                    DialogKind::Profile(profile) => (profile.title(), profile.action()),
                 };
                 Some(
                     Modal::new(title)

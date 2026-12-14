@@ -2,19 +2,17 @@
 //! state, flattened into rows for rendering, plus small file-system helpers.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub use ferrumeditor_host::DirEntryInfo;
+use ferrumeditor_host::{Fs, LocalFs};
 
 /// Names never shown in the tree.
 pub fn is_hidden_name(name: &str) -> bool {
     matches!(name, ".git" | ".DS_Store")
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DirEntryInfo {
-    pub path: PathBuf,
-    pub name: String,
-    pub is_dir: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,18 +27,14 @@ pub struct VisibleEntry {
 
 /// Reads `dir`: directories first, then files, each sorted case-insensitively.
 pub fn read_dir_sorted(dir: &Path) -> io::Result<Vec<DirEntryInfo>> {
-    let mut entries = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let Ok(entry) = entry else { continue };
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if is_hidden_name(&name) {
-            continue;
-        }
-        let path = entry.path();
-        // Follows symlinks so a link to a folder behaves like a folder.
-        let is_dir = std::fs::metadata(&path).is_ok_and(|m| m.is_dir());
-        entries.push(DirEntryInfo { path, name, is_dir });
-    }
+    read_dir_sorted_with(&LocalFs, dir)
+}
+
+/// [`read_dir_sorted`] on `fs` (which follows symlinks, so a link to a
+/// folder behaves like a folder).
+pub fn read_dir_sorted_with(fs: &dyn Fs, dir: &Path) -> io::Result<Vec<DirEntryInfo>> {
+    let mut entries = fs.read_dir(dir)?;
+    entries.retain(|entry| !is_hidden_name(&entry.name));
     entries.sort_by(|a, b| {
         b.is_dir
             .cmp(&a.is_dir)
@@ -55,16 +49,33 @@ pub struct FileTree {
     root: PathBuf,
     expanded: HashSet<PathBuf>,
     children: HashMap<PathBuf, Vec<DirEntryInfo>>,
+    fs: TreeFs,
+}
+
+/// The file system a [`FileTree`] reads (this machine unless given).
+#[derive(Clone)]
+struct TreeFs(Arc<dyn Fs>);
+
+impl fmt::Debug for TreeFs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Fs")
+    }
 }
 
 impl FileTree {
     /// A tree rooted at `root` with the root's children loaded.
     pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self::new_with(Arc::new(LocalFs), root)
+    }
+
+    /// [`FileTree::new`] reading `fs`.
+    pub fn new_with(fs: Arc<dyn Fs>, root: impl Into<PathBuf>) -> Self {
         let root = root.into();
         let mut tree = Self {
             root: root.clone(),
             expanded: HashSet::new(),
             children: HashMap::new(),
+            fs: TreeFs(fs),
         };
         tree.expand(&root);
         tree
@@ -81,7 +92,7 @@ impl FileTree {
     /// Expands a directory, reading it if it was not read yet.
     pub fn expand(&mut self, path: &Path) {
         if !self.children.contains_key(path) {
-            let entries = read_dir_sorted(path).unwrap_or_default();
+            let entries = read_dir_sorted_with(&*self.fs.0, path).unwrap_or_default();
             self.children.insert(path.to_path_buf(), entries);
         }
         self.expanded.insert(path.to_path_buf());
@@ -114,7 +125,7 @@ impl FileTree {
         if !self.children.contains_key(dir) {
             return;
         }
-        match read_dir_sorted(dir) {
+        match read_dir_sorted_with(&*self.fs.0, dir) {
             Ok(entries) => {
                 self.children.insert(dir.to_path_buf(), entries);
             }
@@ -172,66 +183,43 @@ impl FileTree {
 
 /// Creates an empty file (and missing parent folders); fails if it exists.
 pub fn create_file(path: &Path) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map(|_| ())
+    create_file_with(&LocalFs, path)
+}
+
+/// [`create_file`] on `fs`.
+pub fn create_file_with(fs: &dyn Fs, path: &Path) -> io::Result<()> {
+    fs.create_file(path)
 }
 
 /// Creates a folder (and missing parents); fails if it already exists.
 pub fn create_dir(path: &Path) -> io::Result<()> {
-    if path.exists() {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "already exists",
-        ));
-    }
-    std::fs::create_dir_all(path)
+    create_dir_with(&LocalFs, path)
+}
+
+/// [`create_dir`] on `fs`.
+pub fn create_dir_with(fs: &dyn Fs, path: &Path) -> io::Result<()> {
+    fs.create_dir(path)
 }
 
 /// Renames / moves; refuses to overwrite an existing target.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    if to.exists() && !same_file_ignoring_case(from, to) {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "target already exists",
-        ));
-    }
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::rename(from, to)
+    rename_with(&LocalFs, from, to)
 }
 
-/// Renaming `a.txt` to `A.txt` on a case-insensitive file system.
-fn same_file_ignoring_case(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+/// [`rename`] on `fs`.
+pub fn rename_with(fs: &dyn Fs, from: &Path, to: &Path) -> io::Result<()> {
+    fs.rename(from, to)
 }
 
 /// Files under `root` relative to it, in name order, respecting `.gitignore`,
 /// including dotfiles but never `.git`; at most `limit` entries.
 pub fn list_project_files(root: &Path, limit: usize) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    for entry in crate::project_search::walker(root).build() {
-        if files.len() >= limit {
-            break;
-        }
-        let Ok(entry) = entry else { continue };
-        if !entry.file_type().is_some_and(|t| t.is_file()) {
-            continue;
-        }
-        if entry.file_name() == ".DS_Store" {
-            continue;
-        }
-        if let Ok(relative) = entry.path().strip_prefix(root) {
-            files.push(relative.to_path_buf());
-        }
-    }
-    files
+    list_project_files_with(&LocalFs, root, limit)
+}
+
+/// [`list_project_files`] on `fs`.
+pub fn list_project_files_with(fs: &dyn Fs, root: &Path, limit: usize) -> Vec<PathBuf> {
+    fs.list_files(root, limit)
 }
 
 #[cfg(test)]

@@ -2,8 +2,9 @@
 //! keymap, snippets and the command catalogue. Reloaded whenever a file in
 //! `~/.ferrum/editor/` (or its `themes/` / `icon-themes/` folders) changes.
 //! Each open project's `.ferrum/editor.toml` (or `.vscode/settings.json`)
-//! is laid over the config for that project's files. Active extensions
-//! add themes, icon themes, snippets and commands.
+//! is laid over the config for that project's files. The files come from
+//! the active profile (see `ferrumeditor_core::profiles`), app-wide.
+//! Active extensions add themes, icon themes, snippets and commands.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,6 +16,7 @@ use ferrumeditor_core::extensions::{Contributions, ExtensionCommands};
 use ferrumeditor_core::icons::{BUILTIN_ICON_THEME, IconTheme, IconThemeRegistry};
 use ferrumeditor_core::keymap::{Keymap, UserKeymap};
 use ferrumeditor_core::paths::UserFiles;
+use ferrumeditor_core::profiles::{self, DEFAULT_PROFILE};
 use ferrumeditor_core::project_config::ProjectLayer;
 use ferrumeditor_core::snippets::SnippetSet;
 use ferrumeditor_core::theme::registry::ThemeRegistry;
@@ -48,7 +50,13 @@ pub struct Settings {
     pub extensions: ExtensionStore,
     /// Commands of the active extensions (run by `Workspace::run_command`).
     pub extension_commands: ExtensionCommands,
+    /// The active profile's files (see [`Settings::root_files`]).
     pub files: Option<UserFiles>,
+    /// The editor folder's own files: the Default profile, and where the
+    /// profiles, the session and other shared files are.
+    pub root_files: Option<UserFiles>,
+    /// The active profile's name ([`DEFAULT_PROFILE`] for the root files).
+    pub profile: String,
     /// Problems found in the user files at the last load, for a notice.
     pub problems: Vec<String>,
     /// Runtime font-size adjustment (Cmd+= / Cmd+-), not persisted.
@@ -71,7 +79,73 @@ impl Settings {
         (self.config.font_size + self.font_size_delta).clamp(6.0, 72.0)
     }
 
-    /// Loads everything from `files` (creating defaults first).
+    /// Loads the profile `name` of the editor folder `root`; a profile
+    /// that no longer exists falls back to Default, with a problem.
+    pub fn load_profile(root: Option<UserFiles>, name: &str, commands: Vec<CommandInfo>) -> Self {
+        let Some(root_files) = root.clone().filter(|_| !profiles::is_default(name)) else {
+            return Self::load(root, commands);
+        };
+        let loaded = profiles::load(&root_files, name).and_then(|profile| {
+            let files = profiles::user_files(&root_files, &profile.name)?;
+            Ok((profile, files))
+        });
+        let (profile, files) = match loaded {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                let mut settings = Self::load(Some(root_files), commands);
+                settings
+                    .problems
+                    .insert(0, format!("{error}: using the Default profile"));
+                return settings;
+            }
+        };
+        let mut settings = Self::load(Some(files), commands);
+        settings.root_files = Some(root_files);
+        let warnings = profile
+            .warnings
+            .iter()
+            .map(|w| format!("Profile “{}”: {w}", profile.name));
+        settings.problems.splice(0..0, warnings);
+        settings.profile = profile.name;
+        settings
+    }
+
+    /// At launch: the profile the session last used.
+    pub fn load_startup(root: Option<UserFiles>, commands: Vec<CommandInfo>) -> Self {
+        let profile = root
+            .as_ref()
+            .and_then(|r| ferrumeditor_core::session::load(&r.session).profile)
+            .unwrap_or_else(|| DEFAULT_PROFILE.into());
+        Self::load_profile(root, &profile, commands)
+    }
+
+    /// Whether a profile other than Default is active.
+    pub fn in_profile(&self) -> bool {
+        !profiles::is_default(&self.profile)
+    }
+
+    /// The folders to watch for settings changes: those holding the
+    /// active profile's four files (a profile reading some from Default
+    /// has two), then the themes and icon themes folders.
+    pub fn watched_dirs(&self) -> Vec<(PathBuf, bool)> {
+        let Some(files) = &self.files else {
+            return Vec::new();
+        };
+        let mut dirs: Vec<(PathBuf, bool)> = Vec::new();
+        for kind in profiles::FileKind::ALL {
+            if let Some(dir) = kind.path(files).parent()
+                && !dirs.iter().any(|(d, _)| d == dir)
+            {
+                dirs.push((dir.to_path_buf(), false));
+            }
+        }
+        dirs.push((files.themes_dir.clone(), false));
+        dirs.push((files.icon_themes_dir.clone(), true));
+        dirs
+    }
+
+    /// Loads everything from `files` (creating defaults first), as the
+    /// Default profile.
     pub fn load(files: Option<UserFiles>, commands: Vec<CommandInfo>) -> Self {
         let mut problems = Vec::new();
         if let Some(files) = &files
@@ -162,7 +236,9 @@ impl Settings {
             base_commands,
             extensions,
             extension_commands: contributions.commands,
+            root_files: files.clone(),
             files,
+            profile: DEFAULT_PROFILE.into(),
             problems,
             font_size_delta: 0.0,
             theme_override: None,
@@ -172,19 +248,31 @@ impl Settings {
 
     /// Reloads from the same files, keeping runtime adjustments.
     pub fn reload(&self) -> Self {
-        let mut next = Self::load(self.files.clone(), self.base_commands.clone());
+        let profile = self.profile.clone();
+        self.with_profile(&profile)
+    }
+
+    /// The settings of the profile `name`, keeping runtime adjustments
+    /// and open projects.
+    pub fn with_profile(&self, name: &str) -> Self {
+        let mut next =
+            Self::load_profile(self.root_files.clone(), name, self.base_commands.clone());
         next.font_size_delta = self.font_size_delta;
         for project in &self.projects {
             let warnings = next.load_project(&project.root);
             next.problems.extend(warnings);
         }
-        if next.config.theme == self.config.theme
+        // Runtime theme choices belong to the profile they were made in.
+        let same = next.profile == self.profile;
+        if same
+            && next.config.theme == self.config.theme
             && let Some(name) = &self.theme_override
             && next.themes.get(name).is_some()
         {
             next.set_theme(name);
         }
-        if next.config.icon_theme == self.config.icon_theme
+        if same
+            && next.config.icon_theme == self.config.icon_theme
             && let Some(name) = &self.icon_theme_override
         {
             next.set_icon_theme(name);
