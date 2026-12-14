@@ -45,6 +45,8 @@ mod tests_themes;
 #[cfg(test)]
 mod tests_tools;
 #[cfg(test)]
+mod tests_trust;
+#[cfg(test)]
 mod tests_view;
 #[cfg(test)]
 mod tests_viewer;

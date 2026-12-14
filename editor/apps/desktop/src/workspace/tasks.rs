@@ -1,6 +1,7 @@
 //! Build, test and run tasks: found in the project (see
 //! `ferrumeditor_core::tasks`), run in a terminal tab, and their output's
-//! errors and warnings shown as problems.
+//! errors and warnings shown as problems. Nothing is detected or run in a
+//! folder that isn't trusted (see `trust.rs`).
 
 use ferrum_ui::prelude::*;
 use ferrumeditor_core::lsp::Severity;
@@ -12,6 +13,9 @@ use crate::picker::{PickerItem, PickerKind};
 
 impl Workspace {
     fn tasks(&self) -> Vec<Task> {
+        if self.trust.untrusted {
+            return Vec::new();
+        }
         self.root.as_deref().map(tasks::detect).unwrap_or_default()
     }
 
@@ -47,6 +51,9 @@ impl Workspace {
 
     /// ⌘B: the project's default build task.
     pub(super) fn run_build_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust("Running tasks", cx) {
+            return;
+        }
         let all = self.tasks();
         match tasks::default_build(&all) {
             Some(task) => self.run_task(task.clone(), window, cx),
@@ -59,6 +66,9 @@ impl Workspace {
     }
 
     pub(super) fn run_test_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust("Running tasks", cx) {
+            return;
+        }
         match self
             .tasks()
             .into_iter()
@@ -78,6 +88,9 @@ impl Workspace {
 
     /// Saves edited files, then runs `task` in a terminal tab.
     pub(super) fn run_task(&mut self, task: Task, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_trust("Running tasks", cx) {
+            return;
+        }
         for editor in self.all_editors() {
             let needs_save = {
                 let e = editor.read(cx);

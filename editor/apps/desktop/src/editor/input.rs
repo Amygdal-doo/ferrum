@@ -17,6 +17,26 @@ use super::{DragMode, DragState, EditorEvent, EditorView};
 pub(super) const BREAKPOINT_LANE: Pixels = px(16.);
 
 impl EditorView {
+    /// Right-click in the breakpoint lane: edit (or add) a conditional
+    /// breakpoint, hit-count breakpoint or logpoint on that line.
+    pub(super) fn on_right_mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(layout) = self.last_layout.clone() else {
+            return;
+        };
+        if self.path.is_none() || event.position.x >= layout.bounds.left() + BREAKPOINT_LANE {
+            return;
+        }
+        let offset = layout.offset_at(event.position, &self.state, &self.display_map);
+        let row = self.state.buffer().row_of(offset);
+        cx.stop_propagation();
+        cx.emit(EditorEvent::EditBreakpoint(row));
+    }
+
     pub(super) fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,

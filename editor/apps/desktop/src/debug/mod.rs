@@ -15,14 +15,15 @@ use std::time::Duration;
 
 use ferrumeditor_core::dap::state::{self, OutputLine};
 use ferrumeditor_core::dap::{
-    AdapterKind, Breakpoints, DapClient, DapEvent, DebugState, Followup, LaunchConfig, Phase,
-    adapters, launch,
+    AdapterKind, BreakpointOptions, Breakpoints, DapClient, DapEvent, DebugState, Followup,
+    LaunchConfig, Phase, adapters, launch,
 };
 use futures::StreamExt as _;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use gpui::{Context, EventEmitter, Task};
 use serde_json::{Value, json};
 
+use crate::editor::BreakpointMark;
 use crate::lsp_store::LspStore;
 use crate::settings::Settings;
 
@@ -177,21 +178,25 @@ impl Debugger {
         }
     }
 
-    /// Breakpoint lines (0-based) with their verified state while a
+    /// Breakpoints (0-based lines) with their verified state while a
     /// session runs, and the 0-based line execution stopped at.
-    pub fn marks_for(&self, path: &Path) -> (Vec<(usize, Option<bool>)>, Option<usize>) {
+    pub fn marks_for(&self, path: &Path) -> (Vec<BreakpointMark>, Option<usize>) {
         let state = self.session.as_ref().map(|s| &s.state);
         let breakpoints = self
             .breakpoints
-            .lines(path)
+            .entries(path)
             .into_iter()
-            .map(|line| {
+            .map(|(line, options)| {
                 let verified = state.and_then(|s| s.verified(path, line));
                 let verified = match (state, verified) {
                     (Some(_), None) => Some(false),
                     (_, v) => v,
                 };
-                (line.saturating_sub(1), verified)
+                BreakpointMark {
+                    line: line.saturating_sub(1),
+                    verified,
+                    kind: options.kind(),
+                }
             })
             .collect();
         let exec = state
@@ -205,6 +210,25 @@ impl Debugger {
     /// F9 / gutter click at 1-based `line`.
     pub fn toggle_breakpoint(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
         self.breakpoints.toggle(path, line);
+        self.save_breakpoints();
+        self.send_breakpoints(path.to_path_buf(), cx);
+        cx.emit(DebuggerEvent::Changed);
+        cx.notify();
+    }
+
+    /// Sets the condition, hit count and log message of the breakpoint at
+    /// 1-based `line` (adding it), or removes it (`None`).
+    pub fn set_breakpoint(
+        &mut self,
+        path: &Path,
+        line: usize,
+        options: Option<BreakpointOptions>,
+        cx: &mut Context<Self>,
+    ) {
+        match options {
+            Some(options) => self.breakpoints.set(path, line, options),
+            None => self.breakpoints.remove(path, line),
+        }
         self.save_breakpoints();
         self.send_breakpoints(path.to_path_buf(), cx);
         cx.emit(DebuggerEvent::Changed);
@@ -225,12 +249,16 @@ impl Debugger {
         let Some(session) = &self.session else {
             return;
         };
-        let lines = self.breakpoints.lines(&path);
+        let entries = self.breakpoints.entries(&path);
+        let lines: Vec<usize> = entries.iter().map(|(line, _)| *line).collect();
         let (sid, clients) = (session.id, session.conns.clone());
         self.tasks.push(cx.spawn(async move |this, cx| {
             for client in clients {
                 let result = client
-                    .request("setBreakpoints", state::set_breakpoints_args(&path, &lines))
+                    .request(
+                        "setBreakpoints",
+                        state::source_breakpoints_args(&path, &entries),
+                    )
                     .await;
                 if let Ok(body) = result {
                     this.update(cx, |d, cx| {
@@ -563,15 +591,19 @@ impl Debugger {
         };
         let client = session.conns[conn.min(session.conns.len() - 1)].clone();
         let done = session.state.capabilities["supportsConfigurationDoneRequest"] != false;
-        let files: Vec<(PathBuf, Vec<usize>)> = self
+        let files: Vec<(PathBuf, Vec<(usize, BreakpointOptions)>)> = self
             .breakpoints
             .files()
-            .map(|(p, l)| (p.clone(), l.iter().copied().collect()))
+            .map(|(p, l)| (p.clone(), l.iter().map(|(n, o)| (*n, o.clone())).collect()))
             .collect();
         self.tasks.push(cx.spawn(async move |this, cx| {
-            for (path, lines) in files {
+            for (path, entries) in files {
+                let lines: Vec<usize> = entries.iter().map(|(line, _)| *line).collect();
                 if let Ok(body) = client
-                    .request("setBreakpoints", state::set_breakpoints_args(&path, &lines))
+                    .request(
+                        "setBreakpoints",
+                        state::source_breakpoints_args(&path, &entries),
+                    )
                     .await
                 {
                     this.update(cx, |d, cx| {

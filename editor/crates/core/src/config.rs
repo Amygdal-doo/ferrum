@@ -33,6 +33,9 @@ pub struct Config {
     /// Ask before reloading a file that changed on disk while it has
     /// unsaved edits (clean files always reload silently).
     pub confirm_reload_dirty: bool,
+    /// Ask before trusting a newly opened folder: until it is trusted, its
+    /// tasks, `.vscode/launch.json` and language server installs don't run.
+    pub workspace_trust: bool,
     /// Icon theme for the tree view, tabs and finders (`ferrum` = built-in).
     pub icon_theme: String,
     pub show_file_icons: bool,
@@ -152,6 +155,7 @@ impl Default for Config {
             scroll_past_end: true,
             restore_session: true,
             confirm_reload_dirty: true,
+            workspace_trust: true,
             icon_theme: crate::icons::BUILTIN_ICON_THEME.into(),
             show_file_icons: true,
             terminal_shell: String::new(),
@@ -184,6 +188,7 @@ const KNOWN_KEYS: &[&str] = &[
     "scroll_past_end",
     "restore_session",
     "confirm_reload_dirty",
+    "workspace_trust",
     "icon_theme",
     "show_file_icons",
     "terminal_shell",
@@ -326,6 +331,7 @@ ensure_final_newline = false
 scroll_past_end = true
 restore_session = true
 confirm_reload_dirty = true
+workspace_trust = true       # ask before running a new folder's tasks / launch.json / server installs
 
 # Per-language overrides (ids: rust javascript typescript tsx json toml yaml
 # markdown python go html css shell text). Keys: tab_size, soft_tabs,

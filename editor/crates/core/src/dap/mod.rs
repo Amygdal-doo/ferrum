@@ -12,7 +12,7 @@ pub mod launch;
 pub mod state;
 
 pub use adapters::{AdapterKind, Missing};
-pub use breakpoints::Breakpoints;
+pub use breakpoints::{BreakpointKind, BreakpointOptions, Breakpoints};
 pub use client::{AdapterCommand, DapClient, DapEvent, Transport};
 pub use launch::LaunchConfig;
 pub use state::{DebugState, Followup, Phase};

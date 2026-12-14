@@ -5,6 +5,7 @@
 //! split by topic into the submodules.
 
 mod agents;
+mod breakpoint_edit;
 mod ci;
 mod commands;
 mod debug;
@@ -27,6 +28,7 @@ mod terminal;
 mod themes;
 mod tools;
 mod top_bar;
+mod trust;
 mod watcher;
 
 use std::path::PathBuf;
@@ -108,6 +110,8 @@ pub struct Workspace {
     logs_options: Option<crate::logs::Options>,
     debugger: Entity<crate::debug::Debugger>,
     debug_panel: Entity<crate::debug::DebugPanel>,
+    /// Whether the open folder is trusted, and its banner (`trust.rs`).
+    trust: trust::TrustState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -189,6 +193,7 @@ impl Workspace {
             logs_options: None,
             debugger,
             debug_panel,
+            trust: trust::TrustState::default(),
             _subscriptions: subscriptions,
         };
         // Tool pane layouts of every project (also when not restoring).
@@ -414,10 +419,12 @@ impl Render for Workspace {
         let editor_active = !ToolKind::ALL
             .into_iter()
             .any(|kind| self.tool_open(kind) && self.tool_focused(kind, window, cx));
+        let trust_banner = self.render_trust_banner(cx);
         let center = v_flex()
             .flex_1()
             .min_w_0()
             .h_full()
+            .children(trust_banner)
             .child(
                 ferrum_ui::pane_card(editor_active, cx)
                     .flex_1()

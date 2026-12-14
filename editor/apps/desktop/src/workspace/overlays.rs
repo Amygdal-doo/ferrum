@@ -67,6 +67,9 @@ impl Workspace {
                 None => return,
             },
             PickerKind::Tasks => {
+                if !self.require_trust("Running tasks", cx) {
+                    return;
+                }
                 let items = self.task_items();
                 if items.is_empty() {
                     self.info(

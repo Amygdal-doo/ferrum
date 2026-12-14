@@ -28,6 +28,8 @@ pub enum Dialog {
     About,
     /// A rename's changes, waiting for Apply / Cancel.
     EditPreview(Box<super::edit_preview::EditPreview>),
+    /// A breakpoint's condition, hit count and log message.
+    Breakpoint(Box<super::breakpoint_edit::BreakpointEditor>),
 }
 
 impl Workspace {
@@ -234,6 +236,7 @@ impl Workspace {
                 )
             }
             Dialog::EditPreview(preview) => Some(self.render_edit_preview(preview, cx)),
+            Dialog::Breakpoint(editor) => Some(self.render_breakpoint_editor(editor, cx)),
             Dialog::About => Some(
                 Modal::new("FerrumIDE")
                     .on_dismiss(dismiss)

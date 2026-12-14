@@ -20,6 +20,10 @@ pub const RELEASES: &[Release] = &[Release {
             "Activity in the terminal",
             "The terminal's Activity toggle shows the machine (CPU per core, memory, disks, network), what each terminal uses, and the tokens Claude Code, Codex, Gemini CLI and opencode used today, this week or this month.",
         ),
+        Highlight::new(
+            "Code index, smarter breakpoints, trusted folders",
+            "Find in files' Semantic toggle (and the agent's codebase_search) ranks functions and classes from a local index. Right-click a breakpoint for a condition, hit count or log message. New folders ask to be trusted before their tasks or launch.json run.",
+        ),
     ],
     fixed: &[],
 }];

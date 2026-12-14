@@ -314,26 +314,33 @@ impl EditorView {
                 }
             }
         }
-        // Breakpoints: red dots (hollow-looking when the adapter has not
-        // verified them); the paused line gets an arrow.
+        // Breakpoints: red dots (faded when the adapter has not verified
+        // them), a dot with a bar for conditions, a square for hit counts
+        // and a diamond for logpoints; the paused line gets an arrow.
         let red = ui(theme, "error");
+        let gutter = ui(theme, "gutter");
         let dot = (layout.line_height * 0.5).clamp(px(7.), px(11.));
         for row in layout.rows.iter().filter(|r| r.segment.start == 0) {
             let y = row.top + (layout.line_height - dot) / 2.;
             let x = layout.bounds.left() + px(3.);
-            if let Some((_, verified)) = self
+            if let Some(mark) = self
                 .debug_marks
                 .breakpoints
                 .iter()
-                .find(|(line, _)| *line == row.buffer_row)
+                .find(|m| m.line == row.buffer_row)
             {
-                let color = if *verified == Some(false) {
+                let color = if mark.verified == Some(false) {
                     red.opacity(0.4)
                 } else {
                     red
                 };
-                frame.gutter_marks.push(
-                    fill(Bounds::new(point(x, y), size(dot, dot)), color).corner_radii(dot / 2.),
+                breakpoint_glyph(
+                    mark.kind,
+                    point(x, y),
+                    dot,
+                    color,
+                    gutter,
+                    &mut frame.gutter_marks,
                 );
             }
             if self.debug_marks.exec_line == Some(row.buffer_row) {
@@ -368,6 +375,55 @@ impl EditorView {
                 LineMark::Deleted => continue,
             };
             frame.gutter_marks.push(fill(bounds, color));
+        }
+    }
+}
+
+/// The gutter glyph of a breakpoint of `kind` in a `dot`-sized square at
+/// `origin`.
+fn breakpoint_glyph(
+    kind: ferrumeditor_core::dap::BreakpointKind,
+    origin: gpui::Point<gpui::Pixels>,
+    dot: gpui::Pixels,
+    color: Hsla,
+    hole: Hsla,
+    marks: &mut Vec<PaintQuad>,
+) {
+    use ferrumeditor_core::dap::BreakpointKind;
+    let square = Bounds::new(origin, size(dot, dot));
+    match kind {
+        BreakpointKind::Plain => {
+            marks.push(fill(square, color).corner_radii(dot / 2.));
+        }
+        BreakpointKind::Conditional => {
+            marks.push(fill(square, color).corner_radii(dot / 2.));
+            // An "=" across the dot.
+            let bar = size(dot * 0.6, px(1.));
+            for dy in [0.38, 0.6] {
+                marks.push(fill(
+                    Bounds::new(point(origin.x + dot * 0.2, origin.y + dot * dy), bar),
+                    hole,
+                ));
+            }
+        }
+        BreakpointKind::HitCount => {
+            marks.push(fill(square, color).corner_radii(px(2.)));
+        }
+        BreakpointKind::Logpoint => {
+            // A diamond, one pixel row at a time.
+            let rows = (f32::from(dot).round() as usize).max(3);
+            let half = rows as f32 / 2.;
+            for i in 0..rows {
+                let from_middle = ((i as f32 + 0.5) - half).abs();
+                let width = dot * (1. - from_middle / half);
+                marks.push(fill(
+                    Bounds::new(
+                        point(origin.x + (dot - width) / 2., origin.y + px(i as f32)),
+                        size(width, px(1.)),
+                    ),
+                    color,
+                ));
+            }
         }
     }
 }

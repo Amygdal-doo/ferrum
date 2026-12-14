@@ -11,6 +11,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use super::breakpoints::BreakpointOptions;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Phase {
     /// `initialize` / `launch` sent, waiting for `initialized`.
@@ -397,13 +399,26 @@ pub fn initialize_args(adapter_id: &str) -> Value {
 
 /// `lines` are 1-based.
 pub fn set_breakpoints_args(path: &Path, lines: &[usize]) -> Value {
+    let plain: Vec<(usize, BreakpointOptions)> = lines
+        .iter()
+        .map(|l| (*l, BreakpointOptions::default()))
+        .collect();
+    source_breakpoints_args(path, &plain)
+}
+
+/// `setBreakpoints` with conditions, hit conditions and log messages
+/// (1-based lines).
+pub fn source_breakpoints_args(path: &Path, breakpoints: &[(usize, BreakpointOptions)]) -> Value {
     json!({
         "source": {
             "path": path.to_string_lossy(),
             "name": path.file_name().map(|n| n.to_string_lossy().to_string()),
         },
-        "breakpoints": lines.iter().map(|l| json!({"line": l})).collect::<Vec<_>>(),
-        "lines": lines,
+        "breakpoints": breakpoints
+            .iter()
+            .map(|(line, options)| options.to_source_breakpoint(*line))
+            .collect::<Vec<_>>(),
+        "lines": breakpoints.iter().map(|(line, _)| *line).collect::<Vec<_>>(),
         "sourceModified": false,
     })
 }
@@ -523,6 +538,13 @@ mod tests {
         let path = Path::new("/p/a.go");
         let args = set_breakpoints_args(path, &[3, 9]);
         assert_eq!(args["breakpoints"][1]["line"], 9);
+        let args =
+            source_breakpoints_args(path, &[(3, BreakpointOptions::new("n > 1", "2", "n={n}"))]);
+        assert_eq!(
+            args["breakpoints"][0],
+            json!({"line": 3, "condition": "n > 1", "hitCondition": "2", "logMessage": "n={n}"})
+        );
+        assert_eq!(args["lines"], json!([3]));
         state.set_breakpoint_results(
             path,
             &[3, 9],

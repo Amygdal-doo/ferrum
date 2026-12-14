@@ -20,6 +20,8 @@ pub struct UserFiles {
     pub session: PathBuf,
     /// Debugger breakpoints per project.
     pub breakpoints: PathBuf,
+    /// Folders trusted to run their tasks and launch configurations.
+    pub trusted: PathBuf,
     /// Whole themes (`*.toml`, VS Code `*.json`).
     pub themes_dir: PathBuf,
     /// Icon themes, one folder each with a `theme.toml`.
@@ -38,6 +40,7 @@ impl UserFiles {
             theme: dir.join("theme.toml"),
             session: dir.join("session.json"),
             breakpoints: dir.join("breakpoints.json"),
+            trusted: dir.join("trusted.json"),
             themes_dir: dir.join("themes"),
             icon_themes_dir: dir.join("icon-themes"),
             servers_dir: dir.join("servers"),
