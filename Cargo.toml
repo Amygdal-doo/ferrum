@@ -145,6 +145,9 @@ globset = "0.4"
 # FerrumIDE
 ferrumeditor-core = { path = "editor/crates/core" }
 ferrumeditor-notebook = { path = "editor/crates/notebook" }
+ferrumeditor-jupyter = { path = "editor/crates/jupyter" }
+# Jupyter kernels: pure-Rust ZeroMQ (MIT). Never the LGPL libzmq binding `zmq`.
+zeromq = { version = "0.7", default-features = false, features = ["tokio-runtime", "tcp-transport"] }
 # Text buffer, file walking/watching, Trash, and tree-sitter highlighting.
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 ignore = "0.4"
