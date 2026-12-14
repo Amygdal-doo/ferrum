@@ -184,6 +184,10 @@ impl Workspace {
                     this.toggle_breakpoint_at(editor, *line, cx);
                     return;
                 }
+                if *event == EditorEvent::RestoreSnapshot {
+                    this.restore_snapshot(editor, window, cx);
+                    return;
+                }
                 if matches!(
                     event,
                     EditorEvent::Navigate { .. }

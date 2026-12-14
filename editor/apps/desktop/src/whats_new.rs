@@ -10,6 +10,10 @@ pub const RELEASES: &[Release] = &[
         date: "Dec 14",
         highlights: &[
             Highlight::new(
+                "Local history, auto-save and hot exit",
+                "Every save keeps a snapshot: Local History: Show lists the file's versions to open read-only and restore. auto_save saves by itself after a pause or when focus leaves, and quitting keeps unsaved files for next time.",
+            ),
+            Highlight::new(
                 "Replace in files",
                 "⌘⇧H opens find in files with a replace field. Every result shows its line before and after, regex groups like $1 included; replace one match, one file or everything. Open files change as one undo step each.",
             ),

@@ -93,6 +93,21 @@ const EDITING: &[Toggle] = &[
         get: |c| c.format_on_save,
         set: |c, on| c.format_on_save = on,
     },
+    Toggle {
+        key: "hot_exit",
+        title: "Keep unsaved changes on quit",
+        detail: "Quit without being asked; unsaved files (untitled ones too) come back \
+                 next launch. auto_save in config.toml saves files by themselves.",
+        get: |c| c.hot_exit,
+        set: |c, on| c.hot_exit = on,
+    },
+    Toggle {
+        key: "local_history",
+        title: "Local history",
+        detail: "Keep a snapshot of every save; Local History: Show lists them for the file.",
+        get: |c| c.local_history,
+        set: |c, on| c.local_history = on,
+    },
 ];
 
 /// Sets a boolean key: in memory now, and in `config.toml` for the watcher
@@ -159,6 +174,9 @@ impl SettingsPage for EditorPage {
             "indent",
             "autocomplete",
             "format",
+            "auto save",
+            "hot exit",
+            "history",
         ]
     }
     fn render(&self, _: &mut Window, cx: &mut App) -> AnyElement {

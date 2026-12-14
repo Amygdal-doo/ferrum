@@ -28,6 +28,7 @@ pub mod images;
 pub mod inline_edit;
 pub mod keymap;
 pub mod language;
+pub mod local_history;
 pub mod lsp;
 pub mod markdown;
 pub mod paths;

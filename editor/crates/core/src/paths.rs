@@ -29,6 +29,10 @@ pub struct UserFiles {
     /// Named profiles, one folder each (`profiles/<name>/`). Always the
     /// editor folder's, also in a profile's files.
     pub profiles_dir: PathBuf,
+    /// Local history: a snapshot of every saved file.
+    pub history_dir: PathBuf,
+    /// Hot exit: unsaved buffers kept between launches.
+    pub backups_dir: PathBuf,
 }
 
 impl UserFiles {
@@ -45,6 +49,8 @@ impl UserFiles {
             icon_themes_dir: dir.join("icon-themes"),
             servers_dir: dir.join("servers"),
             profiles_dir: dir.join("profiles"),
+            history_dir: dir.join("history"),
+            backups_dir: dir.join("backups"),
             dir,
         }
     }

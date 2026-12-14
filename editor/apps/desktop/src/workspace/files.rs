@@ -233,6 +233,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if editor.read(cx).read_only() {
+            self.info(
+                "Snapshots are read-only: use Restore (Local History: Restore)",
+                cx,
+            );
+            return;
+        }
         let current = editor.read(cx).path.clone();
         if let (Some(_), false) = (&current, save_as) {
             match editor.update(cx, |editor, cx| editor.save(None, cx)) {

@@ -49,6 +49,18 @@ pub struct Config {
     /// Ask before reloading a file that changed on disk while it has
     /// unsaved edits (clean files always reload silently).
     pub confirm_reload_dirty: bool,
+    // Files: auto-save, hot exit and local history.
+    /// When to save edited files by themselves (never untitled ones).
+    pub auto_save: AutoSave,
+    /// Pause after the last edit before `after_delay` saves.
+    pub auto_save_delay_ms: u64,
+    /// Quitting keeps unsaved buffers (untitled ones too) for the next
+    /// launch instead of asking to save them.
+    pub hot_exit: bool,
+    /// Keep a snapshot of every saved file ("Local History: Show").
+    pub local_history: bool,
+    /// Snapshots kept per file.
+    pub local_history_max_entries: usize,
     /// Icon theme for the tree view, tabs and finders (`ferrum` = built-in).
     pub icon_theme: String,
     pub show_file_icons: bool,
@@ -79,6 +91,20 @@ pub struct Config {
     /// Seconds without output after which a running agent shows as
     /// "waiting for input".
     pub agent_idle_seconds: u64,
+}
+
+/// `auto_save`: when edited files save by themselves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoSave {
+    #[default]
+    Off,
+    /// `auto_save_delay_ms` after the last edit.
+    AfterDelay,
+    /// When the editor loses focus (or the window does).
+    OnFocusChange,
+    /// When the window loses focus.
+    OnWindowChange,
 }
 
 /// One `[[agents]]` entry. A `name` that matches a built-in preset
@@ -186,6 +212,11 @@ impl Default for Config {
             scroll_past_end: true,
             restore_session: true,
             confirm_reload_dirty: true,
+            auto_save: AutoSave::Off,
+            auto_save_delay_ms: 1000,
+            hot_exit: true,
+            local_history: true,
+            local_history_max_entries: 50,
             icon_theme: crate::icons::BUILTIN_ICON_THEME.into(),
             show_file_icons: true,
             terminal_shell: String::new(),
@@ -227,6 +258,11 @@ const KNOWN_KEYS: &[&str] = &[
     "scroll_past_end",
     "restore_session",
     "confirm_reload_dirty",
+    "auto_save",
+    "auto_save_delay_ms",
+    "hot_exit",
+    "local_history",
+    "local_history_max_entries",
     "icon_theme",
     "show_file_icons",
     "terminal_shell",
@@ -288,6 +324,20 @@ impl Config {
         if config.agent_idle_seconds == 0 {
             warnings.push("agent_idle_seconds must be at least 1".to_string());
             config.agent_idle_seconds = 1;
+        }
+        if !(100..=600_000).contains(&config.auto_save_delay_ms) {
+            warnings.push(format!(
+                "auto_save_delay_ms {} out of range 100–600000",
+                config.auto_save_delay_ms
+            ));
+            config.auto_save_delay_ms = config.auto_save_delay_ms.clamp(100, 600_000);
+        }
+        if !(1..=1000).contains(&config.local_history_max_entries) {
+            warnings.push(format!(
+                "local_history_max_entries {} out of range 1–1000",
+                config.local_history_max_entries
+            ));
+            config.local_history_max_entries = config.local_history_max_entries.clamp(1, 1000);
         }
         if !(6.0..=72.0).contains(&config.font_size) {
             warnings.push(format!("font_size {} out of range 6–72", config.font_size));
@@ -425,6 +475,13 @@ ensure_final_newline = false
 scroll_past_end = true
 restore_session = true
 confirm_reload_dirty = true
+
+# Files
+auto_save = "off"            # "after_delay", "on_focus_change", "on_window_change"
+auto_save_delay_ms = 1000    # pause after the last edit for "after_delay"
+hot_exit = true              # quit without asking; unsaved files come back next launch
+local_history = true         # a snapshot of every save ("Local History: Show")
+local_history_max_entries = 50
 
 # Per-language overrides (ids: rust javascript typescript tsx json toml yaml
 # markdown python go html css shell text). Keys: tab_size, soft_tabs,
@@ -677,5 +734,31 @@ mod tests {
         let (config, warnings) = Config::parse(&wrapped).expect("valid");
         assert!(warnings.is_empty() && config.soft_wrap);
         assert!(wrapped.contains("minimap = true               # a map of the file"));
+    }
+
+    #[test]
+    fn files_settings_parse_and_clamp() {
+        let config = Config::default();
+        assert_eq!(config.auto_save, AutoSave::Off);
+        assert_eq!(config.auto_save_delay_ms, 1000);
+        assert!(config.hot_exit && config.local_history);
+        let (config, warnings) = Config::parse(
+            "auto_save = \"after_delay\"\nauto_save_delay_ms = 5\nhot_exit = false\nlocal_history_max_entries = 0",
+        )
+        .expect("valid");
+        assert_eq!(config.auto_save, AutoSave::AfterDelay);
+        assert_eq!(config.auto_save_delay_ms, 100);
+        assert_eq!(config.local_history_max_entries, 1);
+        assert!(!config.hot_exit);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        for (value, mode) in [
+            ("on_focus_change", AutoSave::OnFocusChange),
+            ("on_window_change", AutoSave::OnWindowChange),
+            ("off", AutoSave::Off),
+        ] {
+            let (config, _) = Config::parse(&format!("auto_save = \"{value}\"")).expect("valid");
+            assert_eq!(config.auto_save, mode);
+        }
+        assert!(Config::parse("auto_save = \"sometimes\"").is_err());
     }
 }

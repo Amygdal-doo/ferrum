@@ -16,6 +16,7 @@ mod completion;
 mod decorations;
 mod element;
 mod folding;
+mod history;
 mod inline_edit;
 mod input;
 mod layout;
@@ -51,6 +52,7 @@ use gpui::{
 
 #[cfg(test)]
 pub use blink::BLINK_INTERVAL;
+pub use history::{SnapshotOf, local_history};
 #[cfg(test)]
 pub use inline_edit::InlineModels;
 pub use inline_edit::PaneAgent;
@@ -103,6 +105,8 @@ pub enum EditorEvent {
     CodeActions(Vec<ferrumeditor_core::lsp::features::CodeAction>),
     /// The breakpoint lane of the gutter was clicked at this 0-based line.
     ToggleBreakpoint(usize),
+    /// Restore the local history snapshot this read-only view shows.
+    RestoreSnapshot,
     /// The file's symbols changed (breadcrumbs and outline redraw).
     SymbolsChanged,
 }
@@ -190,6 +194,10 @@ pub struct EditorView {
     /// The ⌘K agent edit: its prompt, then its answer under review.
     inline: Option<inline_edit::InlineEdit>,
     pub debug_marks: DebugMarks,
+    /// Set on a read-only local history snapshot view.
+    pub snapshot: Option<SnapshotOf>,
+    /// The pending `after_delay` auto-save.
+    auto_save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -219,7 +227,10 @@ impl EditorView {
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             this.blink_window_activation(window.is_window_active(), cx)
         });
-        let mut subscriptions = vec![focus, blur, edits, activation];
+        let focus_out = cx.on_focus_out(&focus_handle, window, |this, _, _, cx| {
+            this.on_focus_out(cx)
+        });
+        let mut subscriptions = vec![focus, blur, focus_out, edits, activation];
         if let Some(store) = LspStore::global(cx) {
             subscriptions
                 .push(cx.subscribe(&store, |this, _, event, cx| this.on_lsp_event(event, cx)));
@@ -290,6 +301,8 @@ impl EditorView {
             completion_task: None,
             inline: None,
             debug_marks: DebugMarks::default(),
+            snapshot: None,
+            auto_save_task: None,
             _subscriptions: subscriptions,
         };
         this.refresh_disk_stamp();
@@ -349,6 +362,13 @@ impl EditorView {
     }
 
     pub fn title(&self) -> SharedString {
+        if let Some(snapshot) = &self.snapshot {
+            let name = snapshot
+                .source
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().to_string());
+            return format!("{name} ({})", snapshot.label).into();
+        }
         self.path.as_deref().and_then(Path::file_name).map_or_else(
             || "untitled".into(),
             |n| n.to_string_lossy().to_string().into(),
@@ -356,7 +376,8 @@ impl EditorView {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.state.is_dirty() || (self.path.is_none() && !self.state.buffer().is_empty())
+        !self.read_only()
+            && (self.state.is_dirty() || (self.path.is_none() && !self.state.buffer().is_empty()))
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -376,11 +397,15 @@ impl EditorView {
 
     /// Writes the buffer to `path` (or its current path).
     pub fn save(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        if self.read_only() {
+            anyhow::bail!("a local history snapshot is read-only");
+        }
         let path = path
             .or_else(|| self.path.clone())
             .ok_or_else(|| anyhow::anyhow!("no path"))?;
         let bytes = ferrumeditor_core::files::encode(&self.state.text(), self.save_options(cx));
         ferrumeditor_core::files::write_atomic(&path, &bytes)?;
+        self.record_history(&path, bytes.clone(), cx);
         let renamed = self.path.as_deref() != Some(path.as_path());
         if renamed {
             self.detach_lsp(cx);
@@ -461,6 +486,7 @@ impl EditorView {
         self.schedule_symbols(true, cx);
         self.hide_hover(cx);
         self.search.refresh(&self.state);
+        self.schedule_auto_save(cx);
         cx.emit(EditorEvent::Edited);
         cx.notify();
     }
@@ -591,5 +617,6 @@ impl Render for EditorView {
             }))
             .child(element::EditorElement::new(cx.entity()))
             .children(popups)
+            .children(self.render_snapshot_bar(cx))
     }
 }

@@ -37,6 +37,8 @@ pub enum PickerKind {
     Agents,
     /// Debug launch configurations.
     DebugConfigs,
+    /// Local history snapshots of the current file.
+    LocalHistory,
     /// The active pane's tabs.
     Tabs,
     /// Symbols of the active file (in file order until you type).
