@@ -196,10 +196,14 @@ async fn run_inner(inner: &Arc<Inner>, id: &str, handle: &RunHandle) -> Result<T
     let resumed = !thread.messages.is_empty();
     inner.update(id, |t| t.thread_id = Some(thread.id.clone()));
     inner.set_status(id, TaskStatus::Running);
-    session.send(
-        if resumed { RESUME_PROMPT } else { &task.prompt },
-        Vec::new(),
-    );
+    let follow_up = inner.state().follow_ups.remove(id);
+    let message = match (follow_up, resumed) {
+        (Some(follow_up), true) => follow_up,
+        (Some(follow_up), false) => format!("{}\n\n{follow_up}", task.prompt),
+        (None, true) => RESUME_PROMPT.to_string(),
+        (None, false) => task.prompt.clone(),
+    };
+    session.send(&message, Vec::new());
 
     let worktree = task
         .worktree

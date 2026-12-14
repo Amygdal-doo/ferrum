@@ -376,6 +376,36 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("git:compare-selected-files", W, &[]),
     // Agent context: the project's documentation for @docs:<name>
     ("agents:manage-docs", W, &[]),
+    // Extensions: the page (Installed / Browse / Dev), a folder loaded in
+    // place for development, re-reading every extension
+    ("extensions:open", W, &["cmd-shift-x"]),
+    ("extensions:install-dev", W, &[]),
+    ("extensions:reload", W, &[]),
+    // Jupyter notebooks (.ipynb). Their keys only work in a notebook and
+    // are fixed (see the desktop app's `notebook::key_bindings`).
+    ("notebook:add-code-cell", W, &[]),
+    ("notebook:add-markdown-cell", W, &[]),
+    ("notebook:delete-cell", W, &[]),
+    ("notebook:move-cell-up", W, &[]),
+    ("notebook:move-cell-down", W, &[]),
+    ("notebook:toggle-cell-type", W, &[]),
+    ("notebook:edit-cell", W, &[]),
+    ("notebook:select-previous-cell", W, &[]),
+    ("notebook:select-next-cell", W, &[]),
+    // Running cells on a Jupyter kernel (Shift-Enter runs and moves on,
+    // ⌘Enter runs in place).
+    ("notebook:run-cell", W, &[]),
+    ("notebook:run-cell-and-stay", W, &[]),
+    ("notebook:run-all", W, &[]),
+    ("notebook:run-above", W, &[]),
+    ("notebook:interrupt", W, &[]),
+    ("notebook:restart", W, &[]),
+    ("notebook:restart-and-run-all", W, &[]),
+    ("notebook:clear-outputs", W, &[]),
+    ("notebook:select-kernel", W, &[]),
+    // Background agents: tasks in their own worktrees and branches
+    ("agents:background-new", W, &[]),
+    ("agents:background-dashboard", W, &[]),
     // Profiles: named sets of config, keymap, snippets and theme
     ("profiles:switch", W, &[]),
     ("profiles:new-empty", W, &[]),

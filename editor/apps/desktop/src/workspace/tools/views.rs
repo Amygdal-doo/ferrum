@@ -41,6 +41,7 @@ impl Workspace {
             ToolKind::Logs => self.show_logs(window, cx),
             ToolKind::Debug => {}
             ToolKind::Problems => self.sync_problems_root(cx),
+            ToolKind::Agents => return self.show_background_agents(window, cx),
         }
         true
     }

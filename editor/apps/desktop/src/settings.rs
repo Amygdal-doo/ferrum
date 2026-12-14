@@ -6,12 +6,15 @@
 //! settings of the multi-root workspace file it was opened with (user →
 //! workspace file → root, the innermost winning). The files come from
 //! the active profile (see `ferrumeditor_core::profiles`), app-wide.
+//! Active extensions add themes, icon themes, snippets and commands.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ferrumeditor_core::commands::{CommandInfo, builtin_commands};
+use ferrumeditor_core::commands::{CommandInfo, CommandSource, builtin_commands};
 use ferrumeditor_core::config::Config;
+use ferrumeditor_core::extensions::store::{ExtensionDirs, ExtensionStore};
+use ferrumeditor_core::extensions::{Contributions, ExtensionCommands};
 use ferrumeditor_core::icons::{BUILTIN_ICON_THEME, IconTheme, IconThemeRegistry};
 use ferrumeditor_core::keymap::{Keymap, UserKeymap};
 use ferrumeditor_core::paths::UserFiles;
@@ -44,7 +47,14 @@ pub struct Settings {
     pub icon_themes: IconThemeRegistry,
     pub keymap: Keymap,
     pub snippets: SnippetSet,
+    /// Built-in commands, then the extensions' ones.
     pub commands: Vec<CommandInfo>,
+    /// The built-in commands alone (what [`Settings::load`] was given).
+    base_commands: Vec<CommandInfo>,
+    /// Installed extensions with their state (the Extensions page).
+    pub extensions: ExtensionStore,
+    /// Commands of the active extensions (run by `Workspace::run_command`).
+    pub extension_commands: ExtensionCommands,
     /// The active profile's files (see [`Settings::root_files`]).
     pub files: Option<UserFiles>,
     /// The editor folder's own files: the Default profile, and where the
@@ -158,6 +168,35 @@ impl Settings {
                 Config::default()
             }
         };
+        let extensions = match &files {
+            Some(files) => ExtensionStore::load(ExtensionDirs::new(&files.extensions_dir)),
+            None => ExtensionStore::empty(ExtensionDirs::new("")),
+        };
+        problems.extend(extensions.warnings.iter().cloned());
+        problems.extend(
+            extensions
+                .broken
+                .iter()
+                .map(|b| format!("extensions: {}: {}", b.dir.display(), b.error)),
+        );
+        for ext in extensions.active() {
+            problems.extend(
+                ext.warnings
+                    .iter()
+                    .map(|w| format!("extensions/{}: {w}", ext.id())),
+            );
+        }
+        let contributions = Contributions::collect(&extensions);
+        let base_commands = commands.clone();
+        let mut commands = commands;
+        for command in CommandSource::commands(&contributions.commands) {
+            if commands.iter().any(|c| c.name == command.name) {
+                problems.push(format!("extensions: `{}` is taken; skipped", command.name));
+            } else {
+                commands.push(command);
+            }
+        }
+        problems.extend(contributions.commands.check_targets(&base_commands));
         let mut keymap = Keymap::defaults(&commands, MAC);
         match UserKeymap::parse(&read(files.as_ref().map(|f| f.keymap.as_path()))) {
             Ok(user) => {
@@ -166,17 +205,21 @@ impl Settings {
             }
             Err(error) => problems.push(format!("keymap.toml: {error}")),
         }
-        let snippets = SnippetSet::parse(&read(files.as_ref().map(|f| f.snippets.as_path())))
+        let mut snippets = SnippetSet::parse(&read(files.as_ref().map(|f| f.snippets.as_path())))
             .unwrap_or_else(|error| {
                 problems.push(format!("snippets.toml: {error}"));
                 SnippetSet::default()
             });
-        let (themes, warnings) =
+        let (extension_snippets, warnings) = contributions.snippets();
+        snippets.extend(extension_snippets);
+        problems.extend(warnings);
+        let (mut themes, warnings) =
             ThemeRegistry::load(files.as_ref().map(|f| f.themes_dir.as_path()));
         problems.extend(warnings);
-        let (icon_themes, warnings) =
+        let (mut icon_themes, warnings) =
             IconThemeRegistry::load(files.as_ref().map(|f| f.icon_themes_dir.as_path()));
         problems.extend(warnings);
+        problems.extend(contributions.apply_themes(&mut themes, &mut icon_themes));
         let theme = resolve_theme(&themes, &config.theme, &files, &mut problems);
         let icon_theme = icon_themes.get(&config.icon_theme).unwrap_or_else(|| {
             problems.push(format!(
@@ -195,6 +238,9 @@ impl Settings {
             keymap,
             snippets,
             commands,
+            base_commands,
+            extensions,
+            extension_commands: contributions.commands,
             root_files: files.clone(),
             files,
             profile: DEFAULT_PROFILE.into(),
@@ -214,7 +260,8 @@ impl Settings {
     /// The settings of the profile `name`, keeping runtime adjustments
     /// and open projects.
     pub fn with_profile(&self, name: &str) -> Self {
-        let mut next = Self::load_profile(self.root_files.clone(), name, self.commands.clone());
+        let mut next =
+            Self::load_profile(self.root_files.clone(), name, self.base_commands.clone());
         next.font_size_delta = self.font_size_delta;
         for project in &self.projects {
             let warnings = next.load_project_with(&project.root, &project.shared);

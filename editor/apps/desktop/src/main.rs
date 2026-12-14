@@ -7,6 +7,7 @@ mod ci;
 mod debug;
 mod diff_view;
 mod editor;
+mod extensions_page;
 mod file_icons;
 mod file_viewer;
 mod find_bar;
@@ -15,6 +16,7 @@ mod keymap_page;
 mod logs;
 mod lsp_store;
 mod markdown_preview;
+mod notebook;
 mod picker;
 mod problems_panel;
 mod project_find;
@@ -34,6 +36,8 @@ mod tests_agent_context;
 #[cfg(test)]
 mod tests_ai_complete;
 #[cfg(test)]
+mod tests_background_agents;
+#[cfg(test)]
 mod tests_ci;
 #[cfg(test)]
 mod tests_debug;
@@ -41,6 +45,8 @@ mod tests_debug;
 mod tests_debug_lldb;
 #[cfg(test)]
 mod tests_drop;
+#[cfg(test)]
+mod tests_extensions;
 #[cfg(test)]
 mod tests_git;
 #[cfg(test)]
@@ -71,6 +77,10 @@ mod tests_roots_features;
 mod tests_roots_lsp;
 #[cfg(test)]
 mod tests_symbols;
+#[cfg(test)]
+mod tests_notebook;
+#[cfg(test)]
+mod tests_notebook_run;
 #[cfg(test)]
 mod tests_tabs;
 #[cfg(test)]

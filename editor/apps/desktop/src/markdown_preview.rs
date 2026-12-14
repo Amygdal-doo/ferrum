@@ -256,26 +256,32 @@ fn render_block(block: &Block, id: usize, palette: Palette, cx: &App) -> AnyElem
     }
 }
 
+fn palette(cx: &App) -> Palette {
+    let colors = cx.theme().colors();
+    Palette {
+        text: colors.text,
+        muted: colors.text_muted,
+        accent: crate::theme_apply::ui(&cx.global::<crate::settings::Settings>().theme, "accent"),
+        border: colors.border,
+        code_bg: colors.element_background,
+    }
+}
+
+/// Parsed Markdown blocks as elements (also notebook Markdown cells).
+pub(crate) fn render_blocks(blocks: &[Block], cx: &App) -> Vec<AnyElement> {
+    let palette = palette(cx);
+    blocks
+        .iter()
+        .enumerate()
+        .map(|(i, block)| render_block(block, i, palette, cx))
+        .collect()
+}
+
 impl Render for MarkdownPreview {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = cx.theme().colors();
-        let palette = Palette {
-            text: colors.text,
-            muted: colors.text_muted,
-            accent: crate::theme_apply::ui(
-                &cx.global::<crate::settings::Settings>().theme,
-                "accent",
-            ),
-            border: colors.border,
-            code_bg: colors.element_background,
-        };
-        let background = colors.editor_background;
-        let blocks: Vec<AnyElement> = self
-            .blocks
-            .iter()
-            .enumerate()
-            .map(|(i, block)| render_block(block, i, palette, cx))
-            .collect();
+        let palette = palette(cx);
+        let background = cx.theme().colors().editor_background;
+        let blocks = render_blocks(&self.blocks, cx);
         div()
             .id("markdown-preview")
             .track_focus(&self.focus_handle)

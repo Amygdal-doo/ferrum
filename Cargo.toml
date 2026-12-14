@@ -143,12 +143,15 @@ ferrumagent-ui = { path = "agent/crates/ui" }
 # Codebase index (BM25 over tree-sitter chunks): codebase_search, ⌘⇧F Semantic.
 ferrumagent-index = { path = "agent/crates/index" }
 ferrumagent-background = { path = "agent/crates/background" }
+ferrumagent-background-ui = { path = "agent/crates/background-ui" }
 # Rule globs (`.cursor/rules/*.mdc`); already in the graph through `ignore`.
 globset = "0.4"
 
 # FerrumIDE
 ferrumeditor-core = { path = "editor/crates/core" }
 ferrumeditor-host = { path = "editor/crates/host" }
+ferrumeditor-remote-proto = { path = "editor/crates/remote-proto" }
+ferrumeditor-remote = { path = "editor/crates/remote" }
 ferrumeditor-notebook = { path = "editor/crates/notebook" }
 ferrumeditor-jupyter = { path = "editor/crates/jupyter" }
 # Jupyter kernels: pure-Rust ZeroMQ (MIT). Never the LGPL libzmq binding `zmq`.

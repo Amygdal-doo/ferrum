@@ -11,7 +11,7 @@ use gpui::{FontWeight, Hsla, Rgba};
 use std::collections::HashSet;
 use std::sync::Arc;
 
-fn ansi_color(c: AnsiColor, t: &ThemeColors) -> Hsla {
+pub(crate) fn ansi_color(c: AnsiColor, t: &ThemeColors) -> Hsla {
     match c {
         AnsiColor::Rgb(r, g, b) => Rgba {
             r: f32::from(r) / 255.,

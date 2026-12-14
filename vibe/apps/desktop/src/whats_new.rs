@@ -9,6 +9,10 @@ pub const RELEASES: &[Release] = &[Release {
     date: "Dec 4",
     highlights: &[
         Highlight::new(
+            "Background agents",
+            "The Agents page hands a task to an agent that works in its own git worktree and branch while you keep chatting. Follow its log, answer its permission prompts, review the diff, then merge it or open a pull request.",
+        ),
+        Highlight::new(
             "What's new",
             "After an update FerrumEngineer shows what changed, once. The app menu's What's New… shows it again.",
         ),

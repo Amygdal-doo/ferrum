@@ -2569,6 +2569,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrumagent-background-ui"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ferrum-ui",
+ "ferrumagent-background",
+ "ferrumagent-core",
+ "ferrumagent-ui",
+ "futures",
+ "gpui",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ferrumagent-core"
 version = "0.1.0"
 dependencies = [
@@ -3073,8 +3088,10 @@ dependencies = [
  "ignore",
  "image",
  "regex",
+ "reqwest",
  "resvg",
  "ropey",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -3113,20 +3130,25 @@ dependencies = [
  "chrono",
  "ferrum-account-ui",
  "ferrum-ui",
+ "ferrumagent-background-ui",
  "ferrumagent-index",
  "ferrumagent-ui",
  "ferrumci-core",
  "ferrumeditor-core",
+ "ferrumeditor-jupyter",
+ "ferrumeditor-notebook",
  "ferrumgit-domain",
  "ferrumgit-forge",
  "ferrumgit-ui",
  "ferrumlogs-core",
  "ferrumterm-ui",
+ "flate2",
  "futures",
  "gpui",
  "image",
  "notify",
  "serde_json",
+ "tar",
  "tempfile",
  "tokio",
  "toml 0.9.8",
@@ -3142,6 +3164,7 @@ dependencies = [
  "ignore",
  "notify",
  "regex",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "trash",
@@ -3174,6 +3197,37 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "ferrumeditor-remote"
+version = "0.1.0"
+dependencies = [
+ "ferrumeditor-host",
+ "ferrumeditor-remote-proto",
+]
+
+[[package]]
+name = "ferrumeditor-remote-proto"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ferrumeditor-host",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ferrumeditor-remote-server"
+version = "0.1.0"
+dependencies = [
+ "ferrumeditor-core",
+ "ferrumeditor-host",
+ "ferrumeditor-remote",
+ "ferrumeditor-remote-proto",
+ "futures",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -3637,6 +3691,7 @@ dependencies = [
  "chrono",
  "ferrum-account-ui",
  "ferrum-ui",
+ "ferrumagent-background-ui",
  "ferrumagent-ui",
  "ferrumeditor-core",
  "ferrumgit-ui",
@@ -8427,6 +8482,7 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "encoding_rs",
+ "futures-channel",
  "futures-core",
  "futures-util",
  "h2",

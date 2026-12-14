@@ -83,6 +83,7 @@ pub fn apply_keymap(keymap: &Keymap, cx: &mut App) -> Vec<String> {
     }
     // The Logs page's own shortcuts (⌘F search, ⌘E errors only, ⌘K clear…).
     ours.extend(crate::logs::key_bindings());
+    ours.extend(crate::notebook::key_bindings());
     ours.extend(terminal_passthrough(keymap));
     cx.clear_key_bindings();
     cx.bind_keys(base);
@@ -141,6 +142,7 @@ pub fn set_menus(cx: &mut App) {
             MenuItem::action("What's New…", ferrum_ui::ShowWhatsNew),
             item("Config File…", "application:open-config"),
             item("Project Config File…", "application:open-project-config"),
+            item("Extensions…", "extensions:open"),
             item("Keyboard Shortcuts…", "application:open-keymap"),
             item("Keymap File…", "application:open-keymap-file"),
             item("Snippets…", "application:open-snippets"),
@@ -272,6 +274,7 @@ pub fn set_menus(cx: &mut App) {
             item("New Terminal Tab", "terminal:new"),
             item("CI Pane", "ci:toggle-view"),
             item("Logs Pane", "logs:toggle-view"),
+            item("Background Agents Pane", "agents:background-dashboard"),
             item("Debug Pane", "debug:toggle-panel"),
             item("Problems Pane", "problems:toggle-panel"),
             item("Close All Tool Panes", "tools:close-all"),

@@ -12,6 +12,7 @@ use gpui::{PathPromptOptions, PromptLevel};
 use super::{PaneItem, Workspace};
 use crate::editor::EditorView;
 use crate::file_viewer::FileViewer;
+use crate::notebook::{self, NotebookView};
 
 /// A `.ferrum-workspace` / `.code-workspace` file to open as a workspace.
 fn is_workspace_target(path: &Path) -> bool {
@@ -105,7 +106,66 @@ impl Workspace {
             self.open_viewer(path, window, cx);
             return None;
         }
+        if notebook::is_notebook(&path) && self.open_notebook(&path, window, cx) {
+            return None;
+        }
         self.open_text_file(&path, window, cx)
+    }
+
+    /// Opens `path` (canonical) as a notebook, reusing its tab. False when
+    /// it does not parse (it then opens as text, with a notice).
+    pub fn open_notebook(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        for (p, pane) in self.panes.iter().enumerate() {
+            for (i, item) in pane.items.iter().enumerate() {
+                if let PaneItem::Notebook(notebook) = item
+                    && notebook.read(cx).path == path
+                {
+                    if p == self.active_pane {
+                        self.activate_item(p, i, window, cx);
+                    } else {
+                        self.add_item(PaneItem::Notebook(notebook.clone()), window, cx);
+                    }
+                    return true;
+                }
+            }
+        }
+        let parsed = match NotebookView::read(path) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                self.error(
+                    format!("Can't open {} as a notebook: {error}", path.display()),
+                    cx,
+                );
+                return false;
+            }
+        };
+        let notebook = cx.new(|cx| NotebookView::from_notebook(path.to_path_buf(), parsed, cx));
+        self.add_item(PaneItem::Notebook(notebook), window, cx);
+        true
+    }
+
+    /// Saves a notebook to its file.
+    pub fn save_notebook(
+        &mut self,
+        notebook: &Entity<NotebookView>,
+        then: Option<AfterSave>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match notebook.update(cx, |n, cx| n.save(cx)) {
+            Ok(()) => {
+                if let Some(then) = then {
+                    then(self, window, cx);
+                }
+            }
+            Err(error) => self.error(format!("Save failed: {error}"), cx),
+        }
+        cx.notify();
     }
 
     /// Opens `path` in a text editor, even an image (SVG "Open as Text").
@@ -294,6 +354,11 @@ impl Workspace {
     }
 
     pub fn save_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for notebook in self.all_notebooks() {
+            if notebook.read(cx).is_dirty(cx) {
+                self.save_notebook(&notebook, None, window, cx);
+            }
+        }
         for editor in self.all_editors() {
             let (dirty, has_path) = {
                 let e = editor.read(cx);
@@ -322,6 +387,10 @@ impl Workspace {
         else {
             return;
         };
+        if let PaneItem::Notebook(notebook) = &item {
+            self.request_close_notebook(pane, index, notebook.clone(), window, cx);
+            return;
+        }
         let PaneItem::Editor(editor) = &item else {
             self.remove_item(pane, index, window, cx);
             return;
@@ -365,6 +434,54 @@ impl Workspace {
                     }
                 }
                 _ => {}
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Closes a notebook's tab, asking first if it has unsaved changes.
+    fn request_close_notebook(
+        &mut self,
+        pane: usize,
+        index: usize,
+        notebook: Entity<NotebookView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !notebook.read(cx).is_dirty(cx) {
+            self.remove_item(pane, index, window, cx);
+            return;
+        }
+        let name = notebook.read(cx).title();
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Save changes to “{name}” before closing?"),
+            Some("Your changes will be lost if you don't save them."),
+            &["Save", "Don't Save", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(answer) = answer.await else { return };
+            this.update_in(cx, |this, window, cx| {
+                let close = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                    if let Some((p, i)) = this.locate_item(notebook.entity_id()) {
+                        this.remove_item(p, i, window, cx);
+                    }
+                };
+                match answer {
+                    0 => {
+                        let target = notebook.clone();
+                        let after: AfterSave = Box::new(move |this, window, cx| {
+                            if let Some((p, i)) = this.locate_item(target.entity_id()) {
+                                this.remove_item(p, i, window, cx);
+                            }
+                        });
+                        this.save_notebook(&notebook, Some(after), window, cx);
+                    }
+                    1 => close(this, window, cx),
+                    _ => {}
+                }
             })
             .ok();
         })

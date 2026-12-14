@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::query::{FindError, SearchQuery};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SearchLimits {
     /// Stop after this many matches (the result is marked `truncated`).
     pub max_results: usize,
@@ -31,6 +32,7 @@ impl Default for SearchLimits {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LineMatch {
     /// 0-based line number.
     pub line: usize,
@@ -45,6 +47,7 @@ pub struct LineMatch {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FileMatch {
     /// Absolute path (root joined with the walked path).
     pub path: PathBuf,
@@ -52,6 +55,7 @@ pub struct FileMatch {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ProjectSearchResult {
     pub files: Vec<FileMatch>,
     pub total_matches: usize,

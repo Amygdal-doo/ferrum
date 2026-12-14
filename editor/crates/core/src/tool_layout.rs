@@ -1,4 +1,5 @@
-//! Where the tool panes (Git, Agent, Term, CI, Logs, Debug, Problems) sit around the
+//! Where the tool panes (Git, Agent, Term, CI, Logs, Debug, Problems,
+//! background Agents) sit around the
 //! editor: three docks — left, right and bottom — each a split of the
 //! tools placed in it. A tool keeps its slot (dock, order, share) while it
 //! is closed, so toggling it brings it back where it was. Stored per
@@ -17,10 +18,12 @@ pub enum ToolKind {
     Logs,
     Debug,
     Problems,
+    /// Background agents (`ferrumagent-background-ui`).
+    Agents,
 }
 
 impl ToolKind {
-    pub const ALL: [ToolKind; 7] = [
+    pub const ALL: [ToolKind; 8] = [
         ToolKind::Git,
         ToolKind::Agent,
         ToolKind::Term,
@@ -28,6 +31,7 @@ impl ToolKind {
         ToolKind::Logs,
         ToolKind::Debug,
         ToolKind::Problems,
+        ToolKind::Agents,
     ];
 
     pub fn title(self) -> &'static str {
@@ -39,13 +43,14 @@ impl ToolKind {
             ToolKind::Logs => "Logs",
             ToolKind::Debug => "Debug",
             ToolKind::Problems => "Problems",
+            ToolKind::Agents => "Background Agents",
         }
     }
 
     /// Narrowest usable width of the pane, in pixels.
     pub fn min_width(self) -> f32 {
         match self {
-            ToolKind::Agent | ToolKind::Ci => 360.,
+            ToolKind::Agent | ToolKind::Ci | ToolKind::Agents => 360.,
             ToolKind::Git | ToolKind::Term | ToolKind::Logs | ToolKind::Problems => 320.,
             ToolKind::Debug => 260.,
         }

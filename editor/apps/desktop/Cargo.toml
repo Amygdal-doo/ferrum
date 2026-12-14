@@ -30,6 +30,7 @@ tokio.workspace = true
 ferrumgit-ui.workspace = true
 ferrumterm-ui.workspace = true
 ferrumagent-ui.workspace = true
+ferrumagent-background-ui.workspace = true
 # The codebase index: ⌘⇧F's Semantic toggle, kept current as files change.
 ferrumagent-index.workspace = true
 # CI page: GitHub Actions through ferrumci-core on FerrumGIT's forge client.
@@ -39,15 +40,22 @@ chrono.workspace = true
 tracing.workspace = true
 # Logs page: log sources, parsing and filtering from ferrumlogs-core.
 ferrumlogs-core.workspace = true
+# Jupyter notebooks (.ipynb): the nbformat model, and kernels to run cells.
+ferrumeditor-notebook.workspace = true
+ferrumeditor-jupyter.workspace = true
+# Kernels behind a trait (the real one, or FakeKernel in tests).
+async-trait.workspace = true
 
 
 [dev-dependencies]
+# Extension tarballs for the Extensions page tests.
+flate2.workspace = true
+tar.workspace = true
 # Headless GPUI test harness (TestAppContext); no window is shown.
 gpui = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 # Tiny PNG / JPEG files for the image viewer tests.
 image = { workspace = true, features = ["png", "jpeg"] }
-async-trait.workspace = true
 # Tokens for the CI tests' fake forge.
 ferrumgit-domain.workspace = true
 

@@ -39,6 +39,7 @@ pub fn tool_icon(kind: ToolKind) -> IconName {
         ToolKind::Logs => IconName::FileTree,
         ToolKind::Debug => IconName::Debug,
         ToolKind::Problems => IconName::Warning,
+        ToolKind::Agents => IconName::Bot,
     }
 }
 
@@ -271,6 +272,10 @@ impl Workspace {
             ToolKind::Logs => self.logs.clone().map(IntoElement::into_any_element),
             ToolKind::Debug => Some(self.debug_panel.clone().into_any_element()),
             ToolKind::Problems => Some(self.problems.clone().into_any_element()),
+            ToolKind::Agents => self
+                .background_agents
+                .clone()
+                .map(IntoElement::into_any_element),
         };
         view.unwrap_or_else(|| {
             let text = if self.root.is_none() {

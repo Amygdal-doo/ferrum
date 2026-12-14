@@ -312,6 +312,21 @@ impl EditorView {
     ) {
         let line_height = self.last_layout.as_ref().map_or(px(20.), |l| l.line_height);
         let delta = event.delta.pixel_delta(line_height);
+        if self.embedded {
+            // Vertical scrolling belongs to the notebook around it.
+            let x = if event.modifiers.shift && delta.x == px(0.) {
+                delta.y
+            } else {
+                delta.x
+            };
+            if x == px(0.) {
+                return;
+            }
+            self.scroll_x -= x;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if event.modifiers.shift && delta.x == px(0.) {
             self.scroll_x -= delta.y;
         } else {

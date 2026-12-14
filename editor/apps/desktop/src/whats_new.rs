@@ -14,8 +14,20 @@ pub const RELEASES: &[Release] = &[
                 "Open several folders in one window: File › Add Folder to Workspace… adds one, the tree shows each under a header with its git branch, and quick open, find in files, tasks, git and language servers work across them all. Save Workspace As… keeps them in a .ferrum-workspace file; VS Code's .code-workspace files open too, from File › Open Workspace… or the command line.",
             ),
             Highlight::new(
+                "Run notebook cells",
+                "Notebooks run on a Jupyter kernel (the one the notebook names, or pick one): Shift-Enter runs a cell and moves on, ⌘Enter runs it in place, and the toolbar has Run All, Interrupt, Restart and Clear Outputs with the kernel's state. Outputs are saved with the notebook.",
+            ),
+            Highlight::new(
+                "Jupyter notebooks",
+                "Open an .ipynb and its cells are editors in the notebook's language, Markdown cells render (double-click or Enter to edit) and outputs show under them: coloured text, images and errors. Add, delete, move and retype cells; saving keeps every byte you did not change.",
+            ),
+            Highlight::new(
                 "Profiles",
                 "Keep separate settings, key bindings, snippets and theme overrides for work, teaching or streaming. Profiles: Switch… changes them in every window and the status bar names the active one; make profiles empty or from the current one, export and import them as .ferrum-profile files, or bring your VS Code profiles over.",
+            ),
+            Highlight::new(
+                "Extensions",
+                "Extensions: Open (⇧⌘X) browses the extension registry and installs themes, icon themes, snippets and commands, VS Code theme and snippet files included. You see what an extension may do before it is installed, and again if an update asks for more. Dev extensions load from a folder in place.",
             ),
             Highlight::new(
                 "Local history, auto-save and hot exit",
@@ -112,6 +124,10 @@ pub const RELEASES: &[Release] = &[
             Highlight::new(
                 "More context for the agent",
                 "In the Agent pane @#name attaches a function or type's definition, and @docs:name a documentation page you list with Agents: Manage Docs. ⌘. on a problem offers Fix with Agent and Add to Chat. An opt-in web_search tool asks before it searches.",
+            ),
+            Highlight::new(
+                "Background agents",
+                "Agents: Background New hands a task to an agent that works in its own git worktree and branch while you keep editing. The Background Agents pane lists them by status with their log, permission prompts and diff; merge, squash or cherry-pick the result, or open a pull request.",
             ),
         ],
         fixed: &[],
