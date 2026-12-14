@@ -334,7 +334,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(client) = editor.read(cx).lsp_client() else {
+        let Some(client) = editor.read(cx).server_client() else {
             return;
         };
         let root = self.root.clone();

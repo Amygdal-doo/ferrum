@@ -8,6 +8,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use ferrum_ui::{TextInput, TextInputEvent};
+use ferrumeditor_core::lsp::assist::formatting_options;
 use ferrumeditor_core::lsp::edit::{edits_to_offsets, parse_text_edits, parse_workspace_edit};
 use ferrumeditor_core::lsp::features::{
     CodeAction, LspCommand, PrepareRename, SignatureHelp, has_capability, parse_code_actions,
@@ -427,10 +428,7 @@ impl EditorView {
             "textDocument/formatting",
             json!({
                 "textDocument": { "uri": doc.uri },
-                "options": {
-                    "tabSize": settings.tab_size,
-                    "insertSpaces": settings.soft_tabs,
-                },
+                "options": formatting_options(settings.tab_size, settings.soft_tabs),
             }),
         );
         let version = self.state.buffer().version();

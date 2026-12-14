@@ -104,6 +104,36 @@ impl Repo {
         Ok(parse_remote_urls(&out.stdout_str()))
     }
 
+    /// Checks `rev` out, detached, in a separate worktree at `path` (one
+    /// left there by an earlier run is replaced). The repository's own
+    /// working copy is not touched.
+    pub async fn add_detached_worktree(&self, path: &std::path::Path, rev: &str) -> GitResult<()> {
+        check_rev(rev)?;
+        if path.exists() {
+            self.remove_worktree(path).await?;
+        }
+        let cmd = self
+            .cmd(["worktree", "add", "--detach", "--force", "--quiet"])
+            .arg(path.as_os_str())
+            .arg(rev);
+        self.run(cmd).await.map(|_| ())
+    }
+
+    /// Removes a worktree made by [`Self::add_detached_worktree`] (and the
+    /// directory, also when git no longer knows it).
+    pub async fn remove_worktree(&self, path: &std::path::Path) -> GitResult<()> {
+        let cmd = self
+            .cmd(["worktree", "remove", "--force"])
+            .arg(path.as_os_str())
+            .ok_codes(&[128]);
+        self.run(cmd).await?;
+        if path.exists() {
+            std::fs::remove_dir_all(path)
+                .map_err(|e| GitError::Invalid(format!("{}: {e}", path.display())))?;
+        }
+        self.run(self.cmd(["worktree", "prune"])).await.map(|_| ())
+    }
+
     /// Fast-forwards the checked-out branch to `rev` (fails if it has diverged).
     pub async fn merge_ff_only(&self, rev: &str) -> GitResult<()> {
         check_rev(rev)?;

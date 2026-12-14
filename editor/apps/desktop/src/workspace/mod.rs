@@ -14,21 +14,29 @@ mod edit_preview;
 mod files;
 mod git;
 mod hierarchy;
+mod local_history;
 mod logs;
 mod lsp;
 mod lsp_edits;
 mod lsp_nav;
+mod outline;
 mod overlays;
 mod panes;
+mod project_settings;
 mod quit;
+mod replace;
 mod search;
 mod session;
 mod status_bar;
+mod symbols;
+mod tabs;
 mod tasks;
 mod terminal;
 mod themes;
 mod tools;
 mod top_bar;
+mod tree_move;
+mod vscode_import;
 mod watcher;
 
 use std::path::PathBuf;
@@ -113,6 +121,11 @@ pub struct Workspace {
     /// The call / type hierarchy panel under the editors, when open.
     hierarchy: Option<Entity<hierarchy::HierarchyPanel>>,
     hierarchy_subscription: Option<Subscription>,
+    /// Go to Symbol's preview, the workspace symbol search, the Outline.
+    symbol_ui: symbols::SymbolUi,
+    /// Home folder the VS Code import looks in (tests use a temp folder;
+    /// `None` = `$FERRUM_VSCODE_HOME` or the real home).
+    pub(crate) vscode_home: Option<PathBuf>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -120,6 +133,15 @@ impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let find_bar = cx.new(|cx| FindBar::new(window, cx));
         let project_find = cx.new(|cx| ProjectFind::new(window, cx));
+        // Find in files sees unsaved edits of open files.
+        let weak = cx.weak_entity();
+        project_find.update(cx, |pf, _| {
+            pf.set_open_buffers(std::rc::Rc::new(move |cx: &App| {
+                weak.upgrade()
+                    .map(|w| w.read(cx).dirty_buffers(cx))
+                    .unwrap_or_default()
+            }))
+        });
         let project_bar = cx.new(|cx| ProjectBar::new("ferrumeditor", window, cx).inline(true));
         let debugger = cx.new(crate::debug::Debugger::new);
         let debug_panel = cx.new(|cx| crate::debug::DebugPanel::new(debugger.clone(), window, cx));
@@ -135,6 +157,11 @@ impl Workspace {
                     if let Some(store) = crate::lsp_store::LspStore::global(cx) {
                         let project = this.root.clone();
                         store.update(cx, |store, _| store.set_project(project));
+                    }
+                } else {
+                    // Auto-save on_window_change / on_focus_change.
+                    for editor in this.all_editors() {
+                        editor.update(cx, |e, cx| e.on_window_deactivated(cx));
                     }
                 }
             }),
@@ -196,6 +223,8 @@ impl Workspace {
             debug_panel,
             hierarchy: None,
             hierarchy_subscription: None,
+            symbol_ui: symbols::SymbolUi::default(),
+            vscode_home: None,
             _subscriptions: subscriptions,
         };
         // Tool pane layouts of every project (also when not restoring).
@@ -214,6 +243,17 @@ impl Workspace {
             this.notice = None
         }));
         cx.notify();
+    }
+
+    /// The editors the import dialog offers, while it is open.
+    #[cfg(test)]
+    pub fn import_dialog_sources(&self) -> Option<Vec<&'static str>> {
+        match &self.dialog {
+            Some(Dialog::ImportVsCode { sources, .. }) => {
+                Some(sources.iter().map(|s| s.app).collect())
+            }
+            _ => None,
+        }
     }
 
     pub fn info(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -303,6 +343,9 @@ impl Workspace {
 
     /// Escape with nothing else to do: close the find bar / panel.
     fn dismiss_transient(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dismiss_import_dialog(window, cx) {
+            return;
+        }
         if self.find_visible {
             self.hide_find_bar(window, cx);
         } else if self.project_find_visible {
@@ -400,6 +443,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_window_title(window, cx);
         self.sync_chat_visibility(cx);
+        self.follow_outline(cx);
         let colors = cx.theme().colors().clone();
         if !cx.has_active_drag() {
             self.tools.dragging = false;
@@ -407,7 +451,10 @@ impl Render for Workspace {
         let sidebar = self.render_sidebar_column(window, cx);
         // With one pane its tabs sit in the editor card's header.
         let header_tabs = match self.layout {
-            PaneNode::Leaf(id) => self.pane_index(id).map(|index| self.pane_tabs(index, cx)),
+            PaneNode::Leaf(id) => self.pane_index(id).map(|index| {
+                let tabs = self.pane_tabs(index, cx);
+                self.tab_strip(index, tabs, cx)
+            }),
             PaneNode::Split { .. } => None,
         };
         let header = self.render_editor_header(header_tabs, window, cx);
@@ -474,6 +521,14 @@ impl Render for Workspace {
             .track_focus(&self.focus_handle)
             .key_context("FerrumWorkspace")
             .on_action(cx.listener(Self::on_run_command))
+            .on_action(
+                cx.listener(|this, _: &ferrum_ui::menu::Cancel, window, cx| {
+                    // Only the import dialog's Escape; everyone else's goes on.
+                    if !this.dismiss_import_dialog(window, cx) {
+                        cx.propagate();
+                    }
+                }),
+            )
             .on_modifiers_changed(cx.listener(
                 |this, event: &gpui::ModifiersChangedEvent, window, cx| {
                     if this.double_shift.modifiers_changed(&event.modifiers) {
@@ -608,6 +663,10 @@ impl Workspace {
 
     pub fn picker_open(&self) -> bool {
         self.picker.is_some()
+    }
+
+    pub fn picker(&self) -> Option<Entity<Picker>> {
+        self.picker.clone()
     }
 
     pub fn debugger(&self) -> &Entity<crate::debug::Debugger> {

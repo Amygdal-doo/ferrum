@@ -10,7 +10,7 @@ mod trailers;
 mod wip;
 
 pub(crate) use pull_detail::markdown;
-pub(crate) use pull_list::unix;
+pub(crate) use pull_list::{chip, unix};
 
 use crate::app::GitView;
 use crate::components::diff::diff_pane;

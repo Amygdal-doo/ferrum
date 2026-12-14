@@ -42,7 +42,7 @@ pub struct LspNav {
 impl EditorView {
     /// The language server of this file, for requests made elsewhere
     /// (the hierarchy panel expanding nodes).
-    pub(crate) fn lsp_client(&self) -> Option<Client> {
+    pub(crate) fn server_client(&self) -> Option<Client> {
         self.lsp.doc.as_ref().map(|d| d.client.clone())
     }
 

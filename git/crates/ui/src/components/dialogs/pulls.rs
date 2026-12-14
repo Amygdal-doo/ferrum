@@ -13,8 +13,8 @@ use ferrum_ui::components::{
     v_flex,
 };
 use ferrumgit_application::forge::{MergeMethod, NewPullRequest, ReviewEvent};
-use ferrumgit_domain::{ForgeKind, RefKind, RepoForge, RepoId, TokenSource};
-use gpui::{AnyElement, Context, Entity, SharedString, Window, prelude::*};
+use ferrumgit_domain::{ForgeKind, PendingReview, RefKind, RepoForge, RepoId, TokenSource};
+use gpui::{AnyElement, Context, Entity, SharedString, Window, div, prelude::*};
 
 pub struct ForgeSettingsForm {
     pub id: RepoId,
@@ -38,6 +38,9 @@ pub struct ReviewForm {
     pub number: u64,
     pub event: ReviewEvent,
     pub body: Entity<TextInput>,
+    /// The pending review this dialog submits ("Review…"); `None` for a
+    /// plain comment or review without drafts.
+    pub pending: Option<PendingReview>,
 }
 
 pub struct MergeForm {
@@ -160,23 +163,48 @@ impl ReviewForm {
     pub fn new(
         number: u64,
         event: ReviewEvent,
+        pending: Option<PendingReview>,
         window: &mut Window,
         cx: &mut Context<GitView>,
     ) -> Self {
+        let text = pending.as_ref().map(|p| p.body.clone()).unwrap_or_default();
         let body = cx.new(|cx| {
             TextInput::new(window, cx)
-                .placeholder("Leave a comment (Markdown)")
+                .placeholder(if pending.is_some() {
+                    "Summary of the review (Markdown)"
+                } else {
+                    "Leave a comment (Markdown)"
+                })
                 .multiline(6)
+                .with_text(text)
         });
+        // With draft comments, a plain "Comment" review is the usual verdict.
+        let event = match &pending {
+            Some(p) if !p.comments.is_empty() => ReviewEvent::Comment,
+            _ => event,
+        };
         Self {
             number,
             event,
             body,
+            pending,
         }
     }
 
+    /// Submits the pending review (comments and all) rather than a single post.
+    #[must_use]
+    pub fn batched(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub fn valid(&self, cx: &Context<GitView>) -> bool {
-        self.event == ReviewEvent::Approve || !self.body.read(cx).text().trim().is_empty()
+        let has_text = !self.body.read(cx).text().trim().is_empty();
+        let comments = self.pending.as_ref().map_or(0, |p| p.accepted().count());
+        match self.event {
+            ReviewEvent::Approve => true,
+            ReviewEvent::RequestChanges => has_text,
+            ReviewEvent::Comment => has_text || comments > 0,
+        }
     }
 }
 
@@ -428,7 +456,115 @@ pub fn render_create(app: &GitView, form: &CreatePrForm, cx: &mut Context<GitVie
         .into_any_element()
 }
 
-pub fn render_review(form: &ReviewForm, cx: &mut Context<GitView>) -> AnyElement {
+/// The pending review's comments in the submit dialog.
+fn pending_list(app: &GitView, form: &ReviewForm, cx: &mut Context<GitView>) -> AnyElement {
+    let Some(id) = app.state.active else {
+        return div().into_any_element();
+    };
+    // The live pending review (deletes and accepts update it).
+    let pending = app
+        .state
+        .view(id)
+        .prs
+        .pending_of(form.number)
+        .cloned()
+        .unwrap_or_default();
+    let accepted = pending.accepted().count();
+    let hints = pending.unaccepted();
+    let number = form.number;
+    let rows: Vec<AnyElement> = pending
+        .comments
+        .iter()
+        .map(|c| {
+            let first = c.body.lines().next().unwrap_or_default().to_owned();
+            let (del, acc) = (c.id.clone(), c.id.clone());
+            h_flex()
+                .gap_2()
+                .child(
+                    Label::new(c.location())
+                        .size(LabelSize::XSmall)
+                        .color(Color::Muted),
+                )
+                .when(c.ai.is_some(), |d| {
+                    d.child(
+                        Label::new("AI")
+                            .size(LabelSize::XSmall)
+                            .color(Color::Accent),
+                    )
+                })
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Label::new(first)
+                            .size(LabelSize::Small)
+                            .color(if c.accepted {
+                                Color::Default
+                            } else {
+                                Color::Muted
+                            })
+                            .truncate(),
+                    ),
+                )
+                .when(!c.accepted, |d| {
+                    d.child(
+                        ghost_button(
+                            SharedString::from(format!("review-accept-{}", c.id)),
+                            "Accept",
+                        )
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.accept_pending_comment(id, acc.clone(), cx);
+                        })),
+                    )
+                })
+                .child(
+                    ghost_button(SharedString::from(format!("review-del-{}", c.id)), "Delete")
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.delete_pending_comment(id, del.clone(), cx);
+                        })),
+                )
+                .into_any_element()
+        })
+        .collect();
+    v_flex()
+        .gap_1()
+        .child(caption(&format!(
+            "{accepted} comment{} will be posted{}",
+            if accepted == 1 { "" } else { "s" },
+            if hints > 0 {
+                format!(
+                    "; {hints} AI hint{} not accepted will be left out",
+                    if hints == 1 { "" } else { "s" }
+                )
+            } else {
+                String::new()
+            }
+        )))
+        .children(rows)
+        .child(
+            h_flex()
+                .gap_2()
+                .when(hints > 0, |d| {
+                    d.child(
+                        small_button("review-accept-all", "Accept all hints").on_click(
+                            cx.listener(move |app, _, _, cx| app.accept_all_pending(id, cx)),
+                        ),
+                    )
+                })
+                .child(
+                    danger_button("review-discard", "Discard review…").on_click(cx.listener(
+                        move |app, _, window, cx| {
+                            app.open_dialog(
+                                crate::state::Dialog::DiscardReview { number },
+                                window,
+                                cx,
+                            );
+                        },
+                    )),
+                ),
+        )
+        .into_any_element()
+}
+
+pub fn render_review(app: &GitView, form: &ReviewForm, cx: &mut Context<GitView>) -> AnyElement {
     let current = form.event;
     let rows: Vec<AnyElement> = ReviewEvent::ALL
         .into_iter()
@@ -455,10 +591,12 @@ pub fn render_review(form: &ReviewForm, cx: &mut Context<GitView>) -> AnyElement
         })
         .collect();
     let valid = form.valid(cx);
+    let pending = form.batched().then(|| pending_list(app, form, cx));
     modal(format!("Review #{}", form.number), cx)
         .width(width(WIDE))
         .child(v_flex().children(rows))
         .child(form.body.clone())
+        .children(pending)
         .footer(
             ghost_button("review-cancel", "Cancel")
                 .on_click(cx.listener(|app, _, window, cx| app.close_dialog(window, cx))),

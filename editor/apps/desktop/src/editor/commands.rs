@@ -31,6 +31,9 @@ impl EditorView {
 
     /// Runs an editor command; false if `name` is not one.
     pub fn run_command(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.blocks_command(name) {
+            return true;
+        }
         // Keys typed into the rename input must not edit the buffer.
         if self.rename_focused(window, cx) {
             if name == "editor:cancel" {
@@ -152,6 +155,8 @@ impl EditorView {
             "editor:toggle-line-numbers" => self.show_line_numbers = !self.show_line_numbers,
             "editor:toggle-indent-guides" => self.show_indent_guides = !self.show_indent_guides,
             "editor:toggle-minimap" => self.show_minimap = !self.show_minimap,
+            "editor:toggle-sticky-scroll" => self.show_sticky_scroll = !self.show_sticky_scroll,
+            "editor:toggle-inlay-hints" => self.toggle_inlay_hints(cx),
             _ => return false,
         }
         self.marked_range = None;
@@ -163,6 +168,9 @@ impl EditorView {
         }
         if matches!(name, "editor:backspace" | "editor:delete-word-left") {
             self.refilter_completion(cx);
+        }
+        if name == "editor:newline" && self.state.buffer().version() != version {
+            self.format_on_type("\n", cx);
         }
         self.request_autoscroll();
         cx.notify();
@@ -181,6 +189,7 @@ impl EditorView {
             "editor:format-document" => {
                 self.format_document(true, cx);
             }
+            "editor:format-selection" => self.format_selection(cx),
             "editor:show-signature-help" => self.request_signature_help(None, cx),
             _ if self.run_nav_command(name, cx) => {}
             "editor:go-to-next-problem" | "editor:go-to-previous-problem" => {

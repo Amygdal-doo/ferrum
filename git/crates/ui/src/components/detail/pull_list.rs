@@ -1,4 +1,5 @@
-//! Pull requests page, middle column: filters, onboarding, the open list.
+//! Pull requests page, middle column: filters (who × state), search,
+//! onboarding, the list with "Load more".
 
 use crate::app::GitView;
 use crate::commands::pulls::open_url;
@@ -11,7 +12,9 @@ use ferrum_ui::components::{
 };
 use ferrum_ui::theme::ActiveTheme;
 use ferrumgit_application::ForgeInfo;
-use ferrumgit_application::forge::{CheckState, PrFilter, PullRequest, ReviewDecision};
+use ferrumgit_application::forge::{
+    CheckState, PrFilter, PrState, PrStateFilter, PullRequest, ReviewDecision,
+};
 use ferrumgit_domain::text::relative_time;
 use ferrumgit_domain::{ForgeKind, RepoId};
 use gpui::{AnyElement, App, Context, Hsla, SharedString, div, prelude::*, px};
@@ -170,7 +173,13 @@ fn row(
                         .min_w_0()
                         .child(Label::new(pr.title.clone()).color(text).truncate()),
                 )
-                .when(pr.draft, |d| d.child(chip("Draft", muted))),
+                .when(pr.draft, |d| d.child(chip("Draft", muted)))
+                .when(pr.state == PrState::Merged, |d| {
+                    d.child(chip("Merged", if selected { muted } else { Color::Accent }))
+                })
+                .when(pr.state == PrState::Closed, |d| {
+                    d.child(chip("Closed", if selected { muted } else { Color::Error }))
+                }),
         )
         .child(
             h_flex()
@@ -231,6 +240,40 @@ pub fn pull_list(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyEle
             .into_any_element()
     };
     let segments: Vec<AnyElement> = PrFilter::ALL.into_iter().map(|f| segment(f, cx)).collect();
+    let state = prs.state;
+    let state_segments: Vec<AnyElement> = PrStateFilter::ALL
+        .into_iter()
+        .map(|st| {
+            let active = st == state;
+            div()
+                .id(SharedString::from(format!("pr-state-{st:?}")))
+                .px_2()
+                .py_0p5()
+                .cursor_pointer()
+                .text_xs()
+                .when(active, |d| d.bg(colors.text_accent).text_color(on_accent))
+                .when(!active, |d| d.hover(|s| s.bg(colors.element_hover)))
+                .child(st.label())
+                .on_click(cx.listener(move |app, _, _, cx| app.set_pr_state(id, st, cx)))
+                .into_any_element()
+        })
+        .collect();
+    let search_row = h_flex()
+        .flex_none()
+        .h(px(34.))
+        .gap_2()
+        .px_3()
+        .border_b_1()
+        .border_color(colors.border)
+        .child(
+            h_flex()
+                .rounded_md()
+                .border_1()
+                .border_color(colors.border)
+                .overflow_hidden()
+                .children(state_segments),
+        )
+        .child(div().flex_1().min_w_0().child(app.inputs.pr_search.clone()));
     let web = info.as_ref().map(|i| i.repo.prs_web_url());
     let icon_button = |name: &'static str, icon: Icon, tip: &'static str| {
         div()
@@ -321,9 +364,13 @@ pub fn pull_list(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyEle
                     settings_button(cx),
                 ],
             ),
-            Load::Ready(list) if list.prs.is_empty() => message(
+            Load::Ready(list) if list.prs.is_empty() && list.next_page.is_none() => message(
                 format!(
-                    "No open {}s{}.",
+                    "No {}{}s{}.",
+                    match state {
+                        PrStateFilter::All => String::new(),
+                        st => format!("{} ", st.label().to_lowercase()),
+                    },
                     i.repo.kind.pr_noun(),
                     match filter {
                         PrFilter::All => String::new(),
@@ -335,11 +382,33 @@ pub fn pull_list(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyEle
             Load::Ready(list) => {
                 let now = now_secs();
                 let prefix = i.repo.kind.number_prefix();
-                let rows: Vec<AnyElement> = list
-                    .prs
+                let visible = prs.visible();
+                let rows: Vec<AnyElement> = visible
                     .iter()
                     .map(|p| row(id, p, prs.selected == Some(p.number), prefix, now, cx))
                     .collect();
+                let searching = !prs.search.trim().is_empty();
+                let more = list.next_page.map(|_| {
+                    div()
+                        .px_3()
+                        .py_2()
+                        .child(
+                            small_button(
+                                "pr-load-more",
+                                if prs.loading_more {
+                                    "Loading…"
+                                } else {
+                                    "Load more"
+                                },
+                            )
+                            .on_click(cx.listener(
+                                move |app, _, _, cx| {
+                                    app.load_more_pull_requests(id, cx);
+                                },
+                            )),
+                        )
+                        .into_any_element()
+                });
                 v_flex()
                     .id("pr-list-scroll")
                     .flex_1()
@@ -347,7 +416,13 @@ pub fn pull_list(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyEle
                     .overflow_y_scroll()
                     .p_2()
                     .gap_0p5()
+                    .when(searching && rows.is_empty(), |d| {
+                        d.child(div().px_3().py_2().child(hint(
+                            "No loaded entry matches the search. Load more to search further.",
+                        )))
+                    })
                     .children(rows)
+                    .children(more)
                     .when(list.status_skipped, |d| {
                         d.child(div().px_3().py_2().child(hint(
                             "Review and CI status shown for the most recent entries only (saves API rate limit).",
@@ -361,6 +436,7 @@ pub fn pull_list(app: &GitView, id: RepoId, cx: &mut Context<GitView>) -> AnyEle
     v_flex()
         .size_full()
         .child(header)
+        .when(ready, |d| d.child(search_row))
         .child(body)
         .into_any_element()
 }

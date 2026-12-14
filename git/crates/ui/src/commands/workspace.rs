@@ -286,17 +286,9 @@ pub fn reveal(path: &str) {
     }
 }
 
+/// Opens the preferred terminal (Settings › Default Apps) in `path`.
 pub fn open_terminal(path: &str) {
-    let result = if cfg!(target_os = "macos") {
-        std::process::Command::new("open")
-            .args(["-a", "Terminal", path])
-            .spawn()
-    } else {
-        std::process::Command::new("x-terminal-emulator")
-            .current_dir(path)
-            .spawn()
-    };
-    if let Err(e) = result {
+    if let Err(e) = ferrum_ui::project::open_terminal(std::path::Path::new(path)) {
         tracing::warn!(error = %e, "could not open a terminal");
     }
 }

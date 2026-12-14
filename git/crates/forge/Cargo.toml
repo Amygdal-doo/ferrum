@@ -21,6 +21,8 @@ percent-encoding.workspace = true
 chrono.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+# GitLab line codes of multi-line comments.
+sha1.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
