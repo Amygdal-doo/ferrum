@@ -26,6 +26,9 @@ pub struct UserFiles {
     pub icon_themes_dir: PathBuf,
     /// Language servers (and Node.js / Go) installed by the editor.
     pub servers_dir: PathBuf,
+    /// Named profiles, one folder each (`profiles/<name>/`). Always the
+    /// editor folder's, also in a profile's files.
+    pub profiles_dir: PathBuf,
 }
 
 impl UserFiles {
@@ -41,6 +44,7 @@ impl UserFiles {
             themes_dir: dir.join("themes"),
             icon_themes_dir: dir.join("icon-themes"),
             servers_dir: dir.join("servers"),
+            profiles_dir: dir.join("profiles"),
             dir,
         }
     }
@@ -52,6 +56,23 @@ impl UserFiles {
         }
         let home = directories::BaseDirs::new()?.home_dir().to_path_buf();
         Some(Self::new(home.join(".ferrum").join("editor")))
+    }
+
+    /// The files of the profile `name`: `dir`, `config`, `keymap`,
+    /// `snippets` and `theme` in `profiles/<name>/`; the session,
+    /// breakpoints, themes, icon themes and servers stay shared. Paths
+    /// only: `profiles::user_files` also applies the profile's
+    /// `use_default`. `name` must be valid (`profiles::validate_name`).
+    pub fn for_profile(&self, name: &str) -> Self {
+        let dir = self.profiles_dir.join(name);
+        Self {
+            config: dir.join("config.toml"),
+            keymap: dir.join("keymap.toml"),
+            snippets: dir.join("snippets.toml"),
+            theme: dir.join("theme.toml"),
+            dir,
+            ..self.clone()
+        }
     }
 
     /// Writes any missing user file with its documented default.
@@ -119,6 +140,20 @@ mod tests {
         assert!(files.icon_themes_dir.join("example/theme.toml").exists());
         assert!(files.is_theme_path(&files.themes_dir.join("x.json")));
         assert!(!files.is_theme_path(&files.config));
+    }
+
+    #[test]
+    fn profile_files_share_the_rest() {
+        let root = UserFiles::new("/x/editor");
+        let work = root.for_profile("Work");
+        assert_eq!(work.dir, PathBuf::from("/x/editor/profiles/Work"));
+        assert_eq!(work.config, work.dir.join("config.toml"));
+        assert_eq!(work.theme, work.dir.join("theme.toml"));
+        assert_eq!(work.session, root.session);
+        assert_eq!(work.themes_dir, root.themes_dir);
+        assert_eq!(work.profiles_dir, root.profiles_dir);
+        assert!(work.is_settings_file(&work.keymap));
+        assert!(!work.is_settings_file(&root.keymap));
     }
 
     #[test]

@@ -31,6 +31,7 @@ pub mod language;
 pub mod lsp;
 pub mod markdown;
 pub mod paths;
+pub mod profiles;
 pub mod project_config;
 pub mod project_replace;
 pub mod project_search;

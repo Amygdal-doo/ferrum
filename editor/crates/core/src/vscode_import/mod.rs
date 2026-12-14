@@ -6,6 +6,7 @@
 //! lists what was imported and what was not.
 
 pub mod keybindings;
+pub mod profiles;
 pub mod report;
 pub mod settings;
 pub mod snippets;
