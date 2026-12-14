@@ -94,6 +94,10 @@ impl Workspace {
             );
         }
         left = left.children(self.render_debug_status(cx));
+        // A remote folder's machine leads the bar.
+        if let Some(remote) = self.render_remote_status(cx) {
+            left = h_flex().gap_3().min_w_0().child(remote).child(left);
+        }
         if let Some(profile) = super::profiles::status_label(cx) {
             right = right.child(
                 Label::new(profile)

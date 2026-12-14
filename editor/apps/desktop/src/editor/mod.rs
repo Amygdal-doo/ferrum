@@ -246,6 +246,9 @@ pub struct EditorView {
     pub debug_marks: DebugMarks,
     /// Set on a read-only local history snapshot view.
     pub snapshot: Option<SnapshotOf>,
+    /// The file's machine is out of reach: no edits or saves until it is
+    /// back (its unsaved changes stay).
+    offline: bool,
     /// The pending `after_delay` auto-save.
     auto_save_task: Option<Task<()>>,
     /// Embedded in another view (a notebook cell): no vertical scroll of
@@ -377,6 +380,7 @@ impl EditorView {
             ghost: ghost::Ghost::default(),
             debug_marks: DebugMarks::default(),
             snapshot: None,
+            offline: false,
             auto_save_task: None,
             embedded: false,
             host,
@@ -500,6 +504,9 @@ impl EditorView {
     pub fn save(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) -> anyhow::Result<()> {
         if self.read_only() {
             anyhow::bail!("a local history snapshot is read-only");
+        }
+        if self.offline {
+            anyhow::bail!("the connection to the remote host is lost");
         }
         let path = path
             .or_else(|| self.path.clone())

@@ -437,7 +437,7 @@ impl EntityInputHandler for EditorView {
         if range_utf16.is_none() && self.type_into_inline_prompt(text, window, cx) {
             return;
         }
-        if self.read_only() {
+        if self.read_only() || self.offline {
             return;
         }
         let explicit = range_utf16
@@ -475,7 +475,7 @@ impl EntityInputHandler for EditorView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.read_only() {
+        if self.read_only() || self.offline {
             return;
         }
         let range = range_utf16

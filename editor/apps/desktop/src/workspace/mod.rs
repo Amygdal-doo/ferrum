@@ -36,7 +36,7 @@ mod remote;
 pub(crate) use remote::Connected;
 pub(crate) use remote::init_askpass;
 #[cfg(test)]
-pub(crate) use remote::{RemoteConnector, askpass_handler};
+pub(crate) use remote::{ConnState, RemoteConnector, askpass_handler};
 mod replace;
 mod roots;
 mod search;
@@ -638,10 +638,12 @@ impl Render for Workspace {
             .into_iter()
             .any(|kind| self.tool_open(kind) && self.tool_focused(kind, window, cx));
         let trust_banner = self.render_trust_banner(cx);
+        let remote_banner = self.render_remote_banner(cx);
         let center = v_flex()
             .flex_1()
             .min_w_0()
             .h_full()
+            .children(remote_banner)
             .children(trust_banner)
             .child(
                 ferrum_ui::pane_card(editor_active, cx)

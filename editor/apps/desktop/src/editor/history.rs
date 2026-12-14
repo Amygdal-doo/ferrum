@@ -102,7 +102,22 @@ impl EditorView {
 
     /// Whether `name` must be swallowed because the view is read-only.
     pub(super) fn blocks_command(&self, name: &str) -> bool {
-        self.read_only() && edits_buffer(name)
+        (self.read_only() || self.offline) && edits_buffer(name)
+    }
+
+    /// No edits or saves while the file's remote host is out of reach.
+    pub fn set_offline(&mut self, offline: bool, cx: &mut Context<Self>) {
+        if self.offline != offline {
+            self.offline = offline;
+            if offline {
+                self.auto_save_task = None;
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.offline
     }
 
     /// Stores the bytes just written to `path` in local history (in the
@@ -134,7 +149,7 @@ impl EditorView {
         let Some(path) = self.path.clone() else {
             return;
         };
-        if self.read_only() || !self.is_dirty() {
+        if self.read_only() || self.offline || !self.is_dirty() {
             return;
         }
         let on_disk = ferrumeditor_core::files::disk_stamp_with(self.host.fs(), &path);

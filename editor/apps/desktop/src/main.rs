@@ -77,6 +77,8 @@ mod tests_remote;
 #[cfg(test)]
 mod tests_remote_open;
 #[cfg(test)]
+mod tests_remote_status;
+#[cfg(test)]
 mod tests_replace;
 #[cfg(test)]
 mod tests_roots;

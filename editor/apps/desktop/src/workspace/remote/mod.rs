@@ -9,6 +9,7 @@
 
 mod askpass;
 mod connect;
+mod status;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use ferrumeditor_remote::RemoteHost;
 
 pub(crate) use askpass::{AskpassDialog, askpass_handler, init_askpass};
 pub(crate) use connect::{AfterConnect, Connected, RemoteConnector};
+pub(crate) use status::ConnState;
 
 use super::Workspace;
 use crate::picker::{PickerItem, PickerKind};
@@ -38,12 +40,21 @@ pub(super) fn register(r: &mut CommandRegistry) {
     r.register("remote:show-log", |w, window, cx| {
         w.show_remote_log(window, cx)
     });
+    r.register("remote:reconnect", |w, _, cx| w.reconnect(None, cx));
+    r.register("remote:close-connection", |w, window, cx| {
+        w.close_remote(window, cx)
+    });
 }
 
 /// The connection of a window whose folder is on another machine.
 pub(crate) struct RemoteSession {
     pub target: RemoteTarget,
     pub host: Arc<RemoteHost>,
+    pub state: ConnState,
+    /// Looks at the connection once a second (`status.rs`).
+    watch: Option<Task<()>>,
+    /// The next (or running) reconnect.
+    retry: Option<Task<()>>,
 }
 
 /// The window's remote state (see the module docs).
@@ -245,7 +256,11 @@ impl Workspace {
         self.remote.session = Some(RemoteSession {
             target: target.clone(),
             host: host.clone(),
+            state: ConnState::Connected,
+            watch: None,
+            retry: None,
         });
+        self.watch_connection(cx);
         // A terminal made for this machine would stay here.
         self.tools.term = None;
         self.set_host(host, window, cx);
