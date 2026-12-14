@@ -77,6 +77,10 @@ pub const RELEASES: &[Release] = &[
                 "Your terminal and editor",
                 "Settings › Default Apps › Inside Ferrum picks the terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE, VS Code, Zed, Cursor) Ferrum's Open in terminal / editor buttons use.",
             ),
+            Highlight::new(
+                "AI Tab completions",
+                "Pause while typing and the ⌘K model suggests what comes next as dimmed text at the caret: Tab takes it, ⌘→ its next word, ⌥] and ⌥[ show alternatives. The sparkles in the status bar turn it off.",
+            ),
         ],
         fixed: &[],
     },

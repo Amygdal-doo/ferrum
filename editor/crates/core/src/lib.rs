@@ -6,6 +6,7 @@
 //! and are unit-tested without GPUI.
 
 pub mod agents;
+pub mod ai_complete;
 pub mod bracket_pairs;
 pub mod buffer;
 pub mod cli;

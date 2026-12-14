@@ -3,7 +3,8 @@
 //! matches. Rendering lives in `element`, input in `input`, command
 //! dispatch in `commands`, background work in `background`, find support
 //! in `search`, code folding in `folding`, the minimap in `minimap`,
-//! rulers and whitespace marks in `marks`, ⌘K agent edits in `inline_edit`; language server
+//! rulers and whitespace marks in `marks`, ⌘K agent edits in `inline_edit`, AI Tab
+//! completions in `ghost`; language server
 //! features in `lsp`, `lsp_actions`, `completion`, `popups`, `lsp_decor` (inlay hints),
 //! `semantic` (semantic tokens) and `lsp_assist` (lightbulb, symbol highlights, format
 //! selection and on type); the file's symbols in `symbols`, sticky scroll in `sticky`.
@@ -16,6 +17,7 @@ mod completion;
 mod decorations;
 mod element;
 mod folding;
+mod ghost;
 mod history;
 mod inline_edit;
 mod input;
@@ -52,6 +54,9 @@ use gpui::{
 
 #[cfg(test)]
 pub use blink::BLINK_INTERVAL;
+#[cfg(test)]
+pub use ghost::AiCompletionSource;
+pub use ghost::{ai_completions_enabled, toggle_ai_completions};
 pub use history::{SnapshotOf, local_history};
 #[cfg(test)]
 pub use inline_edit::InlineModels;
@@ -193,6 +198,8 @@ pub struct EditorView {
     completion_task: Option<Task<()>>,
     /// The ⌘K agent edit: its prompt, then its answer under review.
     inline: Option<inline_edit::InlineEdit>,
+    /// The AI Tab completion shown as ghost text, and its request.
+    ghost: ghost::Ghost,
     pub debug_marks: DebugMarks,
     /// Set on a read-only local history snapshot view.
     pub snapshot: Option<SnapshotOf>,
@@ -300,6 +307,7 @@ impl EditorView {
             completion: None,
             completion_task: None,
             inline: None,
+            ghost: ghost::Ghost::default(),
             debug_marks: DebugMarks::default(),
             snapshot: None,
             auto_save_task: None,

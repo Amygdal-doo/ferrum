@@ -229,6 +229,7 @@ pub fn set_menus(cx: &mut App) {
             item("Signature Help", "editor:show-signature-help"),
             MenuItem::separator(),
             item("Edit with Agent…", "editor:inline-edit"),
+            item("Toggle AI Completions", "editor:toggle-ai-completions"),
             MenuItem::separator(),
             item("Next Problem", "editor:go-to-next-problem"),
             item("Previous Problem", "editor:go-to-previous-problem"),

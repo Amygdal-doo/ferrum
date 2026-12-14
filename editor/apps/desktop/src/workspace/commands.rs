@@ -216,6 +216,9 @@ pub(super) fn builtin_registry() -> CommandRegistry {
         w.use_theme("ferrum-light", cx)
     });
     super::local_history::register(&mut r);
+    r.register("editor:toggle-ai-completions", |w, _, cx| {
+        w.toggle_ai_completions(cx)
+    });
     r
 }
 

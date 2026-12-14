@@ -26,6 +26,7 @@ impl EditorView {
         self.focus(window, cx);
         self.hide_hover(cx);
         self.completion = None;
+        self.dismiss_ghost();
         let Some(layout) = self.last_layout.clone() else {
             return;
         };
@@ -396,8 +397,10 @@ impl EntityInputHandler for EditorView {
         self.after_edit(cx);
         if typed {
             self.after_typing(text, cx);
+            self.ghost_after_typing(text, cx);
         } else {
             self.completion = None;
+            self.dismiss_ghost();
         }
         cx.emit(EditorEvent::SelectionsChanged);
     }
@@ -436,6 +439,7 @@ impl EntityInputHandler for EditorView {
             .replace_and_select(range.clone(), new_text, select, EditKind::Insert);
         self.marked_range =
             (!new_text.is_empty()).then(|| range.start..range.start + new_text.len());
+        self.dismiss_ghost();
         self.request_autoscroll();
         self.after_edit(cx);
     }
