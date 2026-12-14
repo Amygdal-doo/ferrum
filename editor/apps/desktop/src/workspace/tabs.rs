@@ -228,5 +228,6 @@ pub(super) fn tab_title(item: &PaneItem, cx: &App) -> SharedString {
         PaneItem::Editor(editor) => editor.read(cx).title(),
         PaneItem::Preview(preview, _) => preview.read(cx).title(cx),
         PaneItem::Viewer(viewer) => viewer.read(cx).title(),
+        PaneItem::Diff(diff) => diff.read(cx).title(),
     }
 }

@@ -61,6 +61,9 @@ impl Workspace {
                 self.move_tree_entry(from.clone(), to_dir.clone(), window, cx)
             }
             TreeEvent::RevealInFinder(path) => cx.reveal_path(path),
+            TreeEvent::CompareWithActive(path) => {
+                self.compare_active_with(path.clone(), window, cx)
+            }
         }
     }
 

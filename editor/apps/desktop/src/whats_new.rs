@@ -85,6 +85,10 @@ pub const RELEASES: &[Release] = &[
                 "Problems pane, Zen mode and Keyboard Shortcuts",
                 "⇧⌘M opens every problem grouped by file, with severity and text filters. ⌘K Z hides everything but the text (Escape twice to leave). ⌘K ⌘S edits key bindings in a searchable table: record new keys, remove or reset them, and see which commands clash.",
             ),
+            Highlight::new(
+                "Git in the editor",
+                "Who last changed the caret line shows dimmed after it (hover for the commit). Click a change marker in the gutter to see what HEAD had and revert or stage that hunk; ⌥F5 / ⇧⌥F5 step through changes; Compare with HEAD opens a side-by-side diff.",
+            ),
         ],
         fixed: &[],
     },

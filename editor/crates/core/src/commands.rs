@@ -347,6 +347,16 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     // Local history (a snapshot of every save)
     ("local-history:show", W, &[]),
     ("local-history:restore", W, &[]),
+    // Git in the editor: changes against HEAD (gutter hunks), inline
+    // blame, side-by-side diffs
+    ("editor:go-to-next-change", E, &["alt-f5"]),
+    ("editor:go-to-previous-change", E, &["shift-alt-f5"]),
+    ("editor:show-hunk", E, &[]),
+    ("editor:revert-hunk", E, &[]),
+    ("editor:stage-hunk", E, &[]),
+    ("git:compare-with-head", W, &[]),
+    ("git:compare-with", W, &[]),
+    ("git:compare-selected-files", W, &[]),
 ];
 
 pub struct Builtins;

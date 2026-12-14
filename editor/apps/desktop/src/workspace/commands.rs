@@ -227,6 +227,16 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("application:open-keymap-file", |w, window, cx| {
         w.open_settings_file(SettingsFile::Keymap, window, cx)
     });
+    // Git in the editor: side-by-side diffs (see `diff.rs`).
+    r.register("git:compare-with-head", |w, window, cx| {
+        w.compare_with_head(window, cx)
+    });
+    r.register("git:compare-with", |w, window, cx| {
+        w.compare_with_dialog(false, window, cx)
+    });
+    r.register("git:compare-selected-files", |w, window, cx| {
+        w.compare_selected_files(window, cx)
+    });
     r
 }
 

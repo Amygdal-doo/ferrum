@@ -236,6 +236,12 @@ pub fn set_menus(cx: &mut App) {
             item("Previous Problem", "editor:go-to-previous-problem"),
             item("Problems…", "problems:show"),
             item("Problems Pane", "problems:toggle-panel"),
+            MenuItem::separator(),
+            item("Next Change", "editor:go-to-next-change"),
+            item("Previous Change", "editor:go-to-previous-change"),
+            item("Compare with HEAD", "git:compare-with-head"),
+            item("Compare with…", "git:compare-with"),
+            item("Compare Selected Files", "git:compare-selected-files"),
         ]),
         Menu::new("View").items([
             item("Command Palette…", "command-palette:toggle"),

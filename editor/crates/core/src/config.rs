@@ -24,6 +24,8 @@ pub struct Config {
     pub show_indent_guides: bool,
     /// A minimap of the file at the right of the text.
     pub minimap: bool,
+    /// Who last changed the caret line, dimmed after its end (git blame).
+    pub inline_blame: bool,
     /// The path and the symbols at the caret above the editor.
     pub breadcrumbs: bool,
     /// The header lines of the scopes around the top line pinned at the
@@ -208,6 +210,7 @@ impl Default for Config {
             show_line_numbers: true,
             show_indent_guides: true,
             minimap: true,
+            inline_blame: true,
             breadcrumbs: true,
             sticky_scroll: true,
             rulers: Vec::new(),
@@ -258,6 +261,7 @@ const KNOWN_KEYS: &[&str] = &[
     "show_line_numbers",
     "show_indent_guides",
     "minimap",
+    "inline_blame",
     "breadcrumbs",
     "sticky_scroll",
     "rulers",
@@ -488,6 +492,7 @@ soft_wrap = false
 show_line_numbers = true
 show_indent_guides = true
 minimap = true               # a map of the file at the right ("Editor: Toggle Minimap")
+inline_blame = true          # author, date and summary of the caret line's last commit
 breadcrumbs = true           # path and symbols at the caret above the editor
 sticky_scroll = true         # pin the enclosing scopes' first lines while scrolling
 rulers = []                  # vertical lines at these columns, e.g. [80, 100]

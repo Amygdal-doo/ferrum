@@ -10,6 +10,7 @@
 //! selection and on type); the file's symbols in `symbols`, sticky scroll in `sticky`.
 
 mod background;
+mod blame;
 mod blink;
 mod brackets;
 mod commands;
@@ -19,6 +20,7 @@ mod element;
 mod folding;
 mod ghost;
 mod history;
+mod hunks;
 mod inline_edit;
 mod input;
 mod layout;
@@ -180,6 +182,8 @@ pub struct EditorView {
     git_marks: Arc<Vec<(usize, LineMark)>>,
     git_version: Option<u64>,
     git_task: Option<Task<()>>,
+    /// Hunks, the hunk popover and inline blame.
+    git_ui: hunks::GitUi,
     pub search: SearchState,
     marked_range: Option<Range<usize>>,
     drag: Option<DragState>,
@@ -294,6 +298,7 @@ impl EditorView {
             git_marks: Arc::default(),
             git_version: None,
             git_task: None,
+            git_ui: hunks::GitUi::default(),
             search: SearchState::default(),
             marked_range: None,
             drag: None,
@@ -366,6 +371,7 @@ impl EditorView {
         self.render_whitespace = config.render_whitespace;
         self.show_bracket_colors = config.bracket_pair_colorization;
         self.apply_inlay_setting(cx);
+        self.sync_blame_setting(cx);
         if self.blink.focused {
             self.pause_blink(cx);
         }
