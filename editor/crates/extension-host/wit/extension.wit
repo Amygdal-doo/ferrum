@@ -1,0 +1,59 @@
+/// FerrumIDE extensions: WebAssembly components that FerrumIDE runs in a
+/// sandbox. Everything beyond computing goes through the host imports
+/// below, each checked against the capabilities the user granted.
+///
+/// Types are kept to strings, lists, tuples, options and results.
+package ferrum:extension@0.1.0;
+
+/// The open project.
+interface worktree {
+    /// A file of the project, by path relative to its root. Needs
+    /// `fs = ["worktree:read"]`.
+    read-file: func(path: string) -> result<string, string>;
+    /// Where `program` is on the user's PATH; only for programs in
+    /// `capabilities.process`.
+    which: func(program: string) -> option<string>;
+}
+
+/// The network, for hosts in `capabilities.network` only.
+interface http {
+    /// The body of an HTTP(S) GET.
+    http-get: func(url: string) -> result<list<u8>, string>;
+    /// Downloads `url` to `path`, relative to the extension's own
+    /// work folder.
+    download-file: func(url: string, path: string) -> result<_, string>;
+}
+
+/// Programs, for names in `capabilities.process` only.
+interface process {
+    /// Runs `program` with `args` in the project folder and waits:
+    /// (exit code, stdout, stderr).
+    spawn: func(program: string, args: list<string>) -> result<tuple<s32, string, string>, string>;
+}
+
+/// Talking to the user.
+interface ui {
+    /// A line in the extension's log.
+    log: func(message: string);
+    /// A message shown to the user.
+    notify: func(message: string);
+}
+
+world extension {
+    import worktree;
+    import http;
+    import process;
+    import ui;
+
+    /// Called once, before any other export.
+    export init: func() -> result<_, string>;
+    /// The program and arguments that start language server `server-id`
+    /// for the project at `worktree`.
+    export language-server-command: func(server-id: string, worktree: string) -> result<tuple<string, list<string>>, string>;
+    /// Runs one of the extension's `[[commands]]`; the text is shown to
+    /// the user.
+    export run-command: func(name: string, args: list<string>) -> result<string, string>;
+    /// Runs one of its `[[slash_commands]]` in the agent chat; the text is
+    /// added to the conversation.
+    export run-slash-command: func(name: string, args: string) -> result<string, string>;
+}

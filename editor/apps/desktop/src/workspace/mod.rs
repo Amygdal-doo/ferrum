@@ -403,6 +403,15 @@ impl Workspace {
             handler(self, window, cx);
             return;
         }
+        // Extension code (a package's handler).
+        let package = cx
+            .global::<crate::settings::Settings>()
+            .extension_registry
+            .get(name);
+        if let Some(handler) = package {
+            handler(self, window, cx);
+            return;
+        }
         // An extension's command runs built-in ones (never another
         // extension's, so this cannot loop).
         let run = cx

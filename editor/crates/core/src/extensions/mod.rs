@@ -26,10 +26,12 @@ use crate::language::Language;
 use crate::snippets::{Snippet, SnippetSet};
 use crate::theme::registry::{ThemeRegistry, is_theme_file};
 use crate::vscode_import::snippets::{MappedSnippets, convert_file};
+use capabilities::Capabilities;
 use manifest::{LanguageContribution, LanguageServerContribution};
 use store::ExtensionStore;
 
-/// A command contributed by an extension: running it runs `run` in order.
+/// A command contributed by an extension: running it runs `run` in order,
+/// or, when `run` is empty, the extension's code (`run-command`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtensionCommand {
     pub info: CommandInfo,
@@ -99,6 +101,16 @@ pub struct Contributions {
     /// (extension id, server); only servers whose program the user let
     /// the extension run.
     pub language_servers: Vec<(String, LanguageServerContribution)>,
+    /// Extensions with code (`wasm = "…"`).
+    pub code: Vec<ExtensionCode>,
+}
+
+/// An active extension's WebAssembly component and what it may do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtensionCode {
+    pub extension: String,
+    pub wasm: PathBuf,
+    pub granted: Capabilities,
 }
 
 impl Contributions {
@@ -148,6 +160,13 @@ impl Contributions {
                     extension: id.clone(),
                     title: command.title.clone(),
                     run: command.run.clone(),
+                });
+            }
+            if let Some(wasm) = &ext.manifest.wasm {
+                out.code.push(ExtensionCode {
+                    extension: id.clone(),
+                    wasm: ext.dir.join(wasm),
+                    granted: ext.state.granted.clone(),
                 });
             }
             out.languages.extend(

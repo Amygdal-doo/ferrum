@@ -1,0 +1,27 @@
+[package]
+name = "ferrumeditor-extension-host"
+description = "FerrumIDE extension host: runs extension code (WebAssembly components, WIT world ferrum:extension@0.1.0) in a wasmtime sandbox with capability-checked imports — no GPUI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+# Capabilities, paths and program lookup.
+ferrumeditor-core.workspace = true
+# `http-get` / `download-file` (blocking, rustls), as core's downloads.
+reqwest = { workspace = true, features = ["rustls", "blocking"] }
+toml.workspace = true
+url.workspace = true
+# The same wasmtime tree-sitter's `wasm` feature links (one copy); only
+# its dynamic component API (the generated bindings use `unsafe`).
+wasmtime = { version = "29", default-features = false, features = ["runtime", "cranelift", "component-model", "cache", "std"] }
+wasmtime-wasi = { version = "29", default-features = false }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -2,10 +2,10 @@
 //! keys lives in `ferrumeditor_core::commands`; this registry pairs names
 //! with workspace-level handlers.
 //!
-//! **Extension seam.** A future package system implements [`Package`]:
-//! on activation it registers handlers here and contributes
-//! [`CommandInfo`]s (which makes them appear in the palette and bindable
-//! in `keymap.toml`). No packages exist yet.
+//! **Extension seam.** A package implements [`Package`]: on activation it
+//! registers handlers here and contributes [`CommandInfo`]s (which makes
+//! them appear in the palette and bindable in `keymap.toml`). Extensions
+//! with code are packages (`extension_runtime::WasmPackage`).
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -36,7 +36,8 @@ impl CommandRegistry {
     }
 }
 
-/// What a package would implement to add commands.
+/// What a package implements to add commands (`name` and `commands` are
+/// for a future packages list).
 #[allow(dead_code)]
 pub trait Package {
     fn name(&self) -> &str;

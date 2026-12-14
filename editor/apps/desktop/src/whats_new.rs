@@ -10,6 +10,10 @@ pub const RELEASES: &[Release] = &[
         date: "Dec 14",
         highlights: &[
             Highlight::new(
+                "Extensions with code",
+                "Extensions can run code: WebAssembly in a sandbox that reaches only what you granted (the project's files, listed hosts, named programs) and stops if it runs too long or uses too much memory. Their commands run in the background; write one in Rust with the ferrumeditor-extension-api crate.",
+            ),
+            Highlight::new(
                 "Languages from extensions",
                 "Extensions can add languages: a tree-sitter grammar compiled to WebAssembly with its highlight queries, the file extensions it opens, comments and brackets (VS Code language-configuration.json works), and a language server for it if you let the extension run that program.",
             ),

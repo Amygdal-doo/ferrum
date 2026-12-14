@@ -10,7 +10,7 @@
 //! authors = ["Ada <ada@example.com>"]
 //! repository = "https://github.com/ada/ocean"
 //! license = "MIT"
-//! # wasm = "extension.wasm"        # code (not run yet)
+//! wasm = "extension.wasm"          # code: a ferrum:extension component
 //! themes = ["themes"]               # files or folders: Ferrum .toml, VS Code .json
 //! icon_themes = ["icons/ocean"]     # folders with a theme.toml
 //! snippets = ["snippets.toml", { path = "rust.json", language = "rust" }]
@@ -23,6 +23,9 @@
 //! run = ["editor:format-document", "core:save"]
 //! keys = ["cmd-k cmd-o"]
 //! scope = "editor"                  # workspace (default), editor, tree-view, terminal
+//!
+//! [[commands]]                      # no `run`: the extension's code runs it
+//! name = "ocean:count-lines"        # (`run-command`; needs `wasm`)
 //!
 //! [[languages]]
 //! id = "ocean-lang"
@@ -145,7 +148,8 @@ impl OneOrMany {
     }
 }
 
-/// A command that runs existing commands in order.
+/// A command that runs existing commands in order, or (no `run`) the
+/// extension's code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandContribution {
     pub name: String,
@@ -161,7 +165,8 @@ struct RawCommand {
     name: String,
     #[serde(default)]
     title: Option<String>,
-    run: OneOrMany,
+    #[serde(default)]
+    run: Option<OneOrMany>,
     #[serde(default)]
     keys: Option<OneOrMany>,
     #[serde(default)]
@@ -362,10 +367,22 @@ impl Manifest {
                 ));
                 continue;
             }
-            let run = command.run.into_vec();
-            if run.is_empty() {
-                errors.push(format!("commands: `{name}` runs nothing"));
-            }
+            let run = match command.run {
+                Some(run) => {
+                    let run = run.into_vec();
+                    if run.is_empty() {
+                        errors.push(format!("commands: `{name}` runs nothing"));
+                    }
+                    run
+                }
+                None if raw.wasm.is_some() => Vec::new(),
+                None => {
+                    errors.push(format!(
+                        "commands: `{name}` needs `run` (the extension has no `wasm`)"
+                    ));
+                    Vec::new()
+                }
+            };
             for target in &run {
                 if !valid_command_name(target) {
                     errors.push(format!("commands: `{name}` runs `{target}`, not a command"));
@@ -563,6 +580,7 @@ languages = ["ocean-lang"]
             "[[commands]]\nname = \"other:cmd\"\nrun = \"core:save\"",
             "[[commands]]\nname = \"x:loop\"\nrun = \"x:loop\"",
             "[[commands]]\nname = \"x:empty\"\nrun = []",
+            "[[commands]]\nname = \"x:code\"",
             "[[commands]]\nname = \"x:scope\"\nrun = \"core:save\"\nscope = \"nowhere\"",
             "[[commands]]\nname = \"x:keys\"\nrun = \"core:save\"\nkeys = \"cmd-nope-z\"",
             "[[language_servers]]\nid = \"ls\"\ncommand = \"ls-server\"",
@@ -571,6 +589,11 @@ languages = ["ocean-lang"]
             assert!(Manifest::parse(&minimal(extra)).is_err(), "{extra}");
         }
         assert!(Manifest::parse(&minimal("")).is_ok());
+        let (code, _) = Manifest::parse(&minimal(
+            "wasm = \"ext.wasm\"\n[[commands]]\nname = \"x:code\"",
+        ))
+        .expect("a code command");
+        assert!(code.commands[0].run.is_empty());
     }
 
     #[test]

@@ -13,6 +13,8 @@ path = "src/main.rs"
 
 [dependencies]
 ferrumeditor-core.workspace = true
+# Runs extensions' code (WebAssembly) in a sandbox.
+ferrumeditor-extension-host.workspace = true
 ferrum-ui.workspace = true
 # The Ferrum account: Sign in / avatar menu, Settings › Account.
 ferrum-account-ui.workspace = true

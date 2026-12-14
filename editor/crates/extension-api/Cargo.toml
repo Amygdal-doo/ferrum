@@ -1,0 +1,24 @@
+[package]
+name = "ferrumeditor-extension-api"
+description = "SDK for FerrumIDE extensions written in Rust: bindings to the ferrum:extension@0.1.0 world (wit-bindgen). Build with `cargo build --target wasm32-wasip2`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT; only in extensions,
+# never in FerrumIDE.
+wit-bindgen = { version = "0.51", default-features = false, features = ["macros", "realloc"] }
+
+# Not the workspace lints: `unsafe_code` is denied rather than forbidden,
+# because the code wit-bindgen generates (and only that, in `bindings`)
+# needs it.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"

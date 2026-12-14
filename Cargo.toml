@@ -152,6 +152,7 @@ ferrumeditor-core = { path = "editor/crates/core" }
 ferrumeditor-host = { path = "editor/crates/host" }
 ferrumeditor-notebook = { path = "editor/crates/notebook" }
 ferrumeditor-jupyter = { path = "editor/crates/jupyter" }
+ferrumeditor-extension-host = { path = "editor/crates/extension-host" }
 # Jupyter kernels: pure-Rust ZeroMQ (MIT). Never the LGPL libzmq binding `zmq`.
 zeromq = { version = "0.7", default-features = false, features = ["tokio-runtime", "tcp-transport"] }
 # Text buffer, file walking/watching, Trash, and tree-sitter highlighting.

@@ -4,7 +4,8 @@
 //! Each open project's `.ferrum/editor.toml` (or `.vscode/settings.json`)
 //! is laid over the config for that project's files. The files come from
 //! the active profile (see `ferrumeditor_core::profiles`), app-wide.
-//! Active extensions add themes, icon themes, snippets and commands.
+//! Active extensions add themes, icon themes, snippets, commands (some run
+//! by their code, see `extension_runtime`) and languages.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,6 +23,9 @@ use ferrumeditor_core::snippets::SnippetSet;
 use ferrumeditor_core::theme::registry::ThemeRegistry;
 use ferrumeditor_core::theme::{Theme, ThemeOverrides};
 use gpui::Global;
+
+use crate::extension_runtime::WasmPackage;
+use crate::registry::{CommandRegistry, Package};
 
 pub const MAC: bool = cfg!(target_os = "macos");
 
@@ -50,6 +54,8 @@ pub struct Settings {
     pub extensions: ExtensionStore,
     /// Commands of the active extensions (run by `Workspace::run_command`).
     pub extension_commands: ExtensionCommands,
+    /// Handlers of the commands extensions run in their code (packages).
+    pub extension_registry: CommandRegistry,
     /// The active profile's files (see [`Settings::root_files`]).
     pub files: Option<UserFiles>,
     /// The editor folder's own files: the Default profile, and where the
@@ -184,6 +190,14 @@ impl Settings {
                 Config::default()
             }
         };
+        let mut extension_registry = CommandRegistry::default();
+        for package in WasmPackage::all(
+            &contributions.code,
+            &contributions.commands,
+            files.as_ref().map(|f| f.extensions_dir.as_path()),
+        ) {
+            package.activate(&mut extension_registry);
+        }
         let base_commands = commands.clone();
         let mut commands = commands;
         for command in CommandSource::commands(&contributions.commands) {
@@ -238,6 +252,7 @@ impl Settings {
             base_commands,
             extensions,
             extension_commands: contributions.commands,
+            extension_registry,
             root_files: files.clone(),
             files,
             profile: DEFAULT_PROFILE.into(),
