@@ -139,6 +139,8 @@ pub struct ChatView {
     pub(crate) mentions: Vec<Mention>,
     pub(crate) picker: Option<Picker>,
     picker_task: Option<Task<()>>,
+    /// The host's symbol search for `@#name` (see `attach`).
+    pub(crate) symbol_search: Option<crate::attach::SymbolSearch>,
     pub(crate) notice: Option<Notice>,
     notice_task: Option<Task<()>>,
     pub(crate) scroll: ScrollHandle,
@@ -321,6 +323,7 @@ impl ChatView {
             mentions: Vec::new(),
             picker: None,
             picker_task: None,
+            symbol_search: None,
             notice: None,
             notice_task: None,
             scroll: ScrollHandle::new(),

@@ -9,7 +9,9 @@
 //! - [`changeset`]: every file the agent writes goes through a change set
 //!   against a [`snapshot`], reviewable per hunk ([`review`]) with per-turn
 //!   checkpoints that can be restored (and the restore undone).
-//! - [`rules`], [`context`]: rules files and @-mentions for the prompt.
+//! - [`rules`], [`context`], [`docs`]: rules files and @-mentions for the
+//!   prompt (documentation sites from `.ferrum/docs.toml`).
+//! - [`shell_command`]: natural language to a shell command (FerrumTerm ⌘K).
 //! - [`mcp`], [`acp`]: Model Context Protocol tools and Agent Client
 //!   Protocol agents (Claude Code, Codex, Gemini CLI) in the same thread
 //!   model.
@@ -28,6 +30,7 @@ pub mod agent;
 pub mod changeset;
 pub mod context;
 pub mod custom_models;
+pub mod docs;
 pub mod fsutil;
 pub mod host;
 pub mod jsonrpc;
@@ -36,6 +39,7 @@ pub mod models;
 pub mod modes;
 pub mod paths;
 pub mod permissions;
+pub mod problem;
 pub mod provider;
 pub mod review;
 pub mod rules;
@@ -43,6 +47,7 @@ pub mod runtime;
 pub mod secrets;
 pub mod session;
 pub mod settings;
+pub mod shell_command;
 pub mod shell_path;
 pub mod snapshot;
 pub mod status;

@@ -4,6 +4,7 @@
 //! go to line, theme selectors), dialogs and the status bar. Behaviour is
 //! split by topic into the submodules.
 
+mod agent_context;
 mod agents;
 mod ci;
 mod commands;

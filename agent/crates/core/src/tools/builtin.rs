@@ -1,6 +1,7 @@
 //! The built-in tools: read_file, list_dir, grep, edit_file, write_file,
-//! delete_file, run_command, git_status, git_diff and write_plan. Paths go
-//! through the [`Sandbox`](super::Sandbox); writes through the change set.
+//! delete_file, run_command, git_status, git_diff and write_plan, plus the
+//! opt-in web_search. Paths go through the [`Sandbox`](super::Sandbox);
+//! writes through the change set.
 
 use std::path::Path;
 use std::time::Duration;
@@ -120,6 +121,43 @@ pub fn defs() -> Vec<ToolDef> {
             json!({"type": "object", "properties": {"markdown": {"type": "string"}}, "required": ["markdown"]}),
         ),
     ]
+}
+
+/// The opt-in web search (offered only when turned on in the settings and
+/// a key is set; see [`super::web_search`]).
+pub const WEB_SEARCH: &str = "web_search";
+const SEARCH_RESULTS: usize = 5;
+
+/// `web_search`: it leaves the machine, so it asks like an MCP tool.
+pub fn web_search_def() -> ToolDef {
+    def(
+        WEB_SEARCH,
+        Access::External,
+        "Search the web. Returns titles, URLs and snippets of the top results. Use it for current information, documentation and error messages not in the project.",
+        json!({"type": "object", "properties": {
+            "query": {"type": "string"},
+            "count": {"type": "integer", "minimum": 1, "maximum": 10}
+        }, "required": ["query"]}),
+    )
+}
+
+/// Runs `web_search` with `provider`.
+pub async fn web_search(
+    provider: &dyn super::web_search::SearchProvider,
+    input: &Value,
+) -> ToolOutput {
+    let query = match str_arg(input, "query") {
+        Ok(q) if !q.trim().is_empty() => q.trim(),
+        Ok(_) => return ToolOutput::error("query is empty"),
+        Err(e) => return ToolOutput::error(e),
+    };
+    let count = input["count"]
+        .as_u64()
+        .map_or(SEARCH_RESULTS, |c| c.clamp(1, 10) as usize);
+    match provider.search(query, count).await {
+        Ok(results) => ToolOutput::ok(super::web_search::format_results(query, &results)),
+        Err(e) => ToolOutput::error(format!("web search failed: {e}")),
+    }
 }
 
 fn str_arg<'a>(input: &'a Value, key: &str) -> Result<&'a str, String> {

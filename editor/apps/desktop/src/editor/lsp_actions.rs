@@ -8,6 +8,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use ferrum_ui::{TextInput, TextInputEvent};
+use ferrumagent_ui::core::problem::Problem;
 use ferrumeditor_core::lsp::assist::formatting_options;
 use ferrumeditor_core::lsp::edit::{edits_to_offsets, parse_text_edits, parse_workspace_edit};
 use ferrumeditor_core::lsp::features::{
@@ -16,7 +17,7 @@ use ferrumeditor_core::lsp::features::{
 };
 use ferrumeditor_core::lsp::position::{offset_to_position, range_to_offsets};
 use ferrumeditor_core::lsp::types::parse_locations;
-use ferrumeditor_core::lsp::{PositionEncoding, TextEdit};
+use ferrumeditor_core::lsp::{PositionEncoding, Severity, TextEdit};
 use gpui::{AppContext as _, Context, Entity, Focusable as _, Subscription, Task, Window};
 use serde_json::{Value, json};
 
@@ -313,6 +314,12 @@ impl EditorView {
     /// Cmd+.: quick fixes and refactorings for the selection (with the
     /// problems under it).
     pub(super) fn show_code_actions(&mut self, cx: &mut Context<Self>) {
+        let server_ready = self.has_language_server()
+            && self.lsp.doc.as_ref().is_some_and(|d| d.client.is_ready())
+            && has_capability(&self.capabilities(), "codeActionProvider");
+        if !server_ready && self.agent_actions_only(cx) {
+            return;
+        }
         if !self.ready_for("codeActionProvider", "offer code actions", cx) {
             return;
         }
@@ -347,7 +354,9 @@ impl EditorView {
                 Ok(value) => {
                     let actions = parse_code_actions(&value);
                     if actions.is_empty() {
-                        this.notice("No code actions here", cx);
+                        if !this.agent_actions_only(cx) {
+                            this.notice("No code actions here", cx);
+                        }
                     } else {
                         cx.emit(EditorEvent::CodeActions(actions));
                     }
@@ -556,4 +565,67 @@ fn emit_action(action: CodeAction, encoding: PositionEncoding, cx: &mut Context<
         label: action.title,
         command: action.command,
     });
+}
+
+// ----- Problems for the agent (Fix with Agent / Add to Chat) ------------------
+
+/// Lines of code around a problem handed to the agent, each side.
+const PROBLEM_CONTEXT_LINES: usize = 12;
+
+impl EditorView {
+    /// The worst problem under the selection (or the caret), with its
+    /// place and the code around it, for "Fix with Agent" / "Add to Chat"
+    /// in the code action menu. Paths are relative to `root` when inside.
+    pub fn problem_for_agent(&self, root: Option<&std::path::Path>) -> Option<Problem> {
+        let selection = self.state.primary();
+        let (start, end) = (selection.start(), selection.end());
+        let diagnostic = self
+            .lsp
+            .diagnostics
+            .iter()
+            .filter(|d| d.range.start <= end && start <= d.range.end)
+            .min_by_key(|d| d.severity as u8)?;
+        let buffer = self.state.buffer();
+        let path = self.path.as_deref().map_or_else(
+            || "untitled".to_string(),
+            |p| {
+                root.and_then(|r| p.strip_prefix(r).ok())
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            },
+        );
+        let first = buffer.row_of(diagnostic.range.start.min(buffer.len()));
+        let last = buffer.row_of(diagnostic.range.end.min(buffer.len()));
+        let code_first = first.saturating_sub(PROBLEM_CONTEXT_LINES);
+        let code_last = (last + PROBLEM_CONTEXT_LINES).min(buffer.line_count().saturating_sub(1));
+        let code = buffer.slice(buffer.line_start(code_first)..buffer.line_end(code_last));
+        Some(Problem {
+            path,
+            severity: match diagnostic.severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+                Severity::Information => "note",
+                Severity::Hint => "hint",
+            }
+            .to_string(),
+            message: diagnostic.message.clone(),
+            source: diagnostic.raw["source"].as_str().map(str::to_string),
+            start_line: first + 1,
+            end_line: last + 1,
+            code,
+            code_start_line: code_first + 1,
+        })
+    }
+
+    /// No server to ask, or it had no actions: the menu still opens when
+    /// there is a problem here (with just the agent's entries). True when
+    /// it did.
+    fn agent_actions_only(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.problem_for_agent(None).is_none() {
+            return false;
+        }
+        cx.emit(EditorEvent::CodeActions(Vec::new()));
+        true
+    }
 }

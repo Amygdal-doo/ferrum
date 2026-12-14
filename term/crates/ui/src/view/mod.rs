@@ -3,6 +3,7 @@
 //! the transient message strip. Its public, embeddable API is in `api`.
 
 mod api;
+mod ask_command;
 mod blocks;
 #[cfg(test)]
 mod blocks_tests;
