@@ -22,8 +22,8 @@ pub const RELEASES: &[Release] = &[
                 "Open several folders in one window: File › Add Folder to Workspace… adds one, the tree shows each under a header with its git branch, and quick open, find in files, tasks, git and language servers work across them all. Save Workspace As… keeps them in a .ferrum-workspace file; VS Code's .code-workspace files open too, from File › Open Workspace… or the command line.",
             ),
             Highlight::new(
-                "Groundwork for remote projects",
-                "Files, the tree, quick open, find in files, tasks, git and language servers now reach a project through one connection that can lead to another machine, the base for opening folders over SSH and in dev containers. Nothing changes for local projects.",
+                "Remote: SSH and Dev Containers",
+                "File › Open Remote Folder (SSH)… opens a folder on any host of your ~/.ssh/config (or user@host), and Reopen in Container opens the folder's dev container. Files, the tree, search, git, language servers, terminals and tasks all run on that machine; ports forward to it. The status bar shows the connection: when it drops, files turn read-only and it reconnects by itself.",
             ),
             Highlight::new(
                 "Run notebook cells",
