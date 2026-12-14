@@ -10,10 +10,13 @@
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha2::{Digest, Sha256};
 
 use crate::binaries::{Platform, SERVER_NAME, ServerBinaries};
+use crate::conn::lock;
 use crate::runner::Output;
 
 /// Runs a POSIX `sh` script on the target, with optional stdin.
@@ -237,5 +240,41 @@ impl Installer {
             platform,
             uploaded: true,
         })
+    }
+}
+
+/// A transport's installed server, kept between connections until a
+/// reinstall is forced.
+#[derive(Default)]
+pub(crate) struct InstallState {
+    installed: Mutex<Option<Installed>>,
+    force: AtomicBool,
+}
+
+impl InstallState {
+    pub(crate) fn ensure(
+        &self,
+        installer: &Installer,
+        shell: &dyn RemoteShell,
+    ) -> io::Result<Installed> {
+        let force = self.force.swap(false, Ordering::SeqCst);
+        if !force && let Some(installed) = lock(&self.installed).clone() {
+            return Ok(installed);
+        }
+        match installer.ensure(shell, force) {
+            Ok(installed) => {
+                *lock(&self.installed) = Some(installed.clone());
+                Ok(installed)
+            }
+            Err(error) => {
+                self.force.fetch_or(force, Ordering::SeqCst);
+                Err(error)
+            }
+        }
+    }
+
+    /// The next [`Self::ensure`] uploads.
+    pub(crate) fn force(&self) {
+        self.force.store(true, Ordering::SeqCst);
     }
 }

@@ -3202,9 +3202,12 @@ dependencies = [
 name = "ferrumeditor-remote"
 version = "0.1.0"
 dependencies = [
+ "ferrumdock-engine",
  "ferrumeditor-host",
  "ferrumeditor-remote-proto",
  "ferrumterm-net",
+ "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
 ]

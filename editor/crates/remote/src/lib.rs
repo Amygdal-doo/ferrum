@@ -8,7 +8,8 @@
 //! Processes do not survive a reconnect: the server kills them when its
 //! client goes away.
 //!
-//! Transports: [`Loopback`] (this machine), [`ssh::SshTransport`]. Those
+//! Transports: [`Loopback`] (this machine), [`ssh::SshTransport`],
+//! [`devcontainer::DockerExecTransport`] (see [`devcontainer::open`]). Those
 //! that put the server on the other side themselves implement
 //! [`Reinstall`]; [`connect_installing`] uses it to replace a server that
 //! speaks another protocol revision.
@@ -17,6 +18,7 @@ pub mod askpass;
 pub mod binaries;
 mod child;
 mod conn;
+pub mod devcontainer;
 mod fs;
 pub mod install;
 mod process;

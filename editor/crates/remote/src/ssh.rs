@@ -13,7 +13,6 @@
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ferrumeditor_host::HostId;
@@ -22,7 +21,7 @@ use ferrumterm_net::{Host, HostSource, SavedHost};
 
 use crate::askpass::{Askpass, AskpassSession as Session};
 use crate::conn::lock;
-use crate::install::{Installed, Installer, Probe, RemoteShell, shell_quote};
+use crate::install::{InstallState, Installed, Installer, Probe, RemoteShell, shell_quote};
 use crate::runner::{Invocation, Output, Runner, SystemRunner};
 use crate::transport::{Connection, Transport};
 use crate::{Reinstall, child};
@@ -174,8 +173,7 @@ struct Inner {
     installer: Installer,
     options: SshOptions,
     control: Mutex<Option<PathBuf>>,
-    installed: Mutex<Option<Installed>>,
-    force: AtomicBool,
+    state: InstallState,
 }
 
 /// A [`Transport`] that installs the server over ssh when needed, then
@@ -194,8 +192,7 @@ impl SshTransport {
                 installer,
                 options,
                 control: Mutex::new(control),
-                installed: Mutex::default(),
-                force: AtomicBool::new(false),
+                state: InstallState::default(),
             }),
         }
     }
@@ -211,20 +208,7 @@ impl SshTransport {
 
     /// Installs (or reuses) the server; cached until [`Reinstall`].
     pub fn ensure_installed(&self) -> io::Result<Installed> {
-        let force = self.inner.force.swap(false, Ordering::SeqCst);
-        if !force && let Some(installed) = lock(&self.inner.installed).clone() {
-            return Ok(installed);
-        }
-        match self.inner.installer.ensure(self, force) {
-            Ok(installed) => {
-                *lock(&self.inner.installed) = Some(installed.clone());
-                Ok(installed)
-            }
-            Err(error) => {
-                self.inner.force.fetch_or(force, Ordering::SeqCst);
-                Err(error)
-            }
-        }
+        self.inner.state.ensure(&self.inner.installer, self)
     }
 
     /// The askpass session for one ssh run (`None`: batch mode).
@@ -340,7 +324,7 @@ impl Transport for SshTransport {
 
 impl Reinstall for SshTransport {
     fn reinstall(&self) -> io::Result<()> {
-        self.inner.force.store(true, Ordering::SeqCst);
+        self.inner.state.force();
         self.ensure_installed().map(|_| ())
     }
 }
