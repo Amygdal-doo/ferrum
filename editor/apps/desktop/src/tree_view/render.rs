@@ -202,6 +202,12 @@ impl TreeView {
                 cx,
             ),
             entry(
+                "tree-menu-compare",
+                "Compare with Active File",
+                TreeEvent::CompareWithActive(path.clone()),
+                cx,
+            ),
+            entry(
                 "tree-menu-reveal",
                 REVEAL_LABEL,
                 TreeEvent::RevealInFinder(path),

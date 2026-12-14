@@ -60,6 +60,9 @@ pub fn title_for(name: &str) -> String {
                 if w == "vscode" {
                     return "VS Code".to_string();
                 }
+                if w == "ai" {
+                    return "AI".to_string();
+                }
                 if w == "from" {
                     return w.to_string();
                 }
@@ -91,7 +94,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     // file is ⌥⌘,.
     ("application:open-settings", W, &["cmd-,"]),
     ("application:open-config", W, &["cmd-alt-,"]),
-    ("application:open-keymap", W, &[]),
+    ("application:open-keymap", W, &["cmd-k cmd-s"]),
     ("application:open-snippets", W, &[]),
     ("application:open-theme", W, &[]),
     // .ferrum/editor.toml of the open project (created when missing)
@@ -154,7 +157,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("find-in-files:show-panel", W, &[]),
     // The panel with its replace field focused.
     ("find-in-files:replace", W, &["cmd-shift-h"]),
-    ("markdown-preview:toggle", W, &["cmd-shift-m"]),
+    ("markdown-preview:toggle", W, &["cmd-shift-v"]),
     // Tool panes inside the window (Git, Agent, Term, CI, Logs, Debug)
     ("git:toggle-view", W, &["cmd-alt-g"]),
     ("git:show-panel", W, &["ctrl-shift-g"]),
@@ -220,6 +223,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:toggle-line-numbers", W, &[]),
     ("editor:toggle-indent-guides", W, &[]),
     ("editor:toggle-minimap", W, &[]),
+    // Workbench views: the Problems pane, Zen mode, the keymap file
+    // (application:open-keymap opens the Keyboard Shortcuts editor).
+    ("problems:toggle-panel", W, &["cmd-shift-m"]),
+    ("zen-mode:toggle", W, &["cmd-k z"]),
+    ("application:open-keymap-file", W, &[]),
     ("editor:toggle-sticky-scroll", W, &[]),
     ("editor:toggle-inlay-hints", W, &[]),
     // Editing
@@ -280,6 +288,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:inline-edit", E, &[]),
     ("editor:accept-inline-edit", E, &[]),
     ("editor:reject-inline-edit", E, &[]),
+    // AI Tab completions: ghost text at the caret. Tab accepts it, ⌘→
+    // its next word, Escape dismisses (see the editor's `ghost`).
+    ("editor:toggle-ai-completions", W, &[]),
+    ("editor:next-ai-suggestion", E, &["alt-]"]),
+    ("editor:previous-ai-suggestion", E, &["alt-["]),
     ("editor:go-to-next-problem", E, &["f8"]),
     ("editor:go-to-previous-problem", E, &["shift-f8"]),
     // Navigation II (as in VS Code; ⇧F12 peeks, ⌥⇧F12 lists in the panel).
@@ -341,6 +354,16 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     // Local history (a snapshot of every save)
     ("local-history:show", W, &[]),
     ("local-history:restore", W, &[]),
+    // Git in the editor: changes against HEAD (gutter hunks), inline
+    // blame, side-by-side diffs
+    ("editor:go-to-next-change", E, &["alt-f5"]),
+    ("editor:go-to-previous-change", E, &["shift-alt-f5"]),
+    ("editor:show-hunk", E, &[]),
+    ("editor:revert-hunk", E, &[]),
+    ("editor:stage-hunk", E, &[]),
+    ("git:compare-with-head", W, &[]),
+    ("git:compare-with", W, &[]),
+    ("git:compare-selected-files", W, &[]),
 ];
 
 pub struct Builtins;
@@ -401,6 +424,10 @@ mod tests {
         assert_eq!(
             title_for("theme:import-vscode-theme"),
             "Theme: Import VS Code Theme"
+        );
+        assert_eq!(
+            title_for("editor:toggle-ai-completions"),
+            "Editor: Toggle AI Completions"
         );
         assert_eq!(
             title_for("application:import-from-vscode"),

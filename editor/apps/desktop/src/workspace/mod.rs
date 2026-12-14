@@ -9,6 +9,7 @@ mod ci;
 mod commands;
 mod debug;
 mod dialogs;
+mod diff;
 mod drop;
 mod edit_preview;
 mod files;
@@ -38,6 +39,8 @@ mod top_bar;
 mod tree_move;
 mod vscode_import;
 mod watcher;
+mod workbench;
+mod zen;
 
 use std::path::PathBuf;
 
@@ -121,6 +124,13 @@ pub struct Workspace {
     /// The call / type hierarchy panel under the editors, when open.
     hierarchy: Option<Entity<hierarchy::HierarchyPanel>>,
     hierarchy_subscription: Option<Subscription>,
+    /// The Problems pane's view (see `workbench.rs`).
+    problems: Entity<crate::problems_panel::ProblemsPanel>,
+    /// The Keyboard Shortcuts editor, while open.
+    keymap_page: Option<Entity<crate::keymap_page::KeymapPage>>,
+    keymap_subscription: Option<Subscription>,
+    /// Zen mode, and what it hid (see `zen.rs`).
+    zen: Option<zen::Zen>,
     /// Go to Symbol's preview, the workspace symbol search, the Outline.
     symbol_ui: symbols::SymbolUi,
     /// Home folder the VS Code import looks in (tests use a temp folder;
@@ -145,6 +155,8 @@ impl Workspace {
         let project_bar = cx.new(|cx| ProjectBar::new("ferrumeditor", window, cx).inline(true));
         let debugger = cx.new(crate::debug::Debugger::new);
         let debug_panel = cx.new(|cx| crate::debug::DebugPanel::new(debugger.clone(), window, cx));
+        let problems = cx.new(|cx| crate::problems_panel::ProblemsPanel::new(window, cx));
+        let window_handle = window.window_handle();
         let mut subscriptions = vec![
             cx.subscribe_in(&find_bar, window, Self::on_find_bar_event),
             cx.subscribe_in(&project_find, window, Self::on_project_find_event),
@@ -167,6 +179,13 @@ impl Workspace {
             }),
             cx.subscribe_in(&debugger, window, Self::on_debugger_event),
             cx.subscribe_in(&debug_panel, window, Self::on_debug_panel_event),
+            cx.subscribe_in(&problems, window, Self::on_problems_event),
+            // Escape twice leaves Zen mode, whichever view took the Escapes.
+            cx.observe_keystrokes(move |this, event, window, cx| {
+                if window.window_handle() == window_handle {
+                    this.on_keystroke_for_zen(event, window, cx);
+                }
+            }),
             // A project picked in the switcher opens like Open Folder.
             cx.subscribe_in(&project_bar, window, |this, _, event, window, cx| {
                 let ProjectBarEvent::Open(path) = event;
@@ -223,6 +242,10 @@ impl Workspace {
             debug_panel,
             hierarchy: None,
             hierarchy_subscription: None,
+            problems,
+            keymap_page: None,
+            keymap_subscription: None,
+            zen: None,
             symbol_ui: symbols::SymbolUi::default(),
             vscode_home: None,
             _subscriptions: subscriptions,
@@ -448,6 +471,10 @@ impl Render for Workspace {
         if !cx.has_active_drag() {
             self.tools.dragging = false;
         }
+        let zen = self.zen.is_some();
+        if zen {
+            self.sync_zen_editors(cx);
+        }
         let sidebar = self.render_sidebar_column(window, cx);
         // With one pane its tabs sit in the editor card's header.
         let header_tabs = match self.layout {
@@ -457,10 +484,21 @@ impl Render for Workspace {
             }),
             PaneNode::Split { .. } => None,
         };
-        let header = self.render_editor_header(header_tabs, window, cx);
+        // Zen mode: an empty title row (window controls, dragging) instead
+        // of the tabs.
+        let header = if zen {
+            ferrum_ui::title_row("zen-title", true, window).into_any_element()
+        } else {
+            self.render_editor_header(header_tabs, window, cx)
+        };
         let content = self
             .render_layout(&self.layout.clone(), cx)
             .into_any_element();
+        let content = if zen {
+            self.zen_center(content, cx)
+        } else {
+            content
+        };
         let bottom = self.render_dock(Dock::Bottom, window, cx);
         let hierarchy = self.render_hierarchy(cx);
         let bottom_height = px(self.tools.layout.dock_size(Dock::Bottom));
@@ -587,7 +625,8 @@ impl Render for Workspace {
                             }),
                     ),
             )
-            .child(self.render_status_bar(cx))
+            .when(!zen, |this| this.child(self.render_status_bar(cx)))
+            .when(zen, |this| this.child(div().h(ferrum_ui::PANE_GAP)))
             .children(drop_zones)
             .when_some(self.picker.clone(), |this, picker| {
                 this.child(
@@ -611,6 +650,7 @@ impl Render for Workspace {
                         ),
                 )
             })
+            .when_some(self.render_keymap_page(cx), |this, page| this.child(page))
             .when_some(self.search.as_ref(), |this, search| {
                 this.child(ferrum_ui::search::search_overlay(search))
             })

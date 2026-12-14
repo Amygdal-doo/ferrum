@@ -24,6 +24,8 @@ pub struct Config {
     pub show_indent_guides: bool,
     /// A minimap of the file at the right of the text.
     pub minimap: bool,
+    /// Who last changed the caret line, dimmed after its end (git blame).
+    pub inline_blame: bool,
     /// The path and the symbols at the caret above the editor.
     pub breadcrumbs: bool,
     /// The header lines of the scopes around the top line pinned at the
@@ -69,6 +71,12 @@ pub struct Config {
     /// Suggest completions while typing (language server results plus
     /// words from open files). Ctrl+Space always asks.
     pub autocomplete: bool,
+    /// AI Tab completions (ghost text from the ⌘K model after a pause in
+    /// typing). Unset: on when that model has an API key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_completion: Option<bool>,
+    /// Pause in typing, in milliseconds, before asking for an AI completion.
+    pub ai_completion_delay_ms: u64,
     /// Format with the language server when saving (`core:save`): on by
     /// default for Rust, Go, TypeScript and JavaScript when the server can
     /// format; `false` turns it off everywhere, `[languages.<id>]
@@ -91,6 +99,10 @@ pub struct Config {
     /// Seconds without output after which a running agent shows as
     /// "waiting for input".
     pub agent_idle_seconds: u64,
+    /// Zen mode (⌘K Z) hides the line numbers too.
+    pub zen_hide_line_numbers: bool,
+    /// Zen mode centres the text in a column of readable width.
+    pub zen_center_layout: bool,
 }
 
 /// `auto_save`: when edited files save by themselves.
@@ -198,6 +210,7 @@ impl Default for Config {
             show_line_numbers: true,
             show_indent_guides: true,
             minimap: true,
+            inline_blame: true,
             breadcrumbs: true,
             sticky_scroll: true,
             rulers: Vec::new(),
@@ -221,6 +234,8 @@ impl Default for Config {
             show_file_icons: true,
             terminal_shell: String::new(),
             autocomplete: true,
+            ai_completion: None,
+            ai_completion_delay_ms: crate::ai_complete::DEFAULT_DELAY_MS,
             format_on_save: true,
             format_on_type: false,
             inlay_hints: true,
@@ -229,6 +244,8 @@ impl Default for Config {
             lsp: LspConfig::default(),
             agents: Vec::new(),
             agent_idle_seconds: 5,
+            zen_hide_line_numbers: true,
+            zen_center_layout: true,
         }
     }
 }
@@ -244,6 +261,7 @@ const KNOWN_KEYS: &[&str] = &[
     "show_line_numbers",
     "show_indent_guides",
     "minimap",
+    "inline_blame",
     "breadcrumbs",
     "sticky_scroll",
     "rulers",
@@ -267,6 +285,8 @@ const KNOWN_KEYS: &[&str] = &[
     "show_file_icons",
     "terminal_shell",
     "autocomplete",
+    "ai_completion",
+    "ai_completion_delay_ms",
     "format_on_save",
     "format_on_type",
     "inlay_hints",
@@ -275,6 +295,8 @@ const KNOWN_KEYS: &[&str] = &[
     "lsp",
     "agents",
     "agent_idle_seconds",
+    "zen_hide_line_numbers",
+    "zen_center_layout",
 ];
 
 impl Config {
@@ -338,6 +360,13 @@ impl Config {
                 config.local_history_max_entries
             ));
             config.local_history_max_entries = config.local_history_max_entries.clamp(1, 1000);
+        }
+        if !(50..=5_000).contains(&config.ai_completion_delay_ms) {
+            warnings.push(format!(
+                "ai_completion_delay_ms {} out of range 50–5000",
+                config.ai_completion_delay_ms
+            ));
+            config.ai_completion_delay_ms = config.ai_completion_delay_ms.clamp(50, 5_000);
         }
         if !(6.0..=72.0).contains(&config.font_size) {
             warnings.push(format!("font_size {} out of range 6–72", config.font_size));
@@ -450,6 +479,8 @@ icon_theme = "ferrum"        # built-in icons, or a folder in icon-themes/
 show_file_icons = true
 terminal_shell = ""          # empty: your login shell ($SHELL)
 autocomplete = true          # suggestions while typing; Ctrl+Space always works
+# ai_completion = true       # AI Tab completions; unset: on when the ⌘K model has a key
+ai_completion_delay_ms = 300 # pause in typing before an AI completion is asked for
 format_on_save = true        # Rust, Go, TS/JS by default (if the server formats); per language below
 format_on_type = false       # let the language server format after `}`, `;`, Enter…
 inlay_hints = true           # parameter names / types from the language server ("Editor: Toggle Inlay Hints")
@@ -461,6 +492,7 @@ soft_wrap = false
 show_line_numbers = true
 show_indent_guides = true
 minimap = true               # a map of the file at the right ("Editor: Toggle Minimap")
+inline_blame = true          # author, date and summary of the caret line's last commit
 breadcrumbs = true           # path and symbols at the caret above the editor
 sticky_scroll = true         # pin the enclosing scopes' first lines while scrolling
 rulers = []                  # vertical lines at these columns, e.g. [80, 100]
@@ -482,6 +514,11 @@ auto_save_delay_ms = 1000    # pause after the last edit for "after_delay"
 hot_exit = true              # quit without asking; unsaved files come back next launch
 local_history = true         # a snapshot of every save ("Local History: Show")
 local_history_max_entries = 50
+
+# Zen mode (Cmd+K Z; Escape twice leaves it) hides the panes, tabs, status
+# bar and minimap.
+zen_hide_line_numbers = true
+zen_center_layout = true     # the text in a centred column
 
 # Per-language overrides (ids: rust javascript typescript tsx json toml yaml
 # markdown python go html css shell text). Keys: tab_size, soft_tabs,
@@ -626,6 +663,17 @@ mod tests {
         assert_eq!(config.tab_size, 16);
         assert_eq!(config.font_size, 6.0);
         assert_eq!(warnings.len(), 4);
+    }
+
+    #[test]
+    fn zen_keys_parse() {
+        let config = Config::default();
+        assert!(config.zen_hide_line_numbers && config.zen_center_layout);
+        let (config, warnings) =
+            Config::parse("zen_hide_line_numbers = false\nzen_center_layout = false")
+                .expect("valid");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!config.zen_hide_line_numbers && !config.zen_center_layout);
     }
 
     #[test]

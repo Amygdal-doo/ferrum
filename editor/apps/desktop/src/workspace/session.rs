@@ -307,7 +307,7 @@ fn pane_session(pane: &Pane, backups: &mut Option<&mut Backups>, cx: &App) -> Pa
                 path: viewer.read(cx).path.clone(),
                 ..TabSession::default()
             },
-            PaneItem::Preview(..) => continue,
+            PaneItem::Preview(..) | PaneItem::Diff(_) => continue,
         };
         if i == pane.active {
             active = tabs.len();

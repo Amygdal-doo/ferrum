@@ -39,6 +39,14 @@ const VIEW: &[Toggle] = &[
         set: |c, on| c.minimap = on,
     },
     Toggle {
+        key: "inline_blame",
+        title: "Inline blame",
+        detail: "Who last changed the caret line, when and why, dimmed after its end. \
+                 Hover it for the whole commit message.",
+        get: |c| c.inline_blame,
+        set: |c, on| c.inline_blame = on,
+    },
+    Toggle {
         key: "sticky_scroll",
         title: "Sticky scroll",
         detail: "Pin the first lines of the functions, classes and sections around the top \
@@ -168,6 +176,7 @@ impl SettingsPage for EditorPage {
             "wrap",
             "soft wrap",
             "minimap",
+            "blame",
             "sticky scroll",
             "breadcrumbs",
             "line numbers",

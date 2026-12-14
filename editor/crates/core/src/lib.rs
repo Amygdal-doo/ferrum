@@ -6,6 +6,7 @@
 //! and are unit-tested without GPUI.
 
 pub mod agents;
+pub mod ai_complete;
 pub mod bracket_pairs;
 pub mod buffer;
 pub mod cli;
@@ -21,12 +22,15 @@ pub mod find;
 pub mod folding;
 pub mod fuzzy;
 pub mod git;
+pub mod git_blame;
+pub mod git_hunks;
 pub mod highlight;
 pub mod history;
 pub mod icons;
 pub mod images;
 pub mod inline_edit;
 pub mod keymap;
+pub mod keymap_edit;
 pub mod language;
 pub mod local_history;
 pub mod lsp;
@@ -38,6 +42,7 @@ pub mod project_replace;
 pub mod project_search;
 pub mod selection;
 pub mod session;
+pub mod side_diff;
 pub mod snippets;
 pub mod symbols;
 pub mod tasks;

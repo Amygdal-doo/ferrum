@@ -44,6 +44,9 @@ impl EditorView {
         if self.inline_edit_command(name, window, cx) {
             return true;
         }
+        if self.ghost_command(name, cx) {
+            return true;
+        }
         if name == "editor:rename-symbol" {
             self.start_rename(window, cx);
             return true;
@@ -58,6 +61,9 @@ impl EditorView {
             return true;
         }
         if self.fold_command(name, cx) {
+            return true;
+        }
+        if self.hunk_command(name, cx) {
             return true;
         }
         let version = self.state.buffer().version();
@@ -160,7 +166,8 @@ impl EditorView {
             _ => return false,
         }
         self.marked_range = None;
-        if self.state.buffer().version() != version {
+        let edited = self.state.buffer().version() != version;
+        if edited {
             self.after_edit(cx);
         }
         if self.state.selections() != selections.as_slice() {
@@ -169,6 +176,7 @@ impl EditorView {
         if matches!(name, "editor:backspace" | "editor:delete-word-left") {
             self.refilter_completion(cx);
         }
+        self.ghost_after_command(name, edited, cx);
         if name == "editor:newline" && self.state.buffer().version() != version {
             self.format_on_type("\n", cx);
         }
