@@ -35,6 +35,8 @@ pub struct UserFiles {
     pub history_dir: PathBuf,
     /// Hot exit: unsaved buffers kept between launches.
     pub backups_dir: PathBuf,
+    /// Extensions (see `crate::extensions::store`); shared by profiles.
+    pub extensions_dir: PathBuf,
 }
 
 impl UserFiles {
@@ -54,6 +56,7 @@ impl UserFiles {
             profiles_dir: dir.join("profiles"),
             history_dir: dir.join("history"),
             backups_dir: dir.join("backups"),
+            extensions_dir: dir.join("extensions"),
             dir,
         }
     }

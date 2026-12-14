@@ -42,6 +42,8 @@ mod tests_debug_lldb;
 #[cfg(test)]
 mod tests_drop;
 #[cfg(test)]
+mod tests_extensions;
+#[cfg(test)]
 mod tests_git;
 #[cfg(test)]
 mod tests_history;

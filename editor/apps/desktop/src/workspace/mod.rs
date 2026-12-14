@@ -350,6 +350,26 @@ impl Workspace {
             handler(self, window, cx);
             return;
         }
+        // An extension's command runs built-in ones (never another
+        // extension's, so this cannot loop).
+        let run = cx
+            .global::<crate::settings::Settings>()
+            .extension_commands
+            .get(name)
+            .map(|c| c.run.clone());
+        if let Some(run) = run {
+            for target in run {
+                if cx
+                    .global::<crate::settings::Settings>()
+                    .extension_commands
+                    .get(&target)
+                    .is_none()
+                {
+                    self.run_command(&target, window, cx);
+                }
+            }
+            return;
+        }
         if name.starts_with("editor:") {
             if let Some(editor) = self.active_editor() {
                 if name == "editor:cancel" {

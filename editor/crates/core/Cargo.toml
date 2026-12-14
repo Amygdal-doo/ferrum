@@ -19,6 +19,8 @@ ignore.workspace = true
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
 resvg = { workspace = true, features = ["text", "system-fonts"] }
 regex.workspace = true
+# `version` / `ferrum` requirements in extension manifests.
+semver.workspace = true
 ropey.workspace = true
 serde.workspace = true
 serde_json.workspace = true

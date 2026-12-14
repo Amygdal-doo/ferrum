@@ -129,22 +129,36 @@ impl ThemeRegistry {
             .filter(|p| p.is_file() && is_theme_file(p))
             .collect();
         paths.sort();
-        for path in paths {
-            let label = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            match load_file(&path) {
+        let files: Vec<(String, PathBuf)> = paths
+            .into_iter()
+            .map(|path| {
+                let label = path
+                    .file_name()
+                    .map(|n| format!("themes/{}", n.to_string_lossy()))
+                    .unwrap_or_default();
+                (label, path)
+            })
+            .collect();
+        warnings.extend(registry.add_files(&files));
+        (registry, warnings)
+    }
+
+    /// Loads more theme files (an extension's); `label` prefixes each
+    /// file's warnings.
+    pub fn add_files(&mut self, files: &[(String, PathBuf)]) -> Vec<String> {
+        let mut warnings = Vec::new();
+        for (label, path) in files {
+            match load_file(path) {
                 Ok((theme, problems)) => {
-                    warnings.extend(problems.into_iter().map(|w| format!("themes/{label}: {w}")));
-                    if let Some(w) = registry.add(theme, path) {
-                        warnings.push(format!("themes/{label}: {w}"));
+                    warnings.extend(problems.into_iter().map(|w| format!("{label}: {w}")));
+                    if let Some(w) = self.add(theme, path.clone()) {
+                        warnings.push(format!("{label}: {w}"));
                     }
                 }
-                Err(error) => warnings.push(format!("themes/{label}: {error}")),
+                Err(error) => warnings.push(format!("{label}: {error}")),
             }
         }
-        (registry, warnings)
+        warnings
     }
 
     /// Adds a loaded theme. A name taken by another theme falls back to the
