@@ -3137,6 +3137,8 @@ dependencies = [
  "ferrumeditor-core",
  "ferrumeditor-jupyter",
  "ferrumeditor-notebook",
+ "ferrumeditor-remote",
+ "ferrumeditor-remote-server",
  "ferrumgit-domain",
  "ferrumgit-forge",
  "ferrumgit-ui",

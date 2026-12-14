@@ -56,6 +56,9 @@ tempfile.workspace = true
 image = { workspace = true, features = ["png", "jpeg"] }
 # Tokens for the CI tests' fake forge.
 ferrumgit-domain.workspace = true
+# A project opened through RemoteHost over the in-process loopback.
+ferrumeditor-remote.workspace = true
+ferrumeditor-remote-server.workspace = true
 
 [lints]
 workspace = true

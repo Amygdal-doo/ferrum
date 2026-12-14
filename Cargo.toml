@@ -152,6 +152,7 @@ ferrumeditor-core = { path = "editor/crates/core" }
 ferrumeditor-host = { path = "editor/crates/host" }
 ferrumeditor-remote-proto = { path = "editor/crates/remote-proto" }
 ferrumeditor-remote = { path = "editor/crates/remote" }
+ferrumeditor-remote-server = { path = "editor/apps/remote-server" }
 ferrumeditor-notebook = { path = "editor/crates/notebook" }
 ferrumeditor-jupyter = { path = "editor/crates/jupyter" }
 # Jupyter kernels: pure-Rust ZeroMQ (MIT). Never the LGPL libzmq binding `zmq`.
