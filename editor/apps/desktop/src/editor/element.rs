@@ -48,8 +48,12 @@ pub struct Frame {
     pub(super) cursors: Vec<PaintQuad>,
     pub(super) numbers: Vec<(ShapedLine, Point<Pixels>)>,
     pub(super) gutter_marks: Vec<PaintQuad>,
+    /// Text after line ends (inline blame).
+    pub(super) annotations: Vec<(ShapedLine, Point<Pixels>)>,
     /// The minimap strip (background, visible part, row blocks).
     pub(super) minimap: Vec<PaintQuad>,
+    /// AI completion ghost text at the caret.
+    ghost: Option<super::ghost::GhostPaint>,
     /// Sticky scroll's pinned header lines.
     pub(super) sticky: super::sticky::StickyFrame,
     scrollbar: Option<PaintQuad>,
@@ -176,8 +180,18 @@ impl Element for EditorElement {
                         eprintln!("ferrumeditor: failed to paint a line: {error:#}");
                     }
                 }
+                for (text, origin) in &frame.annotations {
+                    if let Err(error) =
+                        text.paint(*origin, line_height, TextAlign::Left, None, window, cx)
+                    {
+                        eprintln!("ferrumeditor: failed to paint an annotation: {error:#}");
+                    }
+                }
                 for quad in frame.foreground.drain(..) {
                     window.paint_quad(quad);
+                }
+                if let Some(ghost) = frame.ghost.take() {
+                    ghost.paint(line_height, window, cx);
                 }
                 if caret_on && focus_handle.is_focused(window) {
                     for quad in frame.cursors.drain(..) {
@@ -273,13 +287,13 @@ impl EditorView {
         let line_count = self.state.buffer().line_count();
         let digits = line_count.to_string().len().max(2) as f32;
         // Line numbers, then the fold lane next to the text.
-        let gutter_width = if self.show_line_numbers {
+        let gutter_width = if self.line_numbers_shown() {
             char_width * (digits + 1.) + px(16.)
         } else {
             px(14.)
         } + super::folding::FOLD_LANE;
         let text_left = bounds.left() + gutter_width + px(6.);
-        let minimap_width = if self.show_minimap {
+        let minimap_width = if self.minimap_shown() {
             super::minimap::MINIMAP_WIDTH
         } else {
             px(0.)
@@ -405,14 +419,18 @@ impl EditorView {
             cursors: Vec::new(),
             numbers: Vec::new(),
             gutter_marks: Vec::new(),
+            annotations: Vec::new(),
             minimap: Vec::new(),
+            ghost: None,
             sticky: Default::default(),
             scrollbar: None,
             layout,
         };
         self.decorate(&mut frame, style, &theme);
         self.rulers_and_whitespace(&mut frame, &theme);
+        frame.ghost = self.prepaint_ghost(&frame, style, &theme, window, cx);
         self.gutter(&mut frame, style, &theme, window);
+        self.paint_blame(&mut frame, style, &theme, window, cx);
         let sticky_rows = self.sticky_rows(first_row, visible.saturating_sub(1));
         if !sticky_rows.is_empty() {
             let text_right = bounds.right() - SCROLLBAR_WIDTH - minimap_width;
@@ -427,7 +445,7 @@ impl EditorView {
             );
             frame.layout.sticky_rows = sticky_rows;
         }
-        if self.show_minimap {
+        if self.minimap_shown() {
             let input = super::minimap::MinimapInput {
                 bounds: Bounds::new(
                     point(
@@ -521,7 +539,7 @@ impl EditorView {
                 layout.top = top;
                 out.rows.push(layout);
             }
-            if self.show_line_numbers {
+            if self.line_numbers_shown() {
                 let number: SharedString = (row + 1).to_string().into();
                 let run = TextRun {
                     len: number.len(),

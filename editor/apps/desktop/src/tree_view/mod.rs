@@ -52,6 +52,8 @@ pub enum TreeEvent {
         to_dir: PathBuf,
     },
     RevealInFinder(PathBuf),
+    /// Compare this file with the active one (side-by-side diff).
+    CompareWithActive(PathBuf),
 }
 
 /// A right-click menu open at `position` for `path`.
@@ -119,6 +121,11 @@ impl TreeView {
         self.rebuild(cx);
         self.scroll_to_selected();
         true
+    }
+
+    /// The selected entry (file or folder).
+    pub fn selected_path(&self) -> Option<&Path> {
+        self.selected.as_deref()
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {

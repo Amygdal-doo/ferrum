@@ -8,6 +8,7 @@ use ferrumeditor_core::session::SplitAxis;
 
 use super::Workspace;
 use super::tabs::DraggedTab;
+use crate::diff_view::DiffView;
 use crate::editor::{EditorEvent, EditorView};
 use crate::file_viewer::{FileViewer, FileViewerEvent};
 use crate::markdown_preview::MarkdownPreview;
@@ -19,6 +20,8 @@ pub enum PaneItem {
     Preview(Entity<MarkdownPreview>, Entity<EditorView>),
     /// An image, or another file that is not text.
     Viewer(Entity<FileViewer>),
+    /// A read-only side-by-side diff (Compare with HEAD / two files).
+    Diff(Entity<DiffView>),
 }
 
 impl PaneItem {
@@ -28,7 +31,7 @@ impl PaneItem {
         match self {
             PaneItem::Editor(editor) => Some(editor.clone()),
             PaneItem::Preview(_, source) => Some(source.clone()),
-            PaneItem::Viewer(_) => None,
+            PaneItem::Viewer(_) | PaneItem::Diff(_) => None,
         }
     }
 
@@ -36,7 +39,7 @@ impl PaneItem {
     pub fn path(&self, cx: &App) -> Option<std::path::PathBuf> {
         match self {
             PaneItem::Editor(editor) => editor.read(cx).path.clone(),
-            PaneItem::Preview(..) => None,
+            PaneItem::Preview(..) | PaneItem::Diff(_) => None,
             PaneItem::Viewer(viewer) => Some(viewer.read(cx).path.clone()),
         }
     }
@@ -46,6 +49,7 @@ impl PaneItem {
             PaneItem::Editor(e) => e.entity_id(),
             PaneItem::Preview(p, _) => p.entity_id(),
             PaneItem::Viewer(v) => v.entity_id(),
+            PaneItem::Diff(d) => d.entity_id(),
         }
     }
 }
@@ -163,7 +167,7 @@ impl Workspace {
                     self.sync_debug_marks_for(editor, cx);
                 }
                 PaneItem::Viewer(viewer) => self.watch_viewer(viewer, window, cx),
-                PaneItem::Preview(..) => {}
+                PaneItem::Preview(..) | PaneItem::Diff(_) => {}
             }
         }
         self.focus_active(window, cx);
@@ -200,6 +204,8 @@ impl Workspace {
                         | EditorEvent::PreviewEdit { .. }
                         | EditorEvent::References { .. }
                         | EditorEvent::CodeActions(_)
+                        | EditorEvent::Peek { .. }
+                        | EditorEvent::Hierarchy { .. }
                 ) {
                     this.on_editor_lsp_event(editor, event, window, cx);
                     return;
@@ -255,6 +261,7 @@ impl Workspace {
             Some(PaneItem::Editor(editor)) => editor.update(cx, |e, cx| e.focus(window, cx)),
             Some(PaneItem::Preview(preview, _)) => window.focus(&preview.focus_handle(cx), cx),
             Some(PaneItem::Viewer(viewer)) => window.focus(&viewer.focus_handle(cx), cx),
+            Some(PaneItem::Diff(diff)) => window.focus(&diff.focus_handle(cx), cx),
             None => window.focus(&self.focus_handle, cx),
         }
         self.sync_tree_selection(cx);
@@ -433,6 +440,7 @@ impl Workspace {
                         let editor = editor.read(cx);
                         (editor.is_dirty(), editor.path.clone())
                     }
+                    PaneItem::Diff(diff) => (false, diff.read(cx).icon_path()),
                     PaneItem::Preview(..) => (false, None),
                     PaneItem::Viewer(viewer) => (false, Some(viewer.read(cx).path.clone())),
                 };
@@ -580,6 +588,7 @@ impl Workspace {
             Some(PaneItem::Editor(editor)) => editor.clone().into_any_element(),
             Some(PaneItem::Preview(preview, _)) => preview.clone().into_any_element(),
             Some(PaneItem::Viewer(viewer)) => viewer.clone().into_any_element(),
+            Some(PaneItem::Diff(diff)) => diff.clone().into_any_element(),
             None => empty_state(
                 "No open files",
                 "⌘P to find a file · ⌘⇧P for commands · ⌘N for a new file",

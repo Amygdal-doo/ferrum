@@ -524,6 +524,11 @@ fn initialize_params(root: &Path, initialization_options: Option<Value>) -> Valu
                     "hierarchicalDocumentSymbolSupport": true,
                     "symbolKind": { "valueSet": (1..=26).collect::<Vec<u32>>() },
                 },
+                // Navigation II: implementations, type definitions, hierarchies.
+                "implementation": { "linkSupport": true },
+                "typeDefinition": { "linkSupport": true },
+                "callHierarchy": { "dynamicRegistration": false },
+                "typeHierarchy": { "dynamicRegistration": false },
                 "rename": { "prepareSupport": true, "honorsChangeAnnotations": false },
                 "codeAction": {
                     "codeActionLiteralSupport": {
@@ -748,6 +753,10 @@ mod tests {
         assert!(caps["textDocument"]["rangeFormatting"].is_object());
         assert!(caps["textDocument"]["onTypeFormatting"].is_object());
         assert_eq!(caps["workspace"]["inlayHint"]["refreshSupport"], true);
+        assert_eq!(caps["textDocument"]["implementation"]["linkSupport"], true);
+        assert_eq!(caps["textDocument"]["typeDefinition"]["linkSupport"], true);
+        assert!(caps["textDocument"]["callHierarchy"].is_object());
+        assert!(caps["textDocument"]["typeHierarchy"].is_object());
     }
 
     #[test]

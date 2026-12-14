@@ -5,15 +5,18 @@ mod actions;
 mod app_info;
 mod ci;
 mod debug;
+mod diff_view;
 mod editor;
 mod file_icons;
 mod file_viewer;
 mod find_bar;
 mod instance;
+mod keymap_page;
 mod logs;
 mod lsp_store;
 mod markdown_preview;
 mod picker;
+mod problems_panel;
 mod project_find;
 mod registry;
 mod settings;
@@ -27,6 +30,8 @@ mod workspace;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_ai_complete;
+#[cfg(test)]
 mod tests_ci;
 #[cfg(test)]
 mod tests_debug;
@@ -34,6 +39,8 @@ mod tests_debug;
 mod tests_debug_lldb;
 #[cfg(test)]
 mod tests_drop;
+#[cfg(test)]
+mod tests_git;
 #[cfg(test)]
 mod tests_history;
 #[cfg(test)]
@@ -44,6 +51,8 @@ mod tests_logs;
 mod tests_lsp;
 #[cfg(test)]
 mod tests_lsp_assist;
+#[cfg(test)]
+mod tests_lsp_nav;
 #[cfg(test)]
 mod tests_project;
 #[cfg(test)]
@@ -66,6 +75,8 @@ mod tests_view;
 mod tests_viewer;
 #[cfg(test)]
 mod tests_windows;
+#[cfg(test)]
+mod tests_workbench;
 
 use ferrum_ui::AppConfig;
 use ferrumeditor_core::cli::{self, CliAction};

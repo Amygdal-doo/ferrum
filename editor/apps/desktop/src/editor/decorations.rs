@@ -245,7 +245,7 @@ impl EditorView {
         let head_row = self.state.buffer().row_of(self.state.primary().head);
         let normal = ui(theme, "line_number");
         let active = ui(theme, "line_number_active");
-        if self.show_line_numbers {
+        if self.line_numbers_shown() {
             for row in layout.rows.iter().filter(|r| r.segment.start == 0) {
                 let text: SharedString = (row.buffer_row + 1).to_string().into();
                 let color = if row.buffer_row == head_row {

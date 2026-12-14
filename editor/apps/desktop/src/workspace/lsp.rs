@@ -88,6 +88,16 @@ impl Workspace {
                 symbol,
             } => self.show_references(locations, *encoding, symbol, cx),
             EditorEvent::CodeActions(actions) => self.pick_code_action(editor, actions, window, cx),
+            EditorEvent::Peek {
+                locations,
+                encoding,
+                title,
+            } => self.show_peek(editor, locations, *encoding, title, cx),
+            EditorEvent::Hierarchy {
+                kind,
+                items,
+                encoding,
+            } => self.show_hierarchy(editor, *kind, items, *encoding, window, cx),
             _ => {}
         }
     }
@@ -101,7 +111,7 @@ impl Workspace {
             .to_string()
     }
 
-    fn navigate(
+    pub(super) fn navigate(
         &mut self,
         locations: &[Location],
         encoding: PositionEncoding,
@@ -337,6 +347,7 @@ impl Workspace {
             out.push(
                 h_flex()
                     .id("problem-counts")
+                    .debug_selector(|| "status-problem-counts".into())
                     .gap_1()
                     .cursor_pointer()
                     .child(Icon::new(IconName::XCircle).size(IconSize::XSmall).color(
@@ -355,9 +366,12 @@ impl Workspace {
                         },
                     ))
                     .child(Label::new(warnings.to_string()).size(LabelSize::Small))
-                    .tooltip(Tooltip::text("Problems (Ctrl+Shift+M)"))
+                    .tooltip(Tooltip::text(format!(
+                        "Problems pane{}",
+                        crate::workspace::top_bar::shortcut("problems:toggle-panel", cx)
+                    )))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.run_command("problems:show", window, cx)
+                        this.run_command("problems:toggle-panel", window, cx)
                     }))
                     .into_any_element(),
             );

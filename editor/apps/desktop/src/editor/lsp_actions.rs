@@ -53,6 +53,8 @@ pub struct LspActions {
     action_task: Option<Task<()>>,
     format_task: Option<Task<()>>,
     signature_task: Option<Task<()>>,
+    /// Implementation / type definition / peek / hierarchy requests.
+    pub nav: super::lsp_nav::LspNav,
 }
 
 impl EditorView {
@@ -268,7 +270,7 @@ impl EditorView {
 
     // ----- References -----------------------------------------------------------
 
-    /// Shift+F12: every reference to the symbol, listed by the workspace.
+    /// Alt+Shift+F12: every reference to the symbol, listed by the workspace.
     pub(super) fn find_references(&mut self, cx: &mut Context<Self>) {
         if !self.ready_for("referencesProvider", "find references", cx) {
             return;

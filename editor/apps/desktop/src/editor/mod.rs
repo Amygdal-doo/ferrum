@@ -3,12 +3,15 @@
 //! matches. Rendering lives in `element`, input in `input`, command
 //! dispatch in `commands`, background work in `background`, find support
 //! in `search`, code folding in `folding`, the minimap in `minimap`,
-//! rulers and whitespace marks in `marks`, ⌘K agent edits in `inline_edit`; language server
-//! features in `lsp`, `lsp_actions`, `completion`, `popups`, `lsp_decor` (inlay hints),
+//! rulers and whitespace marks in `marks`, ⌘K agent edits in `inline_edit`, AI Tab
+//! completions in `ghost`; language server
+//! features in `lsp`, `lsp_actions`, `lsp_nav` and `peek`
+//! (implementation, peek, hierarchies), `completion`, `popups`, `lsp_decor` (inlay hints),
 //! `semantic` (semantic tokens) and `lsp_assist` (lightbulb, symbol highlights, format
 //! selection and on type); the file's symbols in `symbols`, sticky scroll in `sticky`.
 
 mod background;
+mod blame;
 mod blink;
 mod brackets;
 mod commands;
@@ -16,7 +19,9 @@ mod completion;
 mod decorations;
 mod element;
 mod folding;
+mod ghost;
 mod history;
+mod hunks;
 mod inline_edit;
 mod input;
 mod layout;
@@ -24,8 +29,10 @@ mod lsp;
 mod lsp_actions;
 mod lsp_assist;
 mod lsp_decor;
+mod lsp_nav;
 mod marks;
 mod minimap;
+mod peek;
 mod popups;
 mod search;
 mod semantic;
@@ -52,6 +59,9 @@ use gpui::{
 
 #[cfg(test)]
 pub use blink::BLINK_INTERVAL;
+#[cfg(test)]
+pub use ghost::AiCompletionSource;
+pub use ghost::{ai_completions_enabled, toggle_ai_completions};
 pub use history::{SnapshotOf, local_history};
 #[cfg(test)]
 pub use inline_edit::InlineModels;
@@ -112,6 +122,19 @@ pub enum EditorEvent {
     RestoreSnapshot,
     /// The file's symbols changed (breadcrumbs and outline redraw).
     SymbolsChanged,
+    /// Peek Definition / References found these places: the workspace
+    /// reads their snippets and calls `show_peek`.
+    Peek {
+        locations: Vec<ferrumeditor_core::lsp::Location>,
+        encoding: ferrumeditor_core::lsp::PositionEncoding,
+        title: String,
+    },
+    /// The call / type hierarchy roots at the caret, for the panel.
+    Hierarchy {
+        kind: ferrumeditor_core::lsp::hierarchy::HierarchyKind,
+        items: Vec<ferrumeditor_core::lsp::hierarchy::HierarchyItem>,
+        encoding: ferrumeditor_core::lsp::PositionEncoding,
+    },
 }
 
 /// A breakpoint in the gutter: 0-based line, verified by the adapter
@@ -159,6 +182,8 @@ pub struct EditorView {
     pub show_line_numbers: bool,
     pub show_indent_guides: bool,
     pub show_minimap: bool,
+    /// Zen mode: `Some(hide line numbers)`; the minimap hides too.
+    pub zen: Option<bool>,
     pub show_sticky_scroll: bool,
     /// Ruler columns and whitespace marks (config, per language and project).
     pub rulers: Vec<usize>,
@@ -185,6 +210,8 @@ pub struct EditorView {
     git_marks: Arc<Vec<(usize, LineMark)>>,
     git_version: Option<u64>,
     git_task: Option<Task<()>>,
+    /// Hunks, the hunk popover and inline blame.
+    git_ui: hunks::GitUi,
     pub search: SearchState,
     marked_range: Option<Range<usize>>,
     drag: Option<DragState>,
@@ -205,6 +232,8 @@ pub struct EditorView {
     completion_task: Option<Task<()>>,
     /// The ⌘K agent edit: its prompt, then its answer under review.
     inline: Option<inline_edit::InlineEdit>,
+    /// The AI Tab completion shown as ghost text, and its request.
+    ghost: ghost::Ghost,
     pub debug_marks: DebugMarks,
     /// Set on a read-only local history snapshot view.
     pub snapshot: Option<SnapshotOf>,
@@ -275,6 +304,7 @@ impl EditorView {
             show_line_numbers: config.show_line_numbers,
             show_indent_guides: config.show_indent_guides,
             show_minimap: config.minimap,
+            zen: None,
             show_sticky_scroll: config.sticky_scroll,
             rulers: config.rulers_for(language),
             render_whitespace: config.render_whitespace,
@@ -296,6 +326,7 @@ impl EditorView {
             git_marks: Arc::default(),
             git_version: None,
             git_task: None,
+            git_ui: hunks::GitUi::default(),
             search: SearchState::default(),
             marked_range: None,
             drag: None,
@@ -312,6 +343,7 @@ impl EditorView {
             completion: None,
             completion_task: None,
             inline: None,
+            ghost: ghost::Ghost::default(),
             debug_marks: DebugMarks::default(),
             snapshot: None,
             auto_save_task: None,
@@ -367,6 +399,7 @@ impl EditorView {
         self.render_whitespace = config.render_whitespace;
         self.show_bracket_colors = config.bracket_pair_colorization;
         self.apply_inlay_setting(cx);
+        self.sync_blame_setting(cx);
         if self.blink.focused {
             self.pause_blink(cx);
         }
@@ -550,6 +583,16 @@ impl EditorView {
         self.state
             .buffer()
             .offset_to_point(self.state.primary().head)
+    }
+
+    /// The minimap is drawn (never in Zen mode).
+    pub fn minimap_shown(&self) -> bool {
+        self.show_minimap && self.zen.is_none()
+    }
+
+    /// Line numbers are drawn (Zen mode may hide them).
+    pub fn line_numbers_shown(&self) -> bool {
+        self.show_line_numbers && self.zen != Some(true)
     }
 }
 
