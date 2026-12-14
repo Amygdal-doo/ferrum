@@ -55,6 +55,7 @@ use ferrumeditor_core::files::{DiskStamp, LineEnding, LoadedFile, SaveOptions};
 use ferrumeditor_core::folding::{FoldRegion, Folds};
 use ferrumeditor_core::git::LineMark;
 use ferrumeditor_core::highlight::HighlightSpan;
+use ferrumeditor_core::host::{Host, LocalHost};
 use ferrumeditor_core::language::Language;
 use gpui::{
     App, Context, CursorStyle, EventEmitter, FocusHandle, Focusable, IntoElement, MouseButton,
@@ -250,6 +251,9 @@ pub struct EditorView {
     /// Embedded in another view (a notebook cell): no vertical scroll of
     /// its own, as tall as its text (see [`Self::content_height`]).
     pub embedded: bool,
+    /// The machine the file lives on: it is read, saved, stamped and run
+    /// through git there.
+    pub(crate) host: Arc<dyn Host>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -257,6 +261,17 @@ impl EventEmitter<EditorEvent> for EditorView {}
 
 impl EditorView {
     pub fn new(
+        text: &str,
+        path: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::new_on(Arc::new(LocalHost), text, path, window, cx)
+    }
+
+    /// [`Self::new`] for a file on `host`.
+    pub fn new_on(
+        host: Arc<dyn Host>,
         text: &str,
         path: Option<PathBuf>,
         window: &mut Window,
@@ -302,7 +317,10 @@ impl EditorView {
         let settings = cx.global::<Settings>();
         let config = settings.config_for(path.as_deref());
         let state = EditorState::new(text, language, config.edit_settings(language));
-        let git_repo = path.as_deref().and_then(ferrumeditor_core::git::repo_root);
+        // On the UI thread, as always: a few `exists` calls up the folders.
+        let git_repo = path
+            .as_deref()
+            .and_then(|p| ferrumeditor_core::git::repo_root_with(host.fs(), p));
         let mut this = Self {
             state,
             path,
@@ -361,6 +379,7 @@ impl EditorView {
             snapshot: None,
             auto_save_task: None,
             embedded: false,
+            host,
             _subscriptions: subscriptions,
         };
         this.refresh_disk_stamp();
@@ -370,14 +389,15 @@ impl EditorView {
         this
     }
 
-    /// Opens a loaded file.
-    pub fn from_file(
+    /// Opens a file loaded from `host`.
+    pub fn from_file_on(
+        host: Arc<dyn Host>,
         file: LoadedFile,
         path: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut this = Self::new(&file.text, Some(path), window, cx);
+        let mut this = Self::new_on(host, &file.text, Some(path), window, cx);
         this.line_ending = file.line_ending;
         this.bom = file.bom;
         this
@@ -474,7 +494,7 @@ impl EditorView {
             .or_else(|| self.path.clone())
             .ok_or_else(|| anyhow::anyhow!("no path"))?;
         let bytes = ferrumeditor_core::files::encode(&self.state.text(), self.save_options(cx));
-        ferrumeditor_core::files::write_atomic(&path, &bytes)?;
+        ferrumeditor_core::files::write_atomic_with(self.host.fs(), &path, &bytes)?;
         self.record_history(&path, bytes.clone(), cx);
         let renamed = self.path.as_deref() != Some(path.as_path());
         if renamed {
@@ -488,7 +508,7 @@ impl EditorView {
             self.git_repo = self
                 .path
                 .as_deref()
-                .and_then(ferrumeditor_core::git::repo_root);
+                .and_then(|p| ferrumeditor_core::git::repo_root_with(self.host.fs(), p));
             self.set_language(language, cx);
             self.attach_lsp(cx);
         }
@@ -512,7 +532,7 @@ impl EditorView {
     pub fn moved_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.detach_lsp(cx);
         let language = Language::detect(&path, &self.state.buffer().line(0));
-        self.git_repo = ferrumeditor_core::git::repo_root(&path);
+        self.git_repo = ferrumeditor_core::git::repo_root_with(self.host.fs(), &path);
         self.path = Some(path);
         self.refresh_disk_stamp();
         let same_language = self.state.language == language;
@@ -528,7 +548,7 @@ impl EditorView {
         self.disk_stamp = self
             .path
             .as_deref()
-            .and_then(ferrumeditor_core::files::disk_stamp);
+            .and_then(|p| ferrumeditor_core::files::disk_stamp_with(self.host.fs(), p));
     }
 
     /// Replaces the buffer with the file's current contents (undoable).
@@ -536,7 +556,7 @@ impl EditorView {
         let Some(path) = self.path.clone() else {
             return Ok(());
         };
-        let file = ferrumeditor_core::files::load(&path)?;
+        let file = ferrumeditor_core::files::load_with(self.host.fs(), &path)?;
         self.line_ending = file.line_ending;
         self.bom = file.bom;
         self.state.set_text_preserving(&file.text);

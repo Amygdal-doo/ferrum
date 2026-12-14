@@ -288,10 +288,13 @@ impl Workspace {
                         let Some(text) = unsaved.as_deref() else {
                             continue;
                         };
-                        let editor = cx.new(|cx| EditorView::new(text, None, window, cx));
+                        let editor = {
+                            let host = self.host.clone();
+                            cx.new(|cx| EditorView::new_on(host, text, None, window, cx))
+                        };
                         self.add_item(PaneItem::Editor(editor.clone()), window, cx);
                         Some(editor)
-                    } else if tab.path.is_file() || unsaved.is_some() {
+                    } else if self.host.fs().is_file(&tab.path) || unsaved.is_some() {
                         self.open_file(&tab.path, window, cx)
                     } else {
                         None

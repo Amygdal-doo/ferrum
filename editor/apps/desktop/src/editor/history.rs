@@ -137,7 +137,7 @@ impl EditorView {
         if self.read_only() || !self.is_dirty() {
             return;
         }
-        let on_disk = ferrumeditor_core::files::disk_stamp(&path);
+        let on_disk = ferrumeditor_core::files::disk_stamp_with(self.host.fs(), &path);
         if on_disk.is_some() && on_disk != self.disk_stamp {
             return;
         }
