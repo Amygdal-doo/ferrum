@@ -217,13 +217,13 @@ impl EditorView {
         let line_count = self.state.buffer().line_count();
         let digits = line_count.to_string().len().max(2) as f32;
         // Line numbers, then the fold lane next to the text.
-        let gutter_width = if self.show_line_numbers {
+        let gutter_width = if self.line_numbers_shown() {
             char_width * (digits + 1.) + px(16.)
         } else {
             px(14.)
         } + super::folding::FOLD_LANE;
         let text_left = bounds.left() + gutter_width + px(6.);
-        let minimap_width = if self.show_minimap {
+        let minimap_width = if self.minimap_shown() {
             super::minimap::MINIMAP_WIDTH
         } else {
             px(0.)
@@ -338,7 +338,7 @@ impl EditorView {
         };
         self.decorate(&mut frame, style, &theme);
         self.gutter(&mut frame, style, &theme, window);
-        if self.show_minimap {
+        if self.minimap_shown() {
             let input = super::minimap::MinimapInput {
                 bounds: Bounds::new(
                     point(

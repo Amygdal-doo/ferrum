@@ -129,6 +129,8 @@ pub struct EditorView {
     pub show_line_numbers: bool,
     pub show_indent_guides: bool,
     pub show_minimap: bool,
+    /// Zen mode: `Some(hide line numbers)`; the minimap hides too.
+    pub zen: Option<bool>,
     /// A click in the minimap is being dragged.
     minimap_drag: bool,
     scroll_y: Pixels,
@@ -213,6 +215,7 @@ impl EditorView {
             show_line_numbers: config.show_line_numbers,
             show_indent_guides: config.show_indent_guides,
             show_minimap: config.minimap,
+            zen: None,
             minimap_drag: false,
             scroll_y: px(0.),
             scroll_x: px(0.),
@@ -450,6 +453,16 @@ impl EditorView {
         self.state
             .buffer()
             .offset_to_point(self.state.primary().head)
+    }
+
+    /// The minimap is drawn (never in Zen mode).
+    pub fn minimap_shown(&self) -> bool {
+        self.show_minimap && self.zen.is_none()
+    }
+
+    /// Line numbers are drawn (Zen mode may hide them).
+    pub fn line_numbers_shown(&self) -> bool {
+        self.show_line_numbers && self.zen != Some(true)
     }
 }
 

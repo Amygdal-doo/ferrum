@@ -20,6 +20,10 @@ pub const RELEASES: &[Release] = &[Release {
             "Activity in the terminal",
             "The terminal's Activity toggle shows the machine (CPU per core, memory, disks, network), what each terminal uses, and the tokens Claude Code, Codex, Gemini CLI and opencode used today, this week or this month.",
         ),
+        Highlight::new(
+            "Problems pane, Zen mode and Keyboard Shortcuts",
+            "⇧⌘M opens every problem grouped by file, with severity and text filters. ⌘K Z hides everything but the text (Escape twice to leave). ⌘K ⌘S edits key bindings in a searchable table: record new keys, remove or reset them, and see which commands clash.",
+        ),
     ],
     fixed: &[],
 }];

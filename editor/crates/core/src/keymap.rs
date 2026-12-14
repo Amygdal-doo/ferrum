@@ -128,7 +128,7 @@ pub fn normalize_keys(keys: &str) -> Result<String, String> {
 }
 
 /// `cmd` → `ctrl` for Linux / Windows.
-fn for_platform(keys: &str, mac: bool) -> Option<String> {
+pub(crate) fn for_platform(keys: &str, mac: bool) -> Option<String> {
     if mac {
         return Some(keys.to_string());
     }

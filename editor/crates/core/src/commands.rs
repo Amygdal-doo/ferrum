@@ -88,7 +88,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     // file is ⌥⌘,.
     ("application:open-settings", W, &["cmd-,"]),
     ("application:open-config", W, &["cmd-alt-,"]),
-    ("application:open-keymap", W, &[]),
+    ("application:open-keymap", W, &["cmd-k cmd-s"]),
     ("application:open-snippets", W, &[]),
     ("application:open-theme", W, &[]),
     ("application:about", W, &[]),
@@ -135,7 +135,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("search-everywhere:toggle", W, &[]),
     // The bottom panel find in files used before the modal (references too).
     ("find-in-files:show-panel", W, &[]),
-    ("markdown-preview:toggle", W, &["cmd-shift-m"]),
+    ("markdown-preview:toggle", W, &["cmd-shift-v"]),
     // Tool panes inside the window (Git, Agent, Term, CI, Logs, Debug)
     ("git:toggle-view", W, &["cmd-alt-g"]),
     ("git:show-panel", W, &["ctrl-shift-g"]),
@@ -201,6 +201,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:toggle-line-numbers", W, &[]),
     ("editor:toggle-indent-guides", W, &[]),
     ("editor:toggle-minimap", W, &[]),
+    // Workbench views: the Problems pane, Zen mode, the keymap file
+    // (application:open-keymap opens the Keyboard Shortcuts editor).
+    ("problems:toggle-panel", W, &["cmd-shift-m"]),
+    ("zen-mode:toggle", W, &["cmd-k z"]),
+    ("application:open-keymap-file", W, &[]),
     // Editing
     ("editor:undo", E, &["cmd-z"]),
     ("editor:redo", E, &["cmd-shift-z", "cmd-y"]),

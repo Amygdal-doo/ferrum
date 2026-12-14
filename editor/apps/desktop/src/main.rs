@@ -10,10 +10,12 @@ mod file_icons;
 mod file_viewer;
 mod find_bar;
 mod instance;
+mod keymap_page;
 mod logs;
 mod lsp_store;
 mod markdown_preview;
 mod picker;
+mod problems_panel;
 mod project_find;
 mod registry;
 mod settings;
@@ -50,6 +52,8 @@ mod tests_view;
 mod tests_viewer;
 #[cfg(test)]
 mod tests_windows;
+#[cfg(test)]
+mod tests_workbench;
 
 use ferrum_ui::AppConfig;
 use ferrumeditor_core::cli::{self, CliAction};

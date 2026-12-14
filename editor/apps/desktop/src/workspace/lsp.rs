@@ -24,7 +24,11 @@ pub struct NavEntry {
 }
 
 /// Picker payload for a file position: "path\tline\tcharacter\tencoding".
-fn location_payload(path: &Path, position: Position, encoding: PositionEncoding) -> String {
+pub(super) fn location_payload(
+    path: &Path,
+    position: Position,
+    encoding: PositionEncoding,
+) -> String {
     let units = match encoding {
         PositionEncoding::Utf8 => 8,
         PositionEncoding::Utf16 => 16,
@@ -328,6 +332,7 @@ impl Workspace {
             out.push(
                 h_flex()
                     .id("problem-counts")
+                    .debug_selector(|| "status-problem-counts".into())
                     .gap_1()
                     .cursor_pointer()
                     .child(Icon::new(IconName::XCircle).size(IconSize::XSmall).color(
@@ -346,9 +351,12 @@ impl Workspace {
                         },
                     ))
                     .child(Label::new(warnings.to_string()).size(LabelSize::Small))
-                    .tooltip(Tooltip::text("Problems (Ctrl+Shift+M)"))
+                    .tooltip(Tooltip::text(format!(
+                        "Problems pane{}",
+                        crate::workspace::top_bar::shortcut("problems:toggle-panel", cx)
+                    )))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.run_command("problems:show", window, cx)
+                        this.run_command("problems:toggle-panel", window, cx)
                     }))
                     .into_any_element(),
             );

@@ -25,6 +25,7 @@ pub mod icons;
 pub mod images;
 pub mod inline_edit;
 pub mod keymap;
+pub mod keymap_edit;
 pub mod language;
 pub mod lsp;
 pub mod markdown;
