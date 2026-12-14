@@ -335,6 +335,44 @@ impl Workspace {
         out
     }
 
+    /// The active pane's active item, if it is a notebook.
+    pub fn active_notebook(&self) -> Option<Entity<crate::notebook::NotebookView>> {
+        match self.panes.get(self.active_pane)?.active_item()? {
+            PaneItem::Notebook(notebook) => Some(notebook.clone()),
+            _ => None,
+        }
+    }
+
+    /// Every open notebook, without duplicates.
+    pub fn all_notebooks(&self) -> Vec<Entity<crate::notebook::NotebookView>> {
+        let mut out: Vec<Entity<crate::notebook::NotebookView>> = Vec::new();
+        for pane in &self.panes {
+            for item in &pane.items {
+                if let PaneItem::Notebook(notebook) = item
+                    && !out.contains(notebook)
+                {
+                    out.push(notebook.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Runs a `notebook:*` command on the active notebook.
+    pub fn run_notebook_command(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.active_notebook() {
+            Some(notebook) => {
+                notebook.update(cx, |n, cx| n.run_command(name, window, cx));
+            }
+            None => self.info("Open a notebook (.ipynb) first", cx),
+        }
+    }
+
     /// Every open editor, across panes, without duplicates.
     pub fn all_editors(&self) -> Vec<Entity<EditorView>> {
         let mut out: Vec<Entity<EditorView>> = Vec::new();

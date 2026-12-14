@@ -10,6 +10,14 @@ pub const RELEASES: &[Release] = &[
         date: "Dec 14",
         highlights: &[
             Highlight::new(
+                "Run notebook cells",
+                "Notebooks run on a Jupyter kernel (the one the notebook names, or pick one): Shift-Enter runs a cell and moves on, ⌘Enter runs it in place, and the toolbar has Run All, Interrupt, Restart and Clear Outputs with the kernel's state. Outputs are saved with the notebook.",
+            ),
+            Highlight::new(
+                "Jupyter notebooks",
+                "Open an .ipynb and its cells are editors in the notebook's language, Markdown cells render (double-click or Enter to edit) and outputs show under them: coloured text, images and errors. Add, delete, move and retype cells; saving keeps every byte you did not change.",
+            ),
+            Highlight::new(
                 "Profiles",
                 "Keep separate settings, key bindings, snippets and theme overrides for work, teaching or streaming. Profiles: Switch… changes them in every window and the status bar names the active one; make profiles empty or from the current one, export and import them as .ferrum-profile files, or bring your VS Code profiles over.",
             ),

@@ -12,6 +12,7 @@ use crate::diff_view::DiffView;
 use crate::editor::{EditorEvent, EditorView};
 use crate::file_viewer::{FileViewer, FileViewerEvent};
 use crate::markdown_preview::MarkdownPreview;
+use crate::notebook::{NotebookEvent, NotebookView};
 
 #[derive(Clone)]
 pub enum PaneItem {
@@ -22,6 +23,8 @@ pub enum PaneItem {
     Viewer(Entity<FileViewer>),
     /// A read-only side-by-side diff (Compare with HEAD / two files).
     Diff(Entity<DiffView>),
+    /// A Jupyter notebook (`.ipynb`).
+    Notebook(Entity<NotebookView>),
 }
 
 impl PaneItem {
@@ -31,7 +34,7 @@ impl PaneItem {
         match self {
             PaneItem::Editor(editor) => Some(editor.clone()),
             PaneItem::Preview(_, source) => Some(source.clone()),
-            PaneItem::Viewer(_) | PaneItem::Diff(_) => None,
+            PaneItem::Viewer(_) | PaneItem::Diff(_) | PaneItem::Notebook(_) => None,
         }
     }
 
@@ -41,6 +44,7 @@ impl PaneItem {
             PaneItem::Editor(editor) => editor.read(cx).path.clone(),
             PaneItem::Preview(..) | PaneItem::Diff(_) => None,
             PaneItem::Viewer(viewer) => Some(viewer.read(cx).path.clone()),
+            PaneItem::Notebook(notebook) => Some(notebook.read(cx).path.clone()),
         }
     }
 
@@ -50,6 +54,7 @@ impl PaneItem {
             PaneItem::Preview(p, _) => p.entity_id(),
             PaneItem::Viewer(v) => v.entity_id(),
             PaneItem::Diff(d) => d.entity_id(),
+            PaneItem::Notebook(n) => n.entity_id(),
         }
     }
 }
@@ -167,6 +172,7 @@ impl Workspace {
                     self.sync_debug_marks_for(editor, cx);
                 }
                 PaneItem::Viewer(viewer) => self.watch_viewer(viewer, window, cx),
+                PaneItem::Notebook(notebook) => self.watch_notebook(notebook, window, cx),
                 PaneItem::Preview(..) | PaneItem::Diff(_) => {}
             }
         }
@@ -252,6 +258,43 @@ impl Workspace {
         self._subscriptions.push(subscription);
     }
 
+    fn watch_notebook(
+        &mut self,
+        notebook: &Entity<NotebookView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let subscription = cx.subscribe_in(
+            notebook,
+            window,
+            |this: &mut Self, notebook, event: &NotebookEvent, _, cx| {
+                match event {
+                    NotebookEvent::Focused => {
+                        if let Some((pane, index)) = this.locate_item(notebook.entity_id()) {
+                            this.active_pane = pane;
+                            this.panes[pane].active = index;
+                            this.sync_tree_selection(cx);
+                        }
+                    }
+                    NotebookEvent::Notice(message) => this.info(message.clone(), cx),
+                    NotebookEvent::Changed => {}
+                }
+                cx.notify();
+            },
+        );
+        self._subscriptions.push(subscription);
+    }
+
+    /// The pane and index of the first tab showing the item `id`.
+    pub(super) fn locate_item(&self, id: gpui::EntityId) -> Option<(usize, usize)> {
+        self.panes.iter().enumerate().find_map(|(p, pane)| {
+            pane.items
+                .iter()
+                .position(|i| i.entity_id() == id)
+                .map(|i| (p, i))
+        })
+    }
+
     pub(super) fn focus_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self
             .panes
@@ -263,6 +306,9 @@ impl Workspace {
             Some(PaneItem::Preview(preview, _)) => window.focus(&preview.focus_handle(cx), cx),
             Some(PaneItem::Viewer(viewer)) => window.focus(&viewer.focus_handle(cx), cx),
             Some(PaneItem::Diff(diff)) => window.focus(&diff.focus_handle(cx), cx),
+            Some(PaneItem::Notebook(notebook)) => {
+                notebook.update(cx, |n, cx| n.focus(window, cx))
+            }
             None => window.focus(&self.focus_handle, cx),
         }
         self.sync_tree_selection(cx);
@@ -444,6 +490,10 @@ impl Workspace {
                     PaneItem::Diff(diff) => (false, diff.read(cx).icon_path()),
                     PaneItem::Preview(..) => (false, None),
                     PaneItem::Viewer(viewer) => (false, Some(viewer.read(cx).path.clone())),
+                    PaneItem::Notebook(notebook) => {
+                        let notebook = notebook.read(cx);
+                        (notebook.is_dirty(cx), Some(notebook.path.clone()))
+                    }
                 };
                 let icon = path.and_then(|path| {
                     crate::file_icons::icon_element(
@@ -590,6 +640,7 @@ impl Workspace {
             Some(PaneItem::Preview(preview, _)) => preview.clone().into_any_element(),
             Some(PaneItem::Viewer(viewer)) => viewer.clone().into_any_element(),
             Some(PaneItem::Diff(diff)) => diff.clone().into_any_element(),
+            Some(PaneItem::Notebook(notebook)) => notebook.clone().into_any_element(),
             None => empty_state(
                 "No open files",
                 "⌘P to find a file · ⌘⇧P for commands · ⌘N for a new file",

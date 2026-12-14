@@ -83,6 +83,7 @@ pub fn apply_keymap(keymap: &Keymap, cx: &mut App) -> Vec<String> {
     }
     // The Logs page's own shortcuts (⌘F search, ⌘E errors only, ⌘K clear…).
     ours.extend(crate::logs::key_bindings());
+    ours.extend(crate::notebook::key_bindings());
     ours.extend(terminal_passthrough(keymap));
     cx.clear_key_bindings();
     cx.bind_keys(base);

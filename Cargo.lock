@@ -3119,6 +3119,8 @@ dependencies = [
  "ferrumagent-ui",
  "ferrumci-core",
  "ferrumeditor-core",
+ "ferrumeditor-jupyter",
+ "ferrumeditor-notebook",
  "ferrumgit-domain",
  "ferrumgit-forge",
  "ferrumgit-ui",

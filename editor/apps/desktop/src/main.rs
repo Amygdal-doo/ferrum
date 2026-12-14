@@ -16,6 +16,7 @@ mod keymap_page;
 mod logs;
 mod lsp_store;
 mod markdown_preview;
+mod notebook;
 mod picker;
 mod problems_panel;
 mod project_find;
@@ -68,6 +69,10 @@ mod tests_project;
 mod tests_replace;
 #[cfg(test)]
 mod tests_symbols;
+#[cfg(test)]
+mod tests_notebook;
+#[cfg(test)]
+mod tests_notebook_run;
 #[cfg(test)]
 mod tests_tabs;
 #[cfg(test)]

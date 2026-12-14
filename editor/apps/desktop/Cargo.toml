@@ -37,6 +37,11 @@ chrono.workspace = true
 tracing.workspace = true
 # Logs page: log sources, parsing and filtering from ferrumlogs-core.
 ferrumlogs-core.workspace = true
+# Jupyter notebooks (.ipynb): the nbformat model, and kernels to run cells.
+ferrumeditor-notebook.workspace = true
+ferrumeditor-jupyter.workspace = true
+# Kernels behind a trait (the real one, or FakeKernel in tests).
+async-trait.workspace = true
 
 
 [dev-dependencies]
@@ -48,7 +53,6 @@ gpui = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 # Tiny PNG / JPEG files for the image viewer tests.
 image = { workspace = true, features = ["png", "jpeg"] }
-async-trait.workspace = true
 # Tokens for the CI tests' fake forge.
 ferrumgit-domain.workspace = true
 
