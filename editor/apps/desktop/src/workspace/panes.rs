@@ -184,6 +184,7 @@ impl Workspace {
                         | EditorEvent::PreviewEdit { .. }
                         | EditorEvent::References { .. }
                         | EditorEvent::CodeActions(_)
+                        | EditorEvent::RunLens(_)
                 ) {
                     this.on_editor_lsp_event(editor, event, window, cx);
                     return;

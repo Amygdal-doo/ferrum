@@ -54,6 +54,20 @@ impl EditorView {
         if self.fold_command(name, cx) {
             return true;
         }
+        if self.assist_command(name, cx) {
+            return true;
+        }
+        let linked = matches!(
+            name,
+            "editor:backspace"
+                | "editor:delete"
+                | "editor:delete-word-left"
+                | "editor:delete-word-right"
+                | "editor:cut"
+                | "editor:paste"
+        )
+        .then(|| self.linked_before_edit())
+        .flatten();
         let version = self.state.buffer().version();
         let selections = self.state.selections().to_vec();
         let page = self.page_rows();
@@ -154,6 +168,7 @@ impl EditorView {
         self.marked_range = None;
         if self.state.buffer().version() != version {
             self.after_edit(cx);
+            self.mirror_linked_edit(linked, cx);
         }
         if self.state.selections() != selections.as_slice() {
             cx.emit(EditorEvent::SelectionsChanged);
@@ -163,6 +178,25 @@ impl EditorView {
         }
         self.request_autoscroll();
         cx.notify();
+        true
+    }
+
+    /// Expand / shrink selection, Emmet on Tab and code lenses.
+    fn assist_command(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
+        match name {
+            "editor:expand-selection" => self.expand_selection(cx),
+            "editor:shrink-selection" => self.shrink_selection(cx),
+            "editor:tab" => return self.expand_emmet(cx),
+            "editor:expand-emmet-abbreviation" => {
+                if !self.expand_emmet(cx) {
+                    cx.emit(EditorEvent::Notice(
+                        "No Emmet abbreviation before the caret".into(),
+                    ));
+                }
+            }
+            "editor:refresh-code-lenses" => self.lens_links_status(true, cx),
+            _ => return false,
+        }
         true
     }
 

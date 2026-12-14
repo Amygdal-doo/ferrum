@@ -199,6 +199,18 @@ impl EditorState {
     }
 }
 
+/// Moves `target` past block rows (code lenses) in the direction of travel.
+fn skip_blocks(map: &DisplayMap, mut target: isize, rows: isize) -> isize {
+    let step = if rows < 0 { -1 } else { 1 };
+    while target >= 0
+        && (target as usize) < map.row_count()
+        && map.block_at(target as usize).is_some()
+    {
+        target += step;
+    }
+    target
+}
+
 fn vertical_target(
     state: &EditorState,
     map: &DisplayMap,
@@ -209,7 +221,7 @@ fn vertical_target(
     let buffer = state.buffer();
     let point = map.to_display(buffer, from);
     let goal = goal.unwrap_or(point.col);
-    let target = point.row as isize + rows;
+    let target = skip_blocks(map, point.row as isize + rows, rows);
     if target < 0 {
         return (0, Some(goal));
     }
@@ -234,7 +246,7 @@ pub(crate) fn vertical_offset(
     rows: isize,
 ) -> Option<usize> {
     let point = map.to_display(state.buffer(), from);
-    let target = point.row as isize + rows;
+    let target = skip_blocks(map, point.row as isize + rows, rows);
     if target < 0 || target as usize >= map.row_count() {
         return None;
     }

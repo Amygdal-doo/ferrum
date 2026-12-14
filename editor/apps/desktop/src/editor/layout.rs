@@ -74,6 +74,8 @@ pub struct LayoutSnapshot {
     pub rows: Vec<RowLayout>,
     /// The minimap strip, when shown.
     pub minimap: Option<super::minimap::MinimapLayout>,
+    /// Code lens titles drawn above their lines.
+    pub lens_hits: Vec<super::lsp_lens::LensHit>,
 }
 
 impl LayoutSnapshot {
@@ -167,6 +169,8 @@ pub struct RunInput<'a> {
     pub marked: Option<Range<usize>>,
     /// Problem ranges (buffer offsets) drawn with a wavy underline.
     pub squiggles: &'a [(Range<usize>, Hsla)],
+    /// The document link under the mouse while ⌘ is held (underlined).
+    pub link: Option<(Range<usize>, Hsla)>,
 }
 
 /// Text runs covering the row's display text exactly.
@@ -252,6 +256,22 @@ pub fn build_runs(input: &RunInput, display_len: usize) -> Vec<TextRun> {
                 color: Some(*color),
                 thickness: px(1.),
                 wavy: true,
+            },
+        );
+    }
+    if let Some((link, color)) = &input.link
+        && link.end > input.row_start
+        && link.start < input.row_end
+    {
+        let start = link.start.max(input.row_start);
+        let end = link.end.min(input.row_end);
+        runs = underline_range(
+            runs,
+            to_display(start)..to_display(end),
+            UnderlineStyle {
+                color: Some(*color),
+                thickness: px(1.),
+                wavy: false,
             },
         );
     }

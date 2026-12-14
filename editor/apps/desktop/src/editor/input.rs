@@ -37,6 +37,10 @@ impl EditorView {
             self.minimap_scroll_to(event.position, cx);
             return;
         }
+        if let Some(lens) = self.lens_at(event.position) {
+            self.run_lens(lens, cx);
+            return;
+        }
         let offset = layout.offset_at(event.position, &self.state, &self.display_map);
         let in_gutter = event.position.x < layout.bounds.left() + layout.gutter_width;
         // The gutter's left lane toggles breakpoints.
@@ -61,6 +65,16 @@ impl EditorView {
         }
         self.marked_range = None;
         let m = event.modifiers;
+        let link = (m.platform && !m.alt && !m.shift && !in_gutter)
+            .then(|| self.text_offset_under(event.position))
+            .flatten()
+            .and_then(|o| self.link_at(o));
+        if let Some(link) = link {
+            // Cmd+click on a document link opens it.
+            self.drag = None;
+            self.open_link(link, cx);
+            return;
+        }
         if m.platform && !m.alt && !m.shift && !in_gutter && self.has_language_server() {
             // Cmd+click: go to definition (Cmd+Alt+click adds a cursor).
             self.state.click(offset);
@@ -130,6 +144,7 @@ impl EditorView {
         if self.drag.is_none() || !event.dragging() {
             if event.pressed_button.is_none() {
                 let offset = self.text_offset_under(event.position);
+                self.lens_link_hover(event.position, offset, event.modifiers.platform, cx);
                 self.hover_moved(offset, cx);
             }
             return;
@@ -367,6 +382,7 @@ impl EntityInputHandler for EditorView {
             .map(|r| self.range_from_utf16(&r))
             .or(self.marked_range.take());
         let typed = explicit.is_none();
+        let linked = self.linked_before_edit();
         match explicit {
             // IME commit or a platform replacement: one range, one caret.
             Some(range) => self
@@ -378,6 +394,7 @@ impl EntityInputHandler for EditorView {
         self.marked_range = None;
         self.request_autoscroll();
         self.after_edit(cx);
+        self.mirror_linked_edit(linked, cx);
         if typed {
             self.after_typing(text, cx);
         } else {

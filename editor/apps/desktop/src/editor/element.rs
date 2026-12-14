@@ -43,6 +43,8 @@ pub struct Frame {
     pub(super) gutter_marks: Vec<PaintQuad>,
     /// The minimap strip (background, visible part, row blocks).
     pub(super) minimap: Vec<PaintQuad>,
+    /// Code lens titles in the rows above their lines.
+    lens_texts: Vec<(ShapedLine, Point<Pixels>)>,
     scrollbar: Option<PaintQuad>,
 }
 
@@ -56,8 +58,8 @@ pub(super) struct FrameColors {
 pub(super) struct FrameStyle {
     pub(super) font: Font,
     pub(super) font_size: Pixels,
-    line_height: Pixels,
-    char_width: Pixels,
+    pub(super) line_height: Pixels,
+    pub(super) char_width: Pixels,
     scroll_past_end: bool,
     pub(super) highlight_current_line: bool,
 }
@@ -166,6 +168,13 @@ impl Element for EditorElement {
                         eprintln!("ferrumeditor: failed to paint a line: {error:#}");
                     }
                 }
+                for (text, origin) in &frame.lens_texts {
+                    if let Err(error) =
+                        text.paint(*origin, line_height, TextAlign::Left, None, window, cx)
+                    {
+                        eprintln!("ferrumeditor: failed to paint a code lens: {error:#}");
+                    }
+                }
                 for quad in frame.foreground.drain(..) {
                     window.paint_quad(quad);
                 }
@@ -210,6 +219,7 @@ impl EditorView {
         window: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> Frame {
+        self.track_linked_editing(cx);
         let settings = cx.global::<Settings>();
         let theme = settings.theme.clone();
         let line_height = style.line_height;
@@ -315,7 +325,19 @@ impl EditorView {
             first_row,
             rows,
             minimap: None,
+            lens_hits: Vec::new(),
         };
+        let (lens_texts, lens_hits) = self.layout_lens_rows(
+            first_row..last_row,
+            bounds,
+            text_left,
+            self.scroll_x,
+            style,
+            (ui(&theme, "text_muted"), ui(&theme, "accent")),
+            window,
+        );
+        let mut layout = layout;
+        layout.lens_hits = lens_hits;
         let mut frame = Frame {
             gutter: Bounds::new(bounds.origin, size(gutter_width, bounds.size.height)),
             text_area: Bounds::new(
@@ -333,6 +355,7 @@ impl EditorView {
             numbers: Vec::new(),
             gutter_marks: Vec::new(),
             minimap: Vec::new(),
+            lens_texts,
             scrollbar: None,
             layout,
         };
@@ -432,6 +455,7 @@ impl EditorView {
                     display_start,
                     marked,
                     squiggles,
+                    link: self.hovered_link_range().map(|r| (r, ui(theme, "accent"))),
                 },
                 text_len,
             );

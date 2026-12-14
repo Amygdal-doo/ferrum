@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use ferrum_ui::components::{Icon, IconName, IconSize};
 use ferrum_ui::prelude::*;
+use ferrumeditor_core::lsp::lens::LensAction;
 use ferrumeditor_core::lsp::{Location, Position, PositionEncoding, Severity, uri_to_path};
 
 use super::Workspace;
@@ -84,6 +85,11 @@ impl Workspace {
                 symbol,
             } => self.show_references(locations, *encoding, symbol, cx),
             EditorEvent::CodeActions(actions) => self.pick_code_action(editor, actions, window, cx),
+            EditorEvent::RunLens(action) => match action.clone() {
+                LensAction::Run(task) => self.run_task(task, window, cx),
+                LensAction::Debug(config) => self.start_debugging(config, cx),
+                _ => {}
+            },
             _ => {}
         }
     }

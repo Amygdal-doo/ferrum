@@ -6,8 +6,10 @@
 
 pub mod client;
 pub mod edit;
+pub mod editing;
 pub mod features;
 pub mod install;
+pub mod lens;
 pub mod position;
 pub mod preview;
 pub mod servers;

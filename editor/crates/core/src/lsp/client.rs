@@ -346,6 +346,16 @@ fn read_loop(reader: impl Read, shared: &Shared, events: &UnboundedSender<Server
                     );
                 }
             }
+            // Answered here; the app also hears it and asks again.
+            (Some(id), Some(method)) if method == "workspace/codeLens/refresh" => {
+                shared.send_now(answer_server_request(id, &method, &message["params"]));
+                events
+                    .unbounded_send(ServerEvent::Notification {
+                        method,
+                        params: Value::Null,
+                    })
+                    .ok();
+            }
             (Some(id), Some(method)) => {
                 shared.send_now(answer_server_request(id, &method, &message["params"]));
             }
@@ -458,6 +468,18 @@ fn initialize_params(root: &Path, initialization_options: Option<Value>) -> Valu
                 },
                 "executeCommand": { "dynamicRegistration": false },
                 "didChangeWatchedFiles": { "dynamicRegistration": false },
+                "codeLens": { "refreshSupport": true },
+            },
+            // rust-analyzer sends its Run / Debug / references lenses only
+            // to clients that run these commands.
+            "experimental": {
+                "commands": {
+                    "commands": [
+                        "rust-analyzer.runSingle",
+                        "rust-analyzer.debugSingle",
+                        "rust-analyzer.showReferences",
+                    ],
+                },
             },
             "window": { "workDoneProgress": true },
             "textDocument": {
@@ -504,6 +526,10 @@ fn initialize_params(root: &Path, initialization_options: Option<Value>) -> Valu
                     },
                     "contextSupport": true,
                 },
+                "selectionRange": { "dynamicRegistration": false },
+                "linkedEditingRange": { "dynamicRegistration": false },
+                "documentLink": { "dynamicRegistration": false, "tooltipSupport": true },
+                "codeLens": { "dynamicRegistration": false },
             },
         },
     });
@@ -597,6 +623,22 @@ mod tests {
                         )
                         .expect("test value");
                     }
+                    // Asks the client to refresh code lenses, then answers.
+                    "refresh" => {
+                        apply_request = message["id"].clone();
+                        write_message(
+                            &mut server_write,
+                            &json!({"jsonrpc": "2.0", "id": "lr", "method": "workspace/codeLens/refresh"}),
+                        )
+                        .expect("test value");
+                    }
+                    "" if message["id"] == "lr" => {
+                        write_message(
+                            &mut server_write,
+                            &json!({"jsonrpc": "2.0", "id": apply_request, "result": message["result"]}),
+                        )
+                        .expect("test value");
+                    }
                     "exit" => break,
                     _ => {}
                 }
@@ -669,6 +711,41 @@ mod tests {
         assert!(caps["textDocument"]["formatting"].is_object());
         assert!(caps["textDocument"]["signatureHelp"].is_object());
         assert!(caps["textDocument"]["references"].is_object());
+    }
+
+    #[test]
+    fn code_lens_refresh_is_answered_and_reported() {
+        let (client, mut events) = fake_server();
+        assert_eq!(
+            block_on(client.request("refresh", Value::Null)),
+            Ok(Value::Null)
+        );
+        let refreshed = loop {
+            match block_on(events.next()) {
+                Some(ServerEvent::Notification { method, .. }) => break method,
+                Some(_) => {}
+                None => panic!("events ended"),
+            }
+        };
+        assert_eq!(refreshed, "workspace/codeLens/refresh");
+    }
+
+    #[test]
+    fn initialize_advertises_assist_features() {
+        let params = initialize_params(Path::new("/tmp/p"), None);
+        let caps = &params["capabilities"];
+        for feature in [
+            "selectionRange",
+            "linkedEditingRange",
+            "documentLink",
+            "codeLens",
+        ] {
+            assert!(caps["textDocument"][feature].is_object(), "{feature}");
+        }
+        assert_eq!(caps["workspace"]["codeLens"]["refreshSupport"], true);
+        let commands = caps["experimental"]["commands"]["commands"].to_string();
+        assert!(commands.contains("rust-analyzer.runSingle"));
+        assert!(commands.contains("rust-analyzer.debugSingle"));
     }
 
     #[test]

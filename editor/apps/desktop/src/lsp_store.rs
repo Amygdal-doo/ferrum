@@ -37,6 +37,8 @@ pub enum LspEvent {
         request_id: Value,
         edit: Value,
     },
+    /// A server (by id) asks for its code lenses to be fetched again.
+    CodeLensRefresh(u64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -351,6 +353,7 @@ impl LspStore {
                 "$/progress" if update_progress(&mut server.progress, &params) => {
                     cx.emit(LspEvent::Status);
                 }
+                "workspace/codeLens/refresh" => cx.emit(LspEvent::CodeLensRefresh(id)),
                 _ => {}
             },
         }

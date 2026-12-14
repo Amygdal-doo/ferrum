@@ -13,6 +13,7 @@ pub mod config;
 pub mod dap;
 pub mod display;
 pub mod editor;
+pub mod emmet;
 pub mod file_tree;
 pub mod files;
 pub mod find;

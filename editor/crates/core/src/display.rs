@@ -151,7 +151,8 @@ pub struct DisplayPoint {
 
 /// Maps buffer rows to display rows. Without wrapping or folds every
 /// buffer row is one display row and nothing is stored. Rows hidden by a
-/// fold take no display rows.
+/// fold take no display rows. A block (a code lens row) adds one display
+/// row above its buffer row that shows no buffer text.
 #[derive(Debug, Clone, Default)]
 pub struct DisplayMap {
     tab_size: usize,
@@ -164,6 +165,10 @@ pub struct DisplayMap {
     /// Per buffer row: first display row (wrap or folds only; a hidden row
     /// gets the next shown row's).
     first_display_row: Vec<usize>,
+    /// Buffer rows with a block row above them (sorted, unique).
+    blocks: Vec<usize>,
+    /// (display row, buffer row) of each block row shown, sorted.
+    block_rows: Vec<(usize, usize)>,
     display_rows: usize,
     version: Option<u64>,
 }
@@ -183,6 +188,26 @@ impl DisplayMap {
 
     pub fn wrap_width(&self) -> Option<usize> {
         self.wrap_width
+    }
+
+    /// Sets the buffer rows that get a block row above them (code lenses);
+    /// the next sync lays them out.
+    pub fn set_blocks(&mut self, rows: &[usize]) {
+        let mut rows = rows.to_vec();
+        rows.sort_unstable();
+        rows.dedup();
+        if rows != self.blocks {
+            self.blocks = rows;
+            self.version = None;
+        }
+    }
+
+    /// The buffer row whose block display row `row` is, if it is one.
+    pub fn block_at(&self, row: usize) -> Option<usize> {
+        self.block_rows
+            .binary_search_by_key(&row, |(display, _)| *display)
+            .ok()
+            .map(|i| self.block_rows[i].1)
     }
 
     /// Recomputes wrap rows if the buffer, tab size or width changed.
@@ -216,6 +241,7 @@ impl DisplayMap {
         self.version = Some(buffer.version());
         self.row_starts.clear();
         self.first_display_row.clear();
+        self.block_rows.clear();
         if self.is_identity() {
             self.display_rows = buffer.line_count();
             return;
@@ -224,11 +250,16 @@ impl DisplayMap {
         let mut hidden = self.hidden.iter().peekable();
         for row in 0..buffer.line_count() {
             while hidden.next_if(|h| h.end <= row).is_some() {}
-            self.first_display_row.push(total);
             if hidden.peek().is_some_and(|h| h.contains(&row)) {
+                self.first_display_row.push(total);
                 self.row_starts.push(Vec::new());
                 continue;
             }
+            if self.blocks.binary_search(&row).is_ok() {
+                self.block_rows.push((total, row));
+                total += 1;
+            }
+            self.first_display_row.push(total);
             let line = buffer.line(row);
             let starts = match wrap_width {
                 Some(width) if line.len() > width || line.contains('\t') => {
@@ -244,7 +275,7 @@ impl DisplayMap {
 
     /// One display row per buffer row: nothing stored.
     fn is_identity(&self) -> bool {
-        self.wrap_width.is_none() && self.hidden.is_empty()
+        self.wrap_width.is_none() && self.hidden.is_empty() && self.blocks.is_empty()
     }
 
     /// Whether a fold hides buffer row `row`.
@@ -266,11 +297,15 @@ impl DisplayMap {
             .unwrap_or(self.display_rows)
     }
 
-    /// Buffer row and the byte columns of that line shown on display row `row`.
+    /// Buffer row and the byte columns of that line shown on display row
+    /// `row` (an empty segment at the start of the row a block belongs to).
     pub fn buffer_segment(&self, buffer: &Buffer, row: usize) -> (usize, Range<usize>) {
         if self.is_identity() {
             let row = row.min(buffer.line_count().saturating_sub(1));
             return (row, 0..buffer.line_len(row));
+        }
+        if let Some(buffer_row) = self.block_at(row) {
+            return (buffer_row, 0..0);
         }
         let buffer_row = self
             .first_display_row
@@ -424,5 +459,39 @@ mod tests {
         map.sync_with_folds(&buffer, 4, None, &[1..3]);
         map.sync_with_folds(&buffer, 4, None, &[]);
         assert_eq!(map.row_count(), 5);
+    }
+
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)] // one fold is the point
+    fn block_rows_sit_above_their_line() {
+        let buffer = Buffer::new("fn a() {}\n\nfn b() {}\nz");
+        let mut map = DisplayMap::new(4, None);
+        map.set_blocks(&[2, 0, 2]);
+        map.sync(&buffer, 4, None);
+        assert_eq!(map.row_count(), 6);
+        assert_eq!(map.block_at(0), Some(0));
+        assert_eq!(map.block_at(3), Some(2));
+        assert_eq!(map.block_at(1), None);
+        assert_eq!(map.buffer_segment(&buffer, 0), (0, 0..0));
+        assert_eq!(map.buffer_segment(&buffer, 1), (0, 0..9));
+        assert_eq!(map.buffer_segment(&buffer, 4), (2, 0..9));
+        assert_eq!(map.first_display_row(2), 4);
+        assert_eq!(
+            map.to_display(&buffer, buffer.line_start(2) + 3),
+            DisplayPoint { row: 4, col: 3 }
+        );
+        // A block row maps to the start of its line.
+        assert_eq!(
+            map.to_offset(&buffer, DisplayPoint { row: 3, col: 5 }),
+            buffer.line_start(2)
+        );
+        // Blocks of folded rows are not shown.
+        map.sync_with_folds(&buffer, 4, None, &[1..3]);
+        assert_eq!(map.row_count(), 3);
+        assert_eq!(map.block_at(2), None);
+        map.set_blocks(&[]);
+        map.sync_with_folds(&buffer, 4, None, &[]);
+        assert_eq!(map.row_count(), 4);
+        assert_eq!(map.block_at(0), None);
     }
 }

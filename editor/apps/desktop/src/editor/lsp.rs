@@ -108,6 +108,7 @@ impl EditorView {
             synced: self.state.buffer().version(),
         });
         self.refresh_diagnostics(cx);
+        self.lens_links_status(true, cx);
         cx.notify();
     }
 
@@ -118,6 +119,8 @@ impl EditorView {
         self.lsp.hover = None;
         self.completion = None;
         self.actions = Default::default();
+        self.editing = Default::default();
+        self.clear_lens_links(cx);
         if let Some(doc) = self.lsp.doc.take() {
             doc.client.notify(
                 "textDocument/didClose",
@@ -145,6 +148,10 @@ impl EditorView {
                 // The old server is gone; don't send it didClose.
                 self.lsp.doc = None;
                 self.attach_lsp(cx);
+            }
+            LspEvent::Status => self.lens_links_status(false, cx),
+            LspEvent::CodeLensRefresh(id) if self.server_id() == Some(*id) => {
+                self.lens_links_status(true, cx);
             }
             _ => {}
         }
@@ -177,6 +184,7 @@ impl EditorView {
             cx.background_executor().timer(SYNC_DEBOUNCE).await;
             this.update(cx, |this, _| this.flush_lsp_changes()).ok();
         }));
+        self.schedule_lens_links(cx);
     }
 
     /// Sends the full text if the server hasn't seen this version.

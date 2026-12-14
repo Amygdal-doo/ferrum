@@ -309,6 +309,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:page-down", E, &["pagedown"]),
     ("editor:select-page-up", E, &["shift-pageup"]),
     ("editor:select-page-down", E, &["shift-pagedown"]),
+    // Selection ranges (language server or syntax tree), Emmet, code lenses
+    ("editor:expand-selection", E, &["ctrl-shift-cmd-right"]),
+    ("editor:shrink-selection", E, &["ctrl-shift-cmd-left"]),
+    ("editor:expand-emmet-abbreviation", E, &[]),
+    ("editor:refresh-code-lenses", E, &[]),
 ];
 
 pub struct Builtins;

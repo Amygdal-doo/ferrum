@@ -4,7 +4,8 @@
 //! dispatch in `commands`, background work in `background`, find support
 //! in `search`, code folding in `folding`, the minimap in `minimap`,
 //! ⌘K agent edits in `inline_edit`; language server features in `lsp`, `lsp_actions`,
-//! `completion` and `popups`.
+//! `completion` and `popups`; expand selection, linked editing and Emmet in
+//! `lsp_editing`; code lenses and document links in `lsp_lens`.
 
 mod background;
 mod commands;
@@ -17,6 +18,8 @@ mod input;
 mod layout;
 mod lsp;
 mod lsp_actions;
+mod lsp_editing;
+mod lsp_lens;
 mod minimap;
 mod popups;
 mod search;
@@ -91,6 +94,8 @@ pub enum EditorEvent {
     CodeActions(Vec<ferrumeditor_core::lsp::features::CodeAction>),
     /// The breakpoint lane of the gutter was clicked at this 0-based line.
     ToggleBreakpoint(usize),
+    /// A code lens to run as a task or debug (rust-analyzer's Run / Debug).
+    RunLens(ferrumeditor_core::lsp::lens::LensAction),
 }
 
 /// Debugger marks for the gutter: breakpoints (0-based line, verified by
@@ -159,6 +164,8 @@ pub struct EditorView {
     widest_line: (u64, usize),
     pub(crate) lsp: lsp::LspState,
     actions: lsp_actions::LspActions,
+    editing: lsp_editing::LspEditing,
+    lens_links: lsp_lens::LensLinks,
     completion: Option<completion::CompletionMenu>,
     completion_task: Option<Task<()>>,
     /// The ⌘K agent edit: its prompt, then its answer under review.
@@ -237,6 +244,8 @@ impl EditorView {
             widest_line: (u64::MAX, 0),
             lsp: lsp::LspState::default(),
             actions: lsp_actions::LspActions::default(),
+            editing: lsp_editing::LspEditing::default(),
+            lens_links: lsp_lens::LensLinks::default(),
             completion: None,
             completion_task: None,
             inline: None,
@@ -286,6 +295,8 @@ impl EditorView {
         self.show_line_numbers = settings.config.show_line_numbers;
         self.show_indent_guides = settings.config.show_indent_guides;
         self.show_minimap = settings.config.minimap;
+        // Code lenses on or off.
+        self.lens_links_status(true, cx);
         cx.notify();
     }
 
@@ -501,7 +512,11 @@ impl Render for EditorView {
             .min_w_0()
             .min_h_0()
             .bg(cx.theme().colors().editor_background)
-            .cursor(CursorStyle::IBeam)
+            .cursor(if self.lens_links.wants_pointer() {
+                CursorStyle::PointingHand
+            } else {
+                CursorStyle::IBeam
+            })
             .on_action(cx.listener(Self::on_run_command))
             .on_key_down(cx.listener(Self::on_inline_edit_key))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))

@@ -46,6 +46,12 @@ pub struct Config {
     /// format; `false` turns it off everywhere, `[languages.<id>]
     /// format_on_save` decides per language.
     pub format_on_save: bool,
+    /// Typing in an HTML / JSX tag name renames its matching tag (when the
+    /// language server offers linked editing).
+    pub linked_editing: bool,
+    /// Code lenses from the language server ("▶ Run Test", "3 references")
+    /// as small rows above the lines they belong to.
+    pub code_lens: bool,
     pub languages: BTreeMap<String, LanguageConfig>,
     pub lsp: LspConfig,
     /// `[[agents]]`: AI coding agents besides (or overriding) the built-in
@@ -157,6 +163,8 @@ impl Default for Config {
             terminal_shell: String::new(),
             autocomplete: true,
             format_on_save: true,
+            linked_editing: true,
+            code_lens: true,
             languages: BTreeMap::new(),
             lsp: LspConfig::default(),
             agents: Vec::new(),
@@ -189,6 +197,8 @@ const KNOWN_KEYS: &[&str] = &[
     "terminal_shell",
     "autocomplete",
     "format_on_save",
+    "linked_editing",
+    "code_lens",
     "languages",
     "lsp",
     "agents",
@@ -311,6 +321,8 @@ show_file_icons = true
 terminal_shell = ""          # empty: your login shell ($SHELL)
 autocomplete = true          # suggestions while typing; Ctrl+Space always works
 format_on_save = true        # Rust, Go, TS/JS by default (if the server formats); per language below
+linked_editing = true        # typing in an HTML / JSX tag renames its closing tag
+code_lens = true             # "▶ Run Test", "Debug", "3 references" above functions
 
 tab_size = 4
 soft_tabs = true             # insert spaces for Tab

@@ -212,6 +212,22 @@ fn vertical_motion_follows_soft_wrap() {
 }
 
 #[test]
+fn vertical_motion_skips_code_lens_rows() {
+    let mut s = plain("abc\nfn x() {}\nab|c");
+    let mut m = DisplayMap::new(4, None);
+    m.set_blocks(&[1, 2]);
+    m.sync(s.buffer(), 4, None);
+    s.move_vertical(-1, false, &m);
+    assert_eq!(render(&s), "abc\nfn| x() {}\nabc");
+    s.move_vertical(-1, false, &m);
+    assert_eq!(render(&s), "ab|c\nfn x() {}\nabc");
+    s.move_vertical(1, false, &m);
+    assert_eq!(render(&s), "abc\nfn| x() {}\nabc");
+    s.add_cursor_below(&m);
+    assert_eq!(render(&s), "abc\nfn| x() {}\nab|c");
+}
+
+#[test]
 fn select_line_and_select_all() {
     let mut s = plain("a|b\ncd\nef");
     s.select_line();

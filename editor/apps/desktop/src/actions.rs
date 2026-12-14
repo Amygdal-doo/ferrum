@@ -209,6 +209,9 @@ pub fn set_menus(cx: &mut App) {
             item("Add Cursor Above", "editor:add-cursor-above"),
             item("Add Cursor Below", "editor:add-cursor-below"),
             item("Go to Matching Bracket", "editor:go-to-matching-bracket"),
+            MenuItem::separator(),
+            item("Expand Selection", "editor:expand-selection"),
+            item("Shrink Selection", "editor:shrink-selection"),
         ]),
         Menu::new("Code").items([
             item("Go to Definition", "editor:go-to-definition"),

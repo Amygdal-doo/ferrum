@@ -76,6 +76,20 @@ const EDITING: &[Toggle] = &[
         get: |c| c.format_on_save,
         set: |c, on| c.format_on_save = on,
     },
+    Toggle {
+        key: "linked_editing",
+        title: "Rename matching tags",
+        detail: "Typing in an HTML or JSX tag name renames its closing tag too.",
+        get: |c| c.linked_editing,
+        set: |c, on| c.linked_editing = on,
+    },
+    Toggle {
+        key: "code_lens",
+        title: "Code lenses",
+        detail: "\"▶ Run Test\", \"Debug\" and reference counts above functions, from the language server.",
+        get: |c| c.code_lens,
+        set: |c, on| c.code_lens = on,
+    },
 ];
 
 /// Sets a boolean key: in memory now, and in `config.toml` for the watcher
@@ -140,6 +154,8 @@ impl SettingsPage for EditorPage {
             "indent",
             "autocomplete",
             "format",
+            "tags",
+            "code lens",
         ]
     }
     fn render(&self, _: &mut Window, cx: &mut App) -> AnyElement {

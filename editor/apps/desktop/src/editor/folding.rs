@@ -93,6 +93,10 @@ impl EditorView {
             self.folds.unfold_containing(buffer, selection.head);
         }
         let hidden = self.folds.hidden_rows(buffer);
+        self.sync_lens_links();
+        let lens_rows = self.lens_rows();
+        self.display_map.set_blocks(&lens_rows);
+        let buffer = self.state.buffer();
         let tab_size = self.state.settings.tab_size;
         self.display_map
             .sync_with_folds(buffer, tab_size, wrap, &hidden);
