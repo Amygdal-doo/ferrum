@@ -1,0 +1,20 @@
+[package]
+name = "ferrumeditor-notebook"
+description = "FerrumIDE notebooks: the nbformat v4 model with byte-exact round trips, cell outputs and the `# %%` percent script format — no GPUI, no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# Image outputs are base64 in the notebook file.
+base64.workspace = true
+# Kernel messages arrive as serde_json values (ferrumeditor-jupyter).
+serde_json.workspace = true
+thiserror.workspace = true
+# New cell ids (nbformat 4.5+).
+uuid.workspace = true
+
+[lints]
+workspace = true

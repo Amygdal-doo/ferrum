@@ -144,6 +144,7 @@ globset = "0.4"
 
 # FerrumIDE
 ferrumeditor-core = { path = "editor/crates/core" }
+ferrumeditor-notebook = { path = "editor/crates/notebook" }
 # Text buffer, file walking/watching, Trash, and tree-sitter highlighting.
 ropey = { version = "1.6", default-features = false, features = ["simd"] }
 ignore = "0.4"
