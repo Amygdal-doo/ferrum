@@ -34,6 +34,8 @@ mod tests_agent_context;
 #[cfg(test)]
 mod tests_ai_complete;
 #[cfg(test)]
+mod tests_background_agents;
+#[cfg(test)]
 mod tests_ci;
 #[cfg(test)]
 mod tests_debug;

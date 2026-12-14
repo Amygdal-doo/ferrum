@@ -3127,6 +3127,7 @@ dependencies = [
  "chrono",
  "ferrum-account-ui",
  "ferrum-ui",
+ "ferrumagent-background-ui",
  "ferrumagent-index",
  "ferrumagent-ui",
  "ferrumci-core",

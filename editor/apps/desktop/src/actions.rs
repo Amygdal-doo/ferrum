@@ -267,6 +267,7 @@ pub fn set_menus(cx: &mut App) {
             item("New Terminal Tab", "terminal:new"),
             item("CI Pane", "ci:toggle-view"),
             item("Logs Pane", "logs:toggle-view"),
+            item("Background Agents Pane", "agents:background-dashboard"),
             item("Debug Pane", "debug:toggle-panel"),
             item("Problems Pane", "problems:toggle-panel"),
             item("Close All Tool Panes", "tools:close-all"),

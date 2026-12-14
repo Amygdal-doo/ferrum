@@ -109,6 +109,15 @@ impl AgentsDashboard {
         self.tab
     }
 
+    /// Whether the launch dialog is open.
+    pub fn launch_open(&self) -> bool {
+        self.launch.is_some()
+    }
+
+    pub fn project(&self) -> Option<&std::path::Path> {
+        self.project.as_deref()
+    }
+
     pub fn open_task(&mut self, id: &str, cx: &mut Context<Self>) {
         self.selected = Some(id.to_string());
         self.tab = Tab::Log;

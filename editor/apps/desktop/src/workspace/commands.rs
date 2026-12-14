@@ -255,6 +255,8 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("agents:manage-docs", |w, window, cx| {
         w.manage_docs(window, cx)
     });
+    // Background agents (see `background_agents.rs`)
+    super::background_agents::register(&mut r);
     r
 }
 

@@ -376,6 +376,9 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("git:compare-selected-files", W, &[]),
     // Agent context: the project's documentation for @docs:<name>
     ("agents:manage-docs", W, &[]),
+    // Background agents: tasks in their own worktrees and branches
+    ("agents:background-new", W, &[]),
+    ("agents:background-dashboard", W, &[]),
 ];
 
 pub struct Builtins;

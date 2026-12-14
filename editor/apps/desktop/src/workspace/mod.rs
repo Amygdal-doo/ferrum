@@ -6,6 +6,7 @@
 
 mod agent_context;
 mod agents;
+mod background_agents;
 mod breakpoint_edit;
 mod ci;
 mod commands;
@@ -122,6 +123,8 @@ pub struct Workspace {
     logs: Option<Entity<crate::logs::LogsView>>,
     /// Options the Logs page starts with (tests use temp files).
     logs_options: Option<crate::logs::Options>,
+    /// The Background Agents pane, once opened (see `background_agents.rs`).
+    background_agents: Option<Entity<ferrumagent_background_ui::AgentsDashboard>>,
     debugger: Entity<crate::debug::Debugger>,
     debug_panel: Entity<crate::debug::DebugPanel>,
     /// Whether the open folder is trusted, and its banner (`trust.rs`).
@@ -243,6 +246,7 @@ impl Workspace {
             ci_services: None,
             logs: None,
             logs_options: None,
+            background_agents: None,
             debugger,
             debug_panel,
             trust: trust::TrustState::default(),
