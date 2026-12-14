@@ -309,6 +309,16 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:page-down", E, &["pagedown"]),
     ("editor:select-page-up", E, &["shift-pageup"]),
     ("editor:select-page-down", E, &["shift-pagedown"]),
+    // Git in the editor: changes against HEAD (gutter hunks), inline
+    // blame, side-by-side diffs
+    ("editor:go-to-next-change", E, &["alt-f5"]),
+    ("editor:go-to-previous-change", E, &["shift-alt-f5"]),
+    ("editor:show-hunk", E, &[]),
+    ("editor:revert-hunk", E, &[]),
+    ("editor:stage-hunk", E, &[]),
+    ("git:compare-with-head", W, &[]),
+    ("git:compare-with", W, &[]),
+    ("git:compare-selected-files", W, &[]),
 ];
 
 pub struct Builtins;

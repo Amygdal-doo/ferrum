@@ -7,11 +7,13 @@
 //! `completion` and `popups`.
 
 mod background;
+mod blame;
 mod commands;
 mod completion;
 mod decorations;
 mod element;
 mod folding;
+mod hunks;
 mod inline_edit;
 mod input;
 mod layout;
@@ -147,6 +149,8 @@ pub struct EditorView {
     git_marks: Arc<Vec<(usize, LineMark)>>,
     git_version: Option<u64>,
     git_task: Option<Task<()>>,
+    /// Hunks, the hunk popover and inline blame.
+    git_ui: hunks::GitUi,
     pub search: SearchState,
     marked_range: Option<Range<usize>>,
     drag: Option<DragState>,
@@ -228,6 +232,7 @@ impl EditorView {
             git_marks: Arc::default(),
             git_version: None,
             git_task: None,
+            git_ui: hunks::GitUi::default(),
             search: SearchState::default(),
             marked_range: None,
             drag: None,
@@ -286,6 +291,7 @@ impl EditorView {
         self.show_line_numbers = settings.config.show_line_numbers;
         self.show_indent_guides = settings.config.show_indent_guides;
         self.show_minimap = settings.config.minimap;
+        self.sync_blame_setting(cx);
         cx.notify();
     }
 

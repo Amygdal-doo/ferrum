@@ -41,6 +41,8 @@ pub struct Frame {
     pub(super) cursors: Vec<PaintQuad>,
     pub(super) numbers: Vec<(ShapedLine, Point<Pixels>)>,
     pub(super) gutter_marks: Vec<PaintQuad>,
+    /// Text after line ends (inline blame).
+    pub(super) annotations: Vec<(ShapedLine, Point<Pixels>)>,
     /// The minimap strip (background, visible part, row blocks).
     pub(super) minimap: Vec<PaintQuad>,
     scrollbar: Option<PaintQuad>,
@@ -164,6 +166,13 @@ impl Element for EditorElement {
                         cx,
                     ) {
                         eprintln!("ferrumeditor: failed to paint a line: {error:#}");
+                    }
+                }
+                for (text, origin) in &frame.annotations {
+                    if let Err(error) =
+                        text.paint(*origin, line_height, TextAlign::Left, None, window, cx)
+                    {
+                        eprintln!("ferrumeditor: failed to paint an annotation: {error:#}");
                     }
                 }
                 for quad in frame.foreground.drain(..) {
@@ -332,12 +341,14 @@ impl EditorView {
             cursors: Vec::new(),
             numbers: Vec::new(),
             gutter_marks: Vec::new(),
+            annotations: Vec::new(),
             minimap: Vec::new(),
             scrollbar: None,
             layout,
         };
         self.decorate(&mut frame, style, &theme);
         self.gutter(&mut frame, style, &theme, window);
+        self.paint_blame(&mut frame, style, &theme, window, cx);
         if self.show_minimap {
             let input = super::minimap::MinimapInput {
                 bounds: Bounds::new(

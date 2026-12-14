@@ -26,6 +26,7 @@ impl EditorView {
         self.focus(window, cx);
         self.hide_hover(cx);
         self.completion = None;
+        self.git_ui.popover = None;
         let Some(layout) = self.last_layout.clone() else {
             return;
         };
@@ -39,6 +40,13 @@ impl EditorView {
         }
         let offset = layout.offset_at(event.position, &self.state, &self.display_map);
         let in_gutter = event.position.x < layout.bounds.left() + layout.gutter_width;
+        // A change marker (left edge of the gutter) opens its hunk popover.
+        if in_gutter
+            && event.position.x < layout.bounds.left() + super::hunks::GIT_LANE
+            && self.open_hunk_at_row(self.state.buffer().row_of(offset), cx)
+        {
+            return;
+        }
         // The gutter's left lane toggles breakpoints.
         if in_gutter
             && event.position.x < layout.bounds.left() + BREAKPOINT_LANE
@@ -129,6 +137,7 @@ impl EditorView {
         }
         if self.drag.is_none() || !event.dragging() {
             if event.pressed_button.is_none() {
+                self.blame_hover_moved(event.position, cx);
                 let offset = self.text_offset_under(event.position);
                 self.hover_moved(offset, cx);
             }

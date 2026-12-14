@@ -53,6 +53,9 @@ impl Workspace {
             }
             TreeEvent::Delete(path) => self.trash(path.clone(), window, cx),
             TreeEvent::RevealInFinder(path) => cx.reveal_path(path),
+            TreeEvent::CompareWithActive(path) => {
+                self.compare_active_with(path.clone(), window, cx)
+            }
         }
     }
 

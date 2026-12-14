@@ -5,6 +5,7 @@ mod actions;
 mod app_info;
 mod ci;
 mod debug;
+mod diff_view;
 mod editor;
 mod file_icons;
 mod file_viewer;
@@ -34,6 +35,8 @@ mod tests_debug;
 mod tests_debug_lldb;
 #[cfg(test)]
 mod tests_drop;
+#[cfg(test)]
+mod tests_git;
 #[cfg(test)]
 mod tests_inline;
 #[cfg(test)]

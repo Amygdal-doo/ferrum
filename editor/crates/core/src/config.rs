@@ -23,6 +23,8 @@ pub struct Config {
     pub show_indent_guides: bool,
     /// A minimap of the file at the right of the text.
     pub minimap: bool,
+    /// Who last changed the caret line, dimmed after its end (git blame).
+    pub inline_blame: bool,
     pub highlight_current_line: bool,
     pub auto_close_brackets: bool,
     pub auto_indent: bool,
@@ -144,6 +146,7 @@ impl Default for Config {
             show_line_numbers: true,
             show_indent_guides: true,
             minimap: true,
+            inline_blame: true,
             highlight_current_line: true,
             auto_close_brackets: true,
             auto_indent: true,
@@ -176,6 +179,7 @@ const KNOWN_KEYS: &[&str] = &[
     "show_line_numbers",
     "show_indent_guides",
     "minimap",
+    "inline_blame",
     "highlight_current_line",
     "auto_close_brackets",
     "auto_indent",
@@ -318,6 +322,7 @@ soft_wrap = false
 show_line_numbers = true
 show_indent_guides = true
 minimap = true               # a map of the file at the right ("Editor: Toggle Minimap")
+inline_blame = true          # author, date and summary of the caret line's last commit
 highlight_current_line = true
 auto_close_brackets = true
 auto_indent = true

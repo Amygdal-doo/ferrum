@@ -38,6 +38,14 @@ const VIEW: &[Toggle] = &[
         set: |c, on| c.minimap = on,
     },
     Toggle {
+        key: "inline_blame",
+        title: "Inline blame",
+        detail: "Who last changed the caret line, when and why, dimmed after its end. \
+                 Hover it for the whole commit message.",
+        get: |c| c.inline_blame,
+        set: |c, on| c.inline_blame = on,
+    },
+    Toggle {
         key: "show_line_numbers",
         title: "Line numbers",
         detail: "",
@@ -136,6 +144,7 @@ impl SettingsPage for EditorPage {
             "wrap",
             "soft wrap",
             "minimap",
+            "blame",
             "line numbers",
             "indent",
             "autocomplete",

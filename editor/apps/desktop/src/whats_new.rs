@@ -20,6 +20,10 @@ pub const RELEASES: &[Release] = &[Release {
             "Activity in the terminal",
             "The terminal's Activity toggle shows the machine (CPU per core, memory, disks, network), what each terminal uses, and the tokens Claude Code, Codex, Gemini CLI and opencode used today, this week or this month.",
         ),
+        Highlight::new(
+            "Git in the editor",
+            "Who last changed the caret line shows dimmed after it (hover for the commit). Click a change marker in the gutter to see what HEAD had and revert or stage that hunk; ⌥F5 / ⇧⌥F5 step through changes; Compare with HEAD opens a side-by-side diff.",
+        ),
     ],
     fixed: &[],
 }];

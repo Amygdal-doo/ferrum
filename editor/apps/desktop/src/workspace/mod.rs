@@ -9,6 +9,7 @@ mod ci;
 mod commands;
 mod debug;
 mod dialogs;
+mod diff;
 mod drop;
 mod edit_preview;
 mod files;

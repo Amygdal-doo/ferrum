@@ -173,7 +173,7 @@ fn pane_session(pane: &Pane, cx: &App) -> PaneSession {
                 column: 0,
                 scroll_line: 0,
             },
-            PaneItem::Preview(..) => continue,
+            PaneItem::Preview(..) | PaneItem::Diff(_) => continue,
         };
         if i == pane.active {
             active = tabs.len();
