@@ -207,13 +207,15 @@ impl Workspace {
             .label_size(LabelSize::Small)
             .tooltip(Tooltip::text(tip));
         let weak = cx.weak_entity();
+        let forwards = self.forward_labels();
         let menu = PopoverMenu::new("remote-menu")
             .anchor(gpui::Anchor::BottomLeft)
             .trigger(trigger)
             .menu(move |window, cx| {
                 let weak = weak.clone();
-                Some(ContextMenu::build(window, cx, move |menu, _, cx| {
-                    remote_menu(menu, weak.clone(), cx)
+                let forwards = forwards.clone();
+                Some(ContextMenu::build(window, cx, move |menu, _, _| {
+                    remote_menu(menu, weak.clone(), &forwards)
                 }))
             });
         Some(
@@ -276,8 +278,9 @@ impl Workspace {
     }
 }
 
-/// Reconnect, Close Remote Connection, Show Log (and the forwarded ports).
-fn remote_menu(menu: ContextMenu, weak: WeakEntity<Workspace>, _: &mut App) -> ContextMenu {
+/// Reconnect, Close Remote Connection, Show Log, and the forwarded ports
+/// (picking one stops it).
+fn remote_menu(menu: ContextMenu, weak: WeakEntity<Workspace>, forwards: &[String]) -> ContextMenu {
     let run = |name: &'static str| {
         let weak = weak.clone();
         move |window: &mut Window, cx: &mut App| {
@@ -285,13 +288,22 @@ fn remote_menu(menu: ContextMenu, weak: WeakEntity<Workspace>, _: &mut App) -> C
                 .ok();
         }
     };
-    menu.entry("Reconnect", None, run("remote:reconnect"))
+    let mut menu = menu
+        .entry("Reconnect", None, run("remote:reconnect"))
         .entry(
             "Close Remote Connection",
             None,
             run("remote:close-connection"),
         )
         .separator()
+        .entry("Forward a Port…", None, run("remote:forward-port"));
+    for (index, label) in forwards.iter().enumerate() {
+        let weak = weak.clone();
+        menu = menu.entry(format!("Stop Forwarding {label}"), None, move |_, cx| {
+            weak.update(cx, |w, cx| w.stop_forward(index, cx)).ok();
+        });
+    }
+    menu.separator()
         .entry("Show Log", None, run("remote:show-log"))
 }
 

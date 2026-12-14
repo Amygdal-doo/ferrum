@@ -168,3 +168,106 @@ fn terminals_and_tasks_run_on_the_remote_machine(cx: &mut TestAppContext) {
     let ran = workspace.read_with(cx, |w, _| w.tools().dry_run.clone().unwrap_or_default());
     assert!(ran.len() == 1 && ran[0].contains("make build"), "{ran:?}");
 }
+
+/// A line echo server on 127.0.0.1; its port.
+fn echo_server() -> u16 {
+    use std::io::{BufRead as _, Write as _};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut out = stream.try_clone().expect("clone");
+                for line in std::io::BufReader::new(stream).lines() {
+                    let Ok(line) = line else { break };
+                    if writeln!(out, "echo:{line}").is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+fn round_trip(port: u16, text: &str) -> String {
+    use std::io::{BufRead as _, Write as _};
+    let stream = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("timeout");
+    let mut out = stream.try_clone().expect("clone");
+    writeln!(out, "{text}").expect("write");
+    let mut line = String::new();
+    std::io::BufReader::new(stream)
+        .read_line(&mut line)
+        .expect("read");
+    line.trim_end().to_string()
+}
+
+/// The local port of a forward's label ("localhost:3000 → …").
+fn local_port(label: &str) -> u16 {
+    label
+        .strip_prefix("localhost:")
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|p| p.parse().ok())
+        .expect("local port")
+}
+
+#[gpui::test]
+fn ports_forward_to_the_remote_side(cx: &mut TestAppContext) {
+    let (_dir, root) = project();
+    let user = tempfile::tempdir().expect("user dir");
+    let (echo, other) = (echo_server(), echo_server());
+    let connector = fake_connector(root.clone(), Arc::new(Mutex::new(Vec::new())));
+    let (workspace, cx) = window_with(connector, user.path(), cx);
+
+    // A dev container's forwardPorts start with the connection.
+    workspace.update_in(cx, |w, window, cx| {
+        let connected = Connected {
+            host: Arc::new(loopback(HostId::Container("c0ffee".into()))),
+            folder: None,
+            forward_ports: vec![("127.0.0.1".into(), echo)],
+        };
+        let target = RemoteTarget::Container {
+            local_folder: root.clone(),
+        };
+        w.adopt_remote(target, connected, root.join("app"), window, cx);
+    });
+    let labels = workspace.read_with(cx, |w, _| w.forward_labels());
+    assert_eq!(labels.len(), 1);
+    assert!(
+        labels[0].ends_with(&format!("→ 127.0.0.1:{echo}")),
+        "{labels:?}"
+    );
+    assert_eq!(round_trip(local_port(&labels[0]), "hi"), "echo:hi");
+
+    // "Forward a Port…" adds one; a bad entry is refused.
+    workspace.update_in(cx, |w, window, cx| {
+        w.run_command("remote:forward-port", window, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_input("not a port");
+    cx.simulate_keystrokes("enter");
+    assert!(workspace.read_with(cx, |w, _| w.has_dialog()));
+    cx.simulate_keystrokes("escape");
+    assert!(!workspace.read_with(cx, |w, _| w.has_dialog()));
+    workspace.update_in(cx, |w, window, cx| {
+        w.run_command("remote:forward-port", window, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_input(&format!("127.0.0.1:{other}"));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(!workspace.read_with(cx, |w, _| w.has_dialog()));
+    let labels = workspace.read_with(cx, |w, _| w.forward_labels());
+    assert_eq!(labels.len(), 2, "{labels:?}");
+    assert_eq!(round_trip(local_port(&labels[1]), "there"), "echo:there");
+
+    // Stopping one (the status menu's entry) closes its listener.
+    let first = local_port(&labels[0]);
+    workspace.update(cx, |w, cx| w.stop_forward(0, cx));
+    assert_eq!(workspace.read_with(cx, |w, _| w.forward_labels().len()), 1);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(std::net::TcpStream::connect(("127.0.0.1", first)).is_err());
+}

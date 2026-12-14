@@ -9,6 +9,7 @@
 
 mod askpass;
 mod connect;
+mod ports;
 mod status;
 
 use std::path::PathBuf;
@@ -44,6 +45,9 @@ pub(super) fn register(r: &mut CommandRegistry) {
     r.register("remote:close-connection", |w, window, cx| {
         w.close_remote(window, cx)
     });
+    r.register("remote:forward-port", |w, window, cx| {
+        w.forward_port_dialog(window, cx)
+    });
 }
 
 /// The connection of a window whose folder is on another machine.
@@ -55,6 +59,8 @@ pub(crate) struct RemoteSession {
     watch: Option<Task<()>>,
     /// The next (or running) reconnect.
     retry: Option<Task<()>>,
+    /// Forwarded ports (`ports.rs`); dropping one stops it.
+    forwards: Vec<ferrumeditor_remote::Forward>,
 }
 
 /// The window's remote state (see the module docs).
@@ -259,6 +265,7 @@ impl Workspace {
             state: ConnState::Connected,
             watch: None,
             retry: None,
+            forwards: Vec::new(),
         });
         self.watch_connection(cx);
         // A terminal made for this machine would stay here.
@@ -269,6 +276,7 @@ impl Workspace {
         Self::remember_remote(RemoteFolder { target, path }, cx);
         self.remote_log(format!("Connected to {label}"));
         self.info(format!("Connected to {label}"), cx);
+        self.start_forwards(&connected.forward_ports, cx);
     }
 
     /// Recent remote folders, newest first (from the session file).

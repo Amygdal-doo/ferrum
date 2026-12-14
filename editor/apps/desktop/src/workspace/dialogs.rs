@@ -21,6 +21,8 @@ pub enum DialogKind {
     Profile(super::profiles::ProfileDialog),
     /// The folder to open on a connected remote host (see `remote`).
     RemoteFolder,
+    /// A port to forward from a remote host (see `remote`).
+    ForwardPort,
 }
 
 pub enum Dialog {
@@ -88,7 +90,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let initial = match &kind {
-            DialogKind::Rename(_) | DialogKind::RemoteFolder => path.to_string_lossy().to_string(),
+            DialogKind::Rename(_) | DialogKind::RemoteFolder | DialogKind::ForwardPort => {
+                path.to_string_lossy().to_string()
+            }
             _ => format!("{}/", path.to_string_lossy().trim_end_matches('/')),
         };
         let input = cx.new(|cx| TextInput::new(window, cx).with_text(initial.clone()));
@@ -144,6 +148,12 @@ impl Workspace {
         let Some(Dialog::Input { kind, input, .. }) = &self.dialog else {
             return;
         };
+        if matches!(kind, DialogKind::ForwardPort) {
+            let text = input.read(cx).text().to_string();
+            self.submit_forward_port(&text, window, cx);
+            cx.notify();
+            return;
+        }
         if matches!(kind, DialogKind::RemoteFolder) {
             let path = input.read(cx).text().to_string();
             self.submit_remote_folder(&path, window, cx);
@@ -185,7 +195,7 @@ impl Workspace {
                     None
                 })
             }
-            DialogKind::Profile(_) | DialogKind::RemoteFolder => return,
+            DialogKind::Profile(_) | DialogKind::RemoteFolder | DialogKind::ForwardPort => return,
         };
         match result {
             Ok(open) => {
@@ -286,6 +296,7 @@ impl Workspace {
                     DialogKind::Rename(_) => ("Rename", "Rename"),
                     DialogKind::Profile(profile) => (profile.title(), profile.action()),
                     DialogKind::RemoteFolder => ("Open Remote Folder", "Open"),
+                    DialogKind::ForwardPort => ("Forward a Port (3000 or host:5432)", "Forward"),
                 };
                 Some(
                     Modal::new(title)

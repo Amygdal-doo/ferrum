@@ -23,6 +23,7 @@ pub mod binaries;
 mod child;
 mod conn;
 pub mod devcontainer;
+mod forward;
 mod fs;
 pub mod install;
 mod process;
@@ -47,6 +48,7 @@ use ferrumeditor_remote_proto::{Hello, Request, Response, WatchId};
 pub use askpass::{Askpass, Prompt, askpass_main};
 pub use binaries::{Platform, ServerBinaries};
 use conn::{Conn, lock};
+pub use forward::Forward;
 pub use install::{Installed, Installer};
 pub use ssh::{SshOptions, SshTarget, SshTransport};
 pub use transport::{Connection, Loopback, Transport};
@@ -212,6 +214,12 @@ impl RemoteHost {
     /// sees it, or its terminal server) and carries its bytes both ways.
     pub fn open_tunnel(&self, target: TunnelTarget) -> io::Result<Tunnel> {
         tunnel::open(&self.inner().conn()?, target)
+    }
+
+    /// Forwards `127.0.0.1:local_port` on this machine (another free port
+    /// when it is taken) to `host:port` as the remote side sees it.
+    pub fn forward_port(&self, local_port: u16, host: &str, port: u16) -> io::Result<Forward> {
+        forward::start(Arc::downgrade(self.inner()), local_port, host, port)
     }
 
     /// Opens a new connection (closing the old one) and restores every live

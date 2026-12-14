@@ -59,6 +59,7 @@ const TITLES: &[(&str, &str)] = &[
     ),
     ("remote:reopen-in-container", "Remote: Reopen in Container"),
     ("remote:close-connection", "Remote: Close Remote Connection"),
+    ("remote:forward-port", "Remote: Forward a Port…"),
 ];
 
 pub fn title_for(name: &str) -> String {
@@ -439,6 +440,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("remote:reconnect", W, &[]),
     ("remote:close-connection", W, &[]),
     ("remote:show-log", W, &[]),
+    ("remote:forward-port", W, &[]),
 ];
 
 pub struct Builtins;
