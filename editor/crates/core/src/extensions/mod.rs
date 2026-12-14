@@ -1,7 +1,7 @@
 //! Extensions: folders with an `extension.toml` ([`manifest`]) that add
-//! themes, icon themes, snippets and commands made of existing commands.
-//! Languages and language servers are read but not activated yet; code
-//! (WASM) comes later.
+//! themes, icon themes, snippets, commands made of existing commands,
+//! languages (WASM tree-sitter grammars, see `ext_language`) and language
+//! servers. Code (WASM) runs in the `ferrumeditor-extension-host` crate.
 //!
 //! [`store`] keeps them on disk with their enabled state and the
 //! capabilities the user granted ([`capabilities`]). [`index`] reads the
@@ -19,6 +19,7 @@ pub mod store;
 use std::path::{Path, PathBuf};
 
 use crate::commands::{CommandInfo, CommandSource};
+use crate::ext_language;
 use crate::icons::IconThemeRegistry;
 use crate::icons::manifest::MANIFEST as ICON_MANIFEST;
 use crate::language::Language;
@@ -93,8 +94,10 @@ pub struct Contributions {
     /// (label, snippet file, language for a VS Code `.json`).
     pub snippets: Vec<(String, PathBuf, Option<String>)>,
     pub commands: ExtensionCommands,
-    /// Stored for the language table (not used yet): (extension id, …).
-    pub languages: Vec<(String, LanguageContribution)>,
+    /// (extension id, extension folder, language).
+    pub languages: Vec<(String, PathBuf, LanguageContribution)>,
+    /// (extension id, server); only servers whose program the user let
+    /// the extension run.
     pub language_servers: Vec<(String, LanguageServerContribution)>,
 }
 
@@ -151,16 +154,53 @@ impl Contributions {
                 ext.manifest
                     .languages
                     .iter()
-                    .map(|l| (id.clone(), l.clone())),
+                    .map(|l| (id.clone(), ext.dir.clone(), l.clone())),
             );
             out.language_servers.extend(
                 ext.manifest
                     .language_servers
                     .iter()
+                    .filter(|s| ext.state.granted.allows_process(&s.command))
                     .map(|s| (id.clone(), s.clone())),
             );
         }
         out
+    }
+
+    /// Puts the contributed languages in the global language table and
+    /// their language servers next to the built-in ones; extensions no
+    /// longer active lose theirs. Returns warnings.
+    pub fn activate_languages(&self) -> Vec<String> {
+        let mut warnings = Vec::new();
+        let mut extensions: Vec<&str> = Vec::new();
+        for (id, _, _) in &self.languages {
+            if !extensions.contains(&id.as_str()) {
+                extensions.push(id);
+            }
+        }
+        for extension in &extensions {
+            let mut languages = Vec::new();
+            for (_, dir, language) in self.languages.iter().filter(|(id, _, _)| id == extension) {
+                let (built, notes) = ext_language::from_contribution(extension, dir, language);
+                warnings.extend(notes);
+                languages.push(built);
+            }
+            ext_language::set_extension(extension, languages);
+        }
+        ext_language::retain_extensions(&extensions);
+        let mut servers: Vec<(&str, Vec<&LanguageServerContribution>)> = Vec::new();
+        for (id, server) in &self.language_servers {
+            match servers.iter_mut().find(|(e, _)| e == id) {
+                Some((_, list)) => list.push(server),
+                None => servers.push((id, vec![server])),
+            }
+        }
+        let with_servers: Vec<&str> = servers.iter().map(|(e, _)| *e).collect();
+        for (extension, list) in servers {
+            warnings.extend(crate::lsp::servers::set_extension_servers(extension, &list));
+        }
+        crate::lsp::servers::retain_extension_servers(&with_servers);
+        warnings
     }
 
     /// Adds the themes and icon themes to the registries; returns warnings.

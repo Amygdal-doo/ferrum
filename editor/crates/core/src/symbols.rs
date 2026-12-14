@@ -414,7 +414,7 @@ fn symbol_of(
             }
             _ => return None,
         },
-        Language::PlainText => return None,
+        Language::PlainText | Language::Ext(_) => return None,
     };
     let name = name.unwrap_or_else(|| text(name_node, source).to_string());
     if name.is_empty() {

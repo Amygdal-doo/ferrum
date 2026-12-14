@@ -24,8 +24,22 @@
 //! keys = ["cmd-k cmd-o"]
 //! scope = "editor"                  # workspace (default), editor, tree-view, terminal
 //!
-//! [[languages]]                     # stored, activated later
-//! [[language_servers]]
+//! [[languages]]
+//! id = "ocean-lang"
+//! name = "Ocean"
+//! extensions = ["ocn"]              # and/or file_names = ["Oceanfile"]
+//! grammar = "grammars/tree-sitter-ocean.wasm"
+//! queries = "queries/ocean"         # highlights.scm, injections.scm, …
+//! configuration = "language-configuration.json"   # VS Code; or:
+//! line_comment = "#"
+//! block_comment = ["(*", "*)"]
+//!
+//! [[language_servers]]              # its command must be in capabilities.process
+//! id = "ocean-ls"
+//! command = "ocean-ls"
+//! args = ["--stdio"]
+//! languages = ["ocean-lang"]
+//! root_markers = ["ocean.toml"]
 //! ```
 //!
 //! Paths are relative to the extension folder and may not leave it.
@@ -163,6 +177,9 @@ pub struct LanguageContribution {
     pub file_names: Vec<String>,
     /// A tree-sitter grammar compiled to WASM.
     pub grammar: Option<String>,
+    /// The name its `tree_sitter_<name>` symbol uses (default: the file
+    /// name without `tree-sitter-` and `.wasm`).
+    pub grammar_name: Option<String>,
     /// Folder of `highlights.scm`, `folds.scm`…
     pub queries: Option<String>,
     pub line_comment: Option<String>,
@@ -180,6 +197,8 @@ pub struct LanguageServerContribution {
     pub command: String,
     pub args: Vec<String>,
     pub languages: Vec<String>,
+    /// Files marking a project root, nearest first.
+    pub root_markers: Vec<String>,
     pub initialization_options: Option<toml::Value>,
 }
 

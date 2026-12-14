@@ -7,8 +7,14 @@
 //! command = "pylsp"
 //! args = []
 //! ```
+//!
+//! Extensions add servers (`[[language_servers]]`) next to the built-in
+//! ones, for programs the user let them run; they come first.
 
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+use crate::extensions::manifest::LanguageServerContribution;
 
 use crate::config::{LspConfig, LspServerConfig};
 use crate::language::Language;
@@ -103,12 +109,103 @@ pub const SERVERS: &[ServerDef] = &[
     },
 ];
 
+/// A server an extension adds.
+struct ExtServer {
+    extension: String,
+    def: &'static ServerDef,
+    options: Option<serde_json::Value>,
+}
+
+static EXT_SERVERS: RwLock<Vec<ExtServer>> = RwLock::new(Vec::new());
+
+fn ext_server(matches: impl Fn(&ServerDef) -> bool) -> Option<&'static ServerDef> {
+    let servers = EXT_SERVERS.read().unwrap_or_else(|e| e.into_inner());
+    servers.iter().map(|s| s.def).find(|d| matches(d))
+}
+
 pub fn server_for(language: Language) -> Option<&'static ServerDef> {
-    SERVERS.iter().find(|s| s.languages.contains(&language))
+    ext_server(|d| d.languages.contains(&language))
+        .or_else(|| SERVERS.iter().find(|s| s.languages.contains(&language)))
 }
 
 pub fn server_by_id(id: &str) -> Option<&'static ServerDef> {
-    SERVERS.iter().find(|s| s.id == id)
+    SERVERS
+        .iter()
+        .find(|s| s.id == id)
+        .or_else(|| ext_server(|d| d.id == id))
+}
+
+/// The `initializationOptions` an extension gives its server `id`.
+pub fn extension_options(id: &str) -> Option<serde_json::Value> {
+    let servers = EXT_SERVERS.read().unwrap_or_else(|e| e.into_inner());
+    servers
+        .iter()
+        .find(|s| s.def.id == id)
+        .and_then(|s| s.options.clone())
+}
+
+fn leak<T>(value: Vec<T>) -> &'static [T] {
+    Box::leak(value.into_boxed_slice())
+}
+
+fn leak_str(text: &str) -> &'static str {
+    Box::leak(text.to_string().into_boxed_str())
+}
+
+/// Makes `servers` the ones `extension` adds (languages by id, so after
+/// the languages are in the table). Returns warnings for servers skipped.
+pub fn set_extension_servers(
+    extension: &str,
+    servers: &[&LanguageServerContribution],
+) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let mut added = Vec::new();
+    for server in servers {
+        let label = format!("extensions/{extension}: language server `{}`", server.id);
+        if SERVERS.iter().any(|s| s.id == server.id) {
+            warnings.push(format!("{label}: the id is a built-in server's; skipped"));
+            continue;
+        }
+        let mut languages = Vec::new();
+        for id in &server.languages {
+            match Language::from_id(id) {
+                Some(language) => languages.push(language),
+                None => warnings.push(format!("{label}: unknown language `{id}`")),
+            }
+        }
+        if languages.is_empty() {
+            continue;
+        }
+        let args = leak(server.args.iter().map(|a| leak_str(a)).collect());
+        let def = ServerDef {
+            id: leak_str(&server.id),
+            languages: leak(languages),
+            commands: leak(vec![(leak_str(&server.command), args)]),
+            root_markers: leak(server.root_markers.iter().map(|m| leak_str(m)).collect()),
+            install: leak_str(&format!(
+                "Install `{}` (the {extension} extension runs it)",
+                server.command
+            )),
+        };
+        added.push(ExtServer {
+            extension: extension.to_string(),
+            def: Box::leak(Box::new(def)),
+            options: server
+                .initialization_options
+                .as_ref()
+                .and_then(|o| serde_json::to_value(o).ok()),
+        });
+    }
+    let mut table = EXT_SERVERS.write().unwrap_or_else(|e| e.into_inner());
+    table.retain(|s| s.extension != extension);
+    table.extend(added);
+    warnings
+}
+
+/// Drops the servers of extensions not in `keep`.
+pub fn retain_extension_servers(keep: &[&str]) {
+    let mut table = EXT_SERVERS.write().unwrap_or_else(|e| e.into_inner());
+    table.retain(|s| keep.contains(&s.extension.as_str()));
 }
 
 /// The `languageId` sent in `didOpen`.

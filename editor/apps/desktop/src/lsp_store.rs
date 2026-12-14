@@ -250,7 +250,8 @@ impl LspStore {
             .servers
             .get(def.id)
             .and_then(|s| s.initialization_options.clone())
-            .and_then(|o| serde_json::to_value(o).ok());
+            .and_then(|o| serde_json::to_value(o).ok())
+            .or_else(|| servers::extension_options(def.id));
         let launch = Launch {
             program: program.clone(),
             args,

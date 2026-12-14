@@ -153,16 +153,6 @@ impl Settings {
         {
             problems.push(format!("Could not write default settings: {error}"));
         }
-        let config = match Config::parse(&read(files.as_ref().map(|f| f.config.as_path()))) {
-            Ok((config, warnings)) => {
-                problems.extend(warnings.into_iter().map(|w| format!("config.toml: {w}")));
-                config
-            }
-            Err(error) => {
-                problems.push(format!("config.toml: {error}"));
-                Config::default()
-            }
-        };
         let extensions = match &files {
             Some(files) => ExtensionStore::load(ExtensionDirs::new(&files.extensions_dir)),
             None => ExtensionStore::empty(ExtensionDirs::new("")),
@@ -182,6 +172,18 @@ impl Settings {
             );
         }
         let contributions = Contributions::collect(&extensions);
+        // Before config.toml, so `[languages.<extension language>]` is known.
+        problems.extend(contributions.activate_languages());
+        let config = match Config::parse(&read(files.as_ref().map(|f| f.config.as_path()))) {
+            Ok((config, warnings)) => {
+                problems.extend(warnings.into_iter().map(|w| format!("config.toml: {w}")));
+                config
+            }
+            Err(error) => {
+                problems.push(format!("config.toml: {error}"));
+                Config::default()
+            }
+        };
         let base_commands = commands.clone();
         let mut commands = commands;
         for command in CommandSource::commands(&contributions.commands) {

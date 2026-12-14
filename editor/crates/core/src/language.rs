@@ -1,7 +1,10 @@
-//! Built-in languages: detection from file name / shebang, comment tokens,
-//! and the stable ids used in `config.toml` and `snippets.toml`.
+//! Languages: detection from file name / shebang, comment tokens, and the
+//! stable ids used in `config.toml` and `snippets.toml`. [`Language::ALL`]
+//! lists the built-in ones; extensions add more ([`Language::Ext`]).
 
 use std::path::Path;
+
+pub use crate::ext_language::ExtLangId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Language {
@@ -19,6 +22,8 @@ pub enum Language {
     Html,
     Css,
     Bash,
+    /// Added by an extension; see [`crate::ext_language`].
+    Ext(ExtLangId),
 }
 
 impl Language {
@@ -56,6 +61,7 @@ impl Language {
             Language::Html => "HTML",
             Language::Css => "CSS",
             Language::Bash => "Shell",
+            Language::Ext(id) => crate::ext_language::get(id).map_or("Unknown", |l| l.name),
         }
     }
 
@@ -76,6 +82,7 @@ impl Language {
             Language::Html => "html",
             Language::Css => "css",
             Language::Bash => "shell",
+            Language::Ext(id) => crate::ext_language::get(id).map_or("unknown", |l| l.id),
         }
     }
 
@@ -94,6 +101,7 @@ impl Language {
                 "plain" | "plaintext" | "txt" => Some(Language::PlainText),
                 _ => None,
             })
+            .or_else(|| crate::ext_language::by_id(&id))
     }
 
     /// Detects from the file name, falling back to a `#!` line.
@@ -103,6 +111,9 @@ impl Language {
 
     pub fn from_path(path: &Path) -> Option<Self> {
         let name = path.file_name()?.to_str()?.to_ascii_lowercase();
+        if let Some(language) = crate::ext_language::by_file_name(&name) {
+            return Some(language);
+        }
         let by_name = match name.as_str() {
             "cargo.lock" | "pipfile" | "poetry.lock" => Some(Language::Toml),
             ".bashrc" | ".zshrc" | ".bash_profile" | ".profile" | ".zprofile" | ".envrc" => {
@@ -154,6 +165,7 @@ impl Language {
 
     pub fn line_comment(self) -> Option<&'static str> {
         match self {
+            Language::Ext(id) => crate::ext_language::get(id).and_then(|l| l.line_comment),
             Language::Rust
             | Language::JavaScript
             | Language::TypeScript
@@ -174,6 +186,7 @@ impl Language {
             | Language::Go
             | Language::Css => Some(("/*", "*/")),
             Language::Html | Language::Markdown => Some(("<!--", "-->")),
+            Language::Ext(id) => crate::ext_language::get(id).and_then(|l| l.block_comment),
             _ => None,
         }
     }
@@ -186,6 +199,7 @@ impl Language {
     /// Bracket / quote pairs auto-closed while typing.
     pub fn auto_pairs(self) -> &'static [(char, char)] {
         match self {
+            Language::Ext(id) => crate::ext_language::get(id).map_or(&[], |l| l.auto_pairs),
             Language::PlainText => &[('(', ')'), ('[', ']'), ('{', '}'), ('"', '"')],
             Language::Markdown => &[('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('`', '`')],
             Language::Rust => &[('(', ')'), ('[', ']'), ('{', '}'), ('"', '"')],

@@ -2,7 +2,8 @@
 //! Grammars and their highlight queries are compiled into the binary by the
 //! grammar crates (`include_str!`); configurations are built lazily once per
 //! language. Markdown injects its inline grammar and fenced code languages;
-//! HTML injects JavaScript and CSS.
+//! HTML injects JavaScript and CSS. Extension languages bring WASM
+//! grammars and query files (`wasm_grammar`).
 
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -92,6 +93,20 @@ pub fn highlight(
         return Vec::new();
     };
     let mut highlighter = Highlighter::new();
+    let lent = crate::wasm_grammar::lend(highlighter.parser(), crate::ext_language::has_grammars());
+    let spans = run(&mut highlighter, config, source, cancel);
+    if lent {
+        crate::wasm_grammar::reclaim(highlighter.parser());
+    }
+    spans
+}
+
+fn run(
+    highlighter: &mut Highlighter,
+    config: &HighlightConfiguration,
+    source: &str,
+    cancel: Option<&AtomicUsize>,
+) -> Vec<HighlightSpan> {
     // The closure narrows `&'static` to the call's lifetime; passing the fn
     // item directly would demand `'static` source and cancel flag.
     #[allow(clippy::redundant_closure)]
@@ -148,8 +163,10 @@ fn slot(language: Language) -> Option<&'static Slot> {
 }
 
 fn config(language: Language) -> Option<&'static HighlightConfiguration> {
-    if language == Language::PlainText {
-        return None;
+    match language {
+        Language::PlainText => return None,
+        Language::Ext(id) => return crate::wasm_grammar::highlight_config(id),
+        _ => {}
     }
     slot(language)?.get_or_init(|| build(language)).as_ref()
 }
@@ -164,8 +181,15 @@ pub(crate) fn grammar(language: Language) -> Option<tree_sitter::Language> {
 pub fn parse_tree(language: Language, source: &str) -> Option<tree_sitter::Tree> {
     let grammar = grammar(language)?;
     let mut parser = tree_sitter::Parser::new();
-    parser.set_language(&grammar).ok()?;
-    parser.parse(source, None)
+    let lent = crate::wasm_grammar::lend(&mut parser, grammar.is_wasm());
+    let tree = parser
+        .set_language(&grammar)
+        .ok()
+        .and_then(|()| parser.parse(source, None));
+    if lent {
+        crate::wasm_grammar::reclaim(&mut parser);
+    }
+    tree
 }
 
 fn markdown_inline_config() -> Option<&'static HighlightConfiguration> {
@@ -205,7 +229,7 @@ fn build(language: Language) -> Option<HighlightConfiguration> {
     use tree_sitter_javascript as js;
     let js_queries = [js::HIGHLIGHT_QUERY, js::JSX_HIGHLIGHT_QUERY];
     match language {
-        Language::PlainText => None,
+        Language::PlainText | Language::Ext(_) => None,
         Language::Rust => make(
             tree_sitter_rust::LANGUAGE.into(),
             "rust",

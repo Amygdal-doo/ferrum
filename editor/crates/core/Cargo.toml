@@ -35,7 +35,8 @@ thiserror.workspace = true
 toml.workspace = true
 # Writing config / keymap / snippets with comments kept (VS Code import).
 toml_edit.workspace = true
-tree-sitter.workspace = true
+# `wasm`: grammars from extensions, compiled to WebAssembly (wasmtime).
+tree-sitter = { workspace = true, features = ["wasm"] }
 tree-sitter-highlight.workspace = true
 tree-sitter-rust.workspace = true
 tree-sitter-javascript.workspace = true

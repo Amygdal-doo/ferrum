@@ -17,6 +17,7 @@ pub mod dap;
 pub mod display;
 pub mod editor;
 pub mod emmet;
+pub mod ext_language;
 pub mod extensions;
 pub mod file_tree;
 pub mod files;
@@ -56,6 +57,7 @@ pub mod toml_doc;
 pub mod tool_layout;
 pub mod trust;
 pub mod vscode_import;
+pub mod wasm_grammar;
 pub mod whitespace;
 pub mod workspace_file;
 
