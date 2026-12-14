@@ -167,3 +167,29 @@ git.update(cx, |git, cx| git.set_repo(&new_root, cx));
 It holds repository paths, profiles (key *paths*, never keys or passphrases), per-repo forge
 overrides, the token *source* per forge host (keychain or `gh`), and UI state. Tokens live only in
 the OS keychain (or in `gh`) and are never logged; HTTP request debug output redacts them.
+
+## Make FerrumGIT your default
+
+FerrumGIT is listed in Open With for folders (it opens the repository) and
+can be the default for `.patch` / `.diff` files (it opens the repository the
+patch is in). On Windows the installer adds *Open in FerrumGIT* to folders'
+context menu.
+
+- **macOS:** Finder lists FerrumGIT under *Open With* for these types after
+  installing; **Settings › Default Apps** shows who opens each type now and
+  makes FerrumGIT the default for one type (*Make FerrumGIT default*) or all
+  (*Make default for all*) through NSWorkspace (macOS 12+; macOS may ask you
+  to confirm). *Restore previous* gives each type back to the app that had it
+  (remembered in `~/.ferrum/default-apps.json`). Finder's Get Info › Open
+  with › Change All works too. FerrumLauncher's **Default apps** view (★ in
+  its title bar) has the same buttons for every installed app.
+- **Linux:** the `.deb`'s desktop entry lists the MIME types (`MimeType=`);
+  the buttons run `xdg-mime default ferrum-<id>.desktop <type>`.
+- **Windows:** the installer registers FerrumGIT under *Open With* and in
+  Settings › Apps › Default apps; Windows doesn't let apps make themselves
+  the default, so the button opens that Settings page.
+
+Every Ferrum app also has **Settings › Default Apps › Inside Ferrum**: the
+terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE,
+VS Code, Zed, Cursor) that Ferrum's own *Open in terminal* / *Open in editor*
+buttons use, kept in `~/.ferrum/default-apps.json`.

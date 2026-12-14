@@ -9,13 +9,30 @@
 # runtime, secure timestamp, packaging/macos/ferrum.entitlements) when it is
 # set, otherwise ad-hoc. Notarize afterwards with scripts/notarize-macos.sh.
 # Prints the bundle path on success.
+#
+# The files and links the app opens (CFBundleDocumentTypes, imported and
+# exported type declarations, CFBundleURLTypes) come from
+# packaging/macos/associations/<app-id>.plist, generated from the table in
+# shared/defaults (`cargo run -p ferrum-defaults --bin ferrum-assoc`).
+#
+#   scripts/bundle-macos.sh --print-plist <app-id> <version> <target>
+# prints the Info.plist only (no binaries needed); the ferrum-defaults
+# tests lint it with plutil for every app.
 set -euo pipefail
 
 usage() {
   echo "usage: $0 <editor|vibe|system|api|git|data|term|kit|dock|ports|env|launcher> <semver> <target> <binary-dir> <out-dir>" >&2
+  echo "       $0 --print-plist <app-id> <semver> <target>" >&2
   exit 2
 }
 
+print_only=no
+if [ "${1:-}" = "--print-plist" ]; then
+  print_only=yes
+  shift
+  [ $# -eq 3 ] || usage
+  set -- "$1" "$2" "$3" "" ""
+fi
 [ $# -eq 5 ] || usage
 app="$1"
 version="$2"
@@ -53,31 +70,13 @@ numeric_version="${version%%[-+]*}"
 executable="${binaries%% *}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 icon="$root/brand/icons/$app.icns"
+associations_file="$root/packaging/macos/associations/$app.plist"
+associations=""
+[ -f "$associations_file" ] && associations="$(cat "$associations_file")"
 
-mkdir -p "$out_dir"
-bundle="$out_dir/$name.app"
-rm -rf "$bundle"
-mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-
-for binary in $binaries; do
-  if [ ! -f "$binary_dir/$binary" ]; then
-    echo "error: $binary_dir/$binary not found (build it first)" >&2
-    exit 1
-  fi
-  cp "$binary_dir/$binary" "$bundle/Contents/MacOS/$binary"
-  chmod 755 "$bundle/Contents/MacOS/$binary"
-done
-
-icon_entry=""
-if [ -f "$icon" ]; then
-  cp "$icon" "$bundle/Contents/Resources/$app.icns"
-  icon_entry="  <key>CFBundleIconFile</key>
-  <string>$app</string>"
-else
-  echo "warning: $icon not found; bundling without an icon" >&2
-fi
-
-cat > "$bundle/Contents/Info.plist" <<PLIST
+# write_plist <icon-entry>: the Info.plist on stdout.
+write_plist() {
+  cat <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -104,7 +103,8 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
   <string>$version</string>
   <key>FerrumTarget</key>
   <string>$target</string>
-$icon_entry
+$1
+$associations
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key>
@@ -116,6 +116,38 @@ $icon_entry
 </dict>
 </plist>
 PLIST
+}
+
+if [ "$print_only" = yes ]; then
+  write_plist "  <key>CFBundleIconFile</key>
+  <string>$app</string>"
+  exit 0
+fi
+
+mkdir -p "$out_dir"
+bundle="$out_dir/$name.app"
+rm -rf "$bundle"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+
+for binary in $binaries; do
+  if [ ! -f "$binary_dir/$binary" ]; then
+    echo "error: $binary_dir/$binary not found (build it first)" >&2
+    exit 1
+  fi
+  cp "$binary_dir/$binary" "$bundle/Contents/MacOS/$binary"
+  chmod 755 "$bundle/Contents/MacOS/$binary"
+done
+
+icon_entry=""
+if [ -f "$icon" ]; then
+  cp "$icon" "$bundle/Contents/Resources/$app.icns"
+  icon_entry="  <key>CFBundleIconFile</key>
+  <string>$app</string>"
+else
+  echo "warning: $icon not found; bundling without an icon" >&2
+fi
+
+write_plist "$icon_entry" > "$bundle/Contents/Info.plist"
 
 if command -v plutil >/dev/null; then
   plutil -lint -s "$bundle/Contents/Info.plist"

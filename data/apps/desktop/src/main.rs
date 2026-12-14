@@ -29,17 +29,35 @@ fn main() {
     };
     tracing::info!(data_dir = %dirs.data_dir().display(), vault = services.connections.vault_name(), "starting FerrumData");
 
+    // SQLite databases and .sql scripts from Finder or the command line.
+    let view_slot = ferrum_ui::open::ViewSlot::<app::FerrumData>::default();
+    let open_slot = view_slot.clone();
     let config = AppConfig::new("FerrumData")
         .size(1360., 860.)
         .min_size(900., 560.)
         .app(app_info::app_info())
-        .unified_titlebar();
+        .unified_titlebar()
+        .open_args()
+        .on_open(move |items, cx| {
+            for file in items.into_iter().filter_map(only_files) {
+                open_slot.update(cx, |app, _, cx| app.open_file(file, cx));
+            }
+        });
     ferrum_ui::run(config, move |window, cx| {
         ferrum_account_ui::init(ferrum_account_ui::AccountApp::Data, cx);
         ferrumagent_ui::init(cx);
         ferrum_ui::search::bind_keys(cx);
-        cx.new(|cx| app::FerrumData::new(services, window, cx))
+        let view = cx.new(|cx| app::FerrumData::new(services, window, cx));
+        view_slot.set(&view, window);
+        view
     });
+}
+
+fn only_files(item: ferrum_ui::open::Opened) -> Option<std::path::PathBuf> {
+    match item {
+        ferrum_ui::open::Opened::File(file) => Some(file),
+        _ => None,
+    }
 }
 
 /// Logs never include SQL text, row values or secrets: only ids, states and

@@ -29,17 +29,26 @@ fn main() {
     tracing::info!(data_dir = %data_dir.display(), "starting FerrumGIT");
     let open_at = repo_argument(std::env::args_os().skip(1));
 
+    // Finder's Open With (folders, .patch / .diff) while running.
+    let view_slot = ferrum_ui::open::ViewSlot::<GitView>::default();
+    let open_slot = view_slot.clone();
     let config = AppConfig::new("FerrumGIT")
         .unified_titlebar()
         .size(1440., 900.)
         .min_size(980., 600.)
-        .app(app_info::app_info());
+        .app(app_info::app_info())
+        .on_open(move |items, cx| {
+            for repo in items.iter().filter_map(ferrum_defaults::open::git_repo) {
+                open_slot.update(cx, |view, _, cx| view.open_path(repo, cx));
+            }
+        });
     ferrum_ui::run(config, move |window, cx| {
         ferrum_account_ui::init(ferrum_account_ui::AccountApp::Git, cx);
         // ⇧⇧ / ⌘⇧F / ⌘F; FerrumGIT's own ⌘P (repositories) wins in its context.
         ferrum_ui::search::bind_keys(cx);
         ferrumgit_ui::init_with_services(services, cx);
         let view = GitView::new(open_at, GitViewOptions::desktop(), window, cx);
+        view_slot.set(&view, window);
         window.focus(&view.focus_handle(cx), cx);
         // Unsaved edits in the file editor are asked about before closing.
         let weak = view.downgrade();
