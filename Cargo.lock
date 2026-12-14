@@ -2536,6 +2536,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrumagent-background"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "directories",
+ "ferrumagent-core",
+ "futures",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "toml 0.9.8",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "ferrumagent-core"
 version = "0.1.0"
 dependencies = [

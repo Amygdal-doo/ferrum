@@ -142,6 +142,7 @@ ferrumagent-core = { path = "agent/crates/core" }
 ferrumagent-ui = { path = "agent/crates/ui" }
 # Codebase index (BM25 over tree-sitter chunks): codebase_search, ⌘⇧F Semantic.
 ferrumagent-index = { path = "agent/crates/index" }
+ferrumagent-background = { path = "agent/crates/background" }
 # Rule globs (`.cursor/rules/*.mdc`); already in the graph through `ignore`.
 globset = "0.4"
 
