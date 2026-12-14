@@ -3141,6 +3141,7 @@ dependencies = [
  "ignore",
  "notify",
  "regex",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "trash",
@@ -3173,6 +3174,37 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "ferrumeditor-remote"
+version = "0.1.0"
+dependencies = [
+ "ferrumeditor-host",
+ "ferrumeditor-remote-proto",
+]
+
+[[package]]
+name = "ferrumeditor-remote-proto"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ferrumeditor-host",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ferrumeditor-remote-server"
+version = "0.1.0"
+dependencies = [
+ "ferrumeditor-core",
+ "ferrumeditor-host",
+ "ferrumeditor-remote",
+ "ferrumeditor-remote-proto",
+ "futures",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,0 +1,15 @@
+[package]
+name = "ferrumeditor-remote"
+description = "FerrumIDE RemoteHost: the Host, Fs and Process traits served by ferrum-remote-server over a transport (loopback now; SSH and docker exec next) — no GPUI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+ferrumeditor-host.workspace = true
+ferrumeditor-remote-proto.workspace = true
+
+[lints]
+workspace = true

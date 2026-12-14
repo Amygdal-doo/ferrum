@@ -11,12 +11,16 @@ license.workspace = true
 # `conformance::run_conformance`: the behaviour every Host must match, for
 # other crates' tests (RemoteHost over a loopback transport).
 test-support = []
+# Serialize/Deserialize on the plain types (search query and results,
+# metadata, exit status), for the remote protocol.
+serde = ["dep:serde"]
 
 [dependencies]
 # The project walk and search honour ignore files, as FerrumIDE always has.
 ignore.workspace = true
 notify.workspace = true
 regex.workspace = true
+serde = { workspace = true, optional = true }
 thiserror.workspace = true
 trash.workspace = true
 

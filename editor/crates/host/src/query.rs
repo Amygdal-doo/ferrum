@@ -11,6 +11,7 @@ use regex::{Regex, RegexBuilder};
 pub const MAX_MATCHES: usize = 100_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct SearchQuery {
     pub pattern: String,
     pub case_sensitive: bool,
@@ -19,11 +20,16 @@ pub struct SearchQuery {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum FindError {
     #[error("empty search")]
     Empty,
     #[error("invalid regex: {0}")]
     InvalidRegex(String),
+    /// The host could not run the search (e.g. a remote host's connection
+    /// dropped).
+    #[error("search failed: {0}")]
+    Host(String),
 }
 
 impl SearchQuery {

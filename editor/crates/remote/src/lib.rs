@@ -1,0 +1,217 @@
+//! A [`Host`] on another machine: every `Fs` call and process is a request
+//! to `ferrum-remote-server` over a [`Transport`] (see
+//! `ferrumeditor_remote_proto` for the wire).
+//!
+//! When the connection drops, calls in flight and open process pipes fail
+//! with an error (never hang), and later calls fail with `NotConnected`
+//! until [`RemoteHost::reconnect`], which also restores every live watch.
+//! Processes do not survive a reconnect: the server kills them when its
+//! client goes away.
+
+mod conn;
+mod fs;
+mod process;
+pub mod transport;
+
+use std::collections::HashMap;
+use std::fmt;
+use std::io;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, mpsc};
+
+use ferrumeditor_host::{Fs, Host, HostId, Process, ProcessSpec, TerminalEndpoint, WatchCallback};
+use ferrumeditor_remote_proto::{Hello, Request, Response, WatchId};
+
+use conn::{Conn, lock};
+pub use transport::{Connection, Loopback, Transport};
+
+/// The server speaks another protocol revision (re-install it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionMismatch {
+    pub client: u32,
+    pub server: u32,
+    pub server_version: String,
+}
+
+impl fmt::Display for VersionMismatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the remote server {} speaks protocol revision {}, this editor {}",
+            self.server_version, self.server, self.client
+        )
+    }
+}
+
+impl std::error::Error for VersionMismatch {}
+
+/// The `VersionMismatch` inside an error from [`RemoteHost::connect`].
+pub fn version_mismatch(error: &io::Error) -> Option<&VersionMismatch> {
+    error.get_ref()?.downcast_ref()
+}
+
+pub(crate) fn unexpected<T>(response: Response) -> io::Result<T> {
+    Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("unexpected response from the remote server: {response:?}"),
+    ))
+}
+
+pub(crate) struct WatchEntry {
+    path: PathBuf,
+    recursive: bool,
+    callback: Arc<WatchCallback>,
+}
+
+pub(crate) struct Inner {
+    id: HostId,
+    transport: Box<dyn Transport>,
+    conn: Mutex<Option<Arc<Conn>>>,
+    watches: Mutex<HashMap<WatchId, WatchEntry>>,
+    next_watch: AtomicU64,
+    events: mpsc::Sender<(WatchId, Vec<PathBuf>)>,
+}
+
+impl Inner {
+    fn conn(&self) -> io::Result<Arc<Conn>> {
+        match &*lock(&self.conn) {
+            Some(conn) if conn.is_alive() => Ok(conn.clone()),
+            _ => Err(io::Error::new(
+                io::ErrorKind::NotConnected,
+                format!("not connected to {}", self.id),
+            )),
+        }
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        if let Some(conn) = lock(&self.conn).take() {
+            conn.fail();
+        }
+    }
+}
+
+/// A machine reached through `ferrum-remote-server`.
+pub struct RemoteHost {
+    fs: fs::RemoteFs,
+}
+
+impl RemoteHost {
+    /// Connects and checks the server's protocol revision (a mismatch is an
+    /// `Unsupported` error carrying a [`VersionMismatch`]).
+    pub fn connect(id: HostId, transport: impl Transport + 'static) -> io::Result<Self> {
+        let (events, rx) = mpsc::channel();
+        let inner = Arc::new(Inner {
+            id,
+            transport: Box::new(transport),
+            conn: Mutex::new(None),
+            watches: Mutex::default(),
+            next_watch: AtomicU64::new(0),
+            events,
+        });
+        let weak = Arc::downgrade(&inner);
+        std::thread::Builder::new()
+            .name("remote-watch".into())
+            .spawn(move || {
+                for (watch, paths) in rx {
+                    let Some(inner) = weak.upgrade() else { break };
+                    let callback = lock(&inner.watches)
+                        .get(&watch)
+                        .map(|entry| entry.callback.clone());
+                    drop(inner);
+                    if let Some(callback) = callback {
+                        callback(paths);
+                    }
+                }
+            })?;
+        let host = Self {
+            fs: fs::RemoteFs { inner },
+        };
+        host.open()?;
+        Ok(host)
+    }
+
+    fn inner(&self) -> &Arc<Inner> {
+        &self.fs.inner
+    }
+
+    fn open(&self) -> io::Result<Arc<Conn>> {
+        let inner = self.inner();
+        let conn = Conn::open(inner.transport.connect()?, inner.events.clone())?;
+        *lock(&inner.conn) = Some(conn.clone());
+        Ok(conn)
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.inner().conn().is_ok()
+    }
+
+    /// The server's hello (its version and platform) while connected.
+    pub fn server(&self) -> Option<Hello> {
+        self.inner().conn().ok().map(|conn| conn.server.clone())
+    }
+
+    /// Drops the connection: calls in flight fail, processes on the server
+    /// are killed.
+    pub fn disconnect(&self) {
+        if let Some(conn) = lock(&self.inner().conn).take() {
+            conn.fail();
+        }
+    }
+
+    /// Opens a new connection (closing the old one) and restores every live
+    /// watch. Watches the server refuses stay registered and are tried
+    /// again on the next reconnect; the first such error is returned.
+    pub fn reconnect(&self) -> io::Result<()> {
+        self.disconnect();
+        let conn = self.open()?;
+        let watches: Vec<(WatchId, PathBuf, bool)> = lock(&self.inner().watches)
+            .iter()
+            .map(|(id, entry)| (*id, entry.path.clone(), entry.recursive))
+            .collect();
+        let mut first_error = None;
+        for (watch, path, recursive) in watches {
+            let result = conn.call(Request::Watch {
+                watch,
+                path,
+                recursive,
+            });
+            if let Err(error) = result.and_then(|r| match r {
+                Response::Unit => Ok(()),
+                other => unexpected(other),
+            }) {
+                first_error.get_or_insert(error);
+            }
+        }
+        first_error.map_or(Ok(()), Err)
+    }
+}
+
+impl Host for RemoteHost {
+    fn id(&self) -> HostId {
+        self.inner().id.clone()
+    }
+
+    fn fs(&self) -> &dyn Fs {
+        &self.fs
+    }
+
+    fn spawn(&self, spec: &ProcessSpec) -> io::Result<Box<dyn Process>> {
+        process::spawn(&self.inner().conn()?, spec)
+    }
+
+    fn login_env(&self) -> HashMap<String, String> {
+        match self.inner().conn().and_then(|c| c.call(Request::LoginEnv)) {
+            Ok(Response::Env(env)) => env,
+            _ => HashMap::new(),
+        }
+    }
+
+    /// TODO(remote PR4): a terminal served by ferrumterm-server on the
+    /// remote side, carried on a channel. Until then terminals are local.
+    fn terminal_endpoint(&self) -> TerminalEndpoint {
+        TerminalEndpoint::Local
+    }
+}
