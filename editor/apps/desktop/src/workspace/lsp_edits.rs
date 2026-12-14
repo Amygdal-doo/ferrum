@@ -31,7 +31,7 @@ pub struct EditSummary {
 }
 
 impl Workspace {
-    fn editor_for(&self, path: &Path, cx: &App) -> Option<Entity<EditorView>> {
+    pub(super) fn editor_for(&self, path: &Path, cx: &App) -> Option<Entity<EditorView>> {
         self.all_editors()
             .into_iter()
             .find(|e| e.read(cx).path.as_deref() == Some(path))
@@ -303,7 +303,7 @@ impl Workspace {
             e.path.is_some()
                 && cx
                     .global::<Settings>()
-                    .config
+                    .config_for(e.path.as_deref())
                     .format_on_save_for(e.language())
         };
         let task = if wanted {

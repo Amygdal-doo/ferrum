@@ -333,13 +333,63 @@ pub fn editor_target(file: &Path, line: Option<u32>) -> std::ffi::OsString {
     target
 }
 
-/// Opens `file` in FerrumIDE (at a 1-based `line`), with `project` as
-/// its folder: `ferrumeditor <project> <file>:<line>`.
+/// The preferred terminal and editor (Settings › Default Apps).
+#[must_use]
+pub fn preferred() -> ferrum_defaults::DefaultApps {
+    ferrum_defaults::store::default_path()
+        .map(|path| ferrum_defaults::DefaultApps::load(&path))
+        .unwrap_or_default()
+}
+
+fn spawn_external((program, args): ferrum_defaults::preferred::Command) -> Result<(), String> {
+    Command::new(&program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("Could not start {program}: {e}"))
+}
+
+/// Opens a terminal in `folder`: the preferred one (Settings › Default
+/// Apps). Without a choice, FerrumTerm when installed, else the system's.
+pub fn open_terminal(folder: &Path) -> Result<(), String> {
+    use ferrum_defaults::{Platform, TerminalChoice, preferred::terminal_command};
+    let choice = match preferred().terminal {
+        Some(choice) => choice,
+        None if find_app(FerrumApp::Term, home_dir().as_deref()).is_some() => {
+            TerminalChoice::FerrumTerm
+        }
+        None => TerminalChoice::Terminal,
+    };
+    match terminal_command(choice, folder, Platform::current()) {
+        None if choice == TerminalChoice::FerrumTerm => open_in(FerrumApp::Term, folder),
+        None => Err(format!("{} is not available here", choice.label())),
+        Some(command) => spawn_external(command),
+    }
+}
+
+/// Opens `file` in the preferred editor (Settings › Default Apps; FerrumIDE
+/// unless another was chosen), at a 1-based `line`, with `project` as its
+/// folder: `ferrumeditor <project> <file>:<line>`.
 pub fn open_file_in_editor(
     project: Option<&Path>,
     file: &Path,
     line: Option<u32>,
 ) -> Result<(), String> {
+    use ferrum_defaults::preferred::{editor_command, on_path};
+    if let Some(choice) = preferred().editor
+        && let Some(command) = editor_command(
+            choice,
+            file,
+            line,
+            ferrum_defaults::Platform::current(),
+            on_path,
+        )
+    {
+        return spawn_external(command);
+    }
     let app = FerrumApp::Editor;
     let Some(exe) = find_app(app, home_dir().as_deref()) else {
         return Err(format!(

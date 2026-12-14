@@ -64,6 +64,7 @@ impl Workspace {
         self.sync_ci_project(cx);
         self.sync_logs_project(cx);
         self.tools_follow_root(old, window, cx);
+        self.load_project_settings(cx);
         self.start_watcher(window, cx);
         if window.focused(cx).is_none() {
             self.focus_active(window, cx);

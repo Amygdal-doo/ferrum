@@ -1,5 +1,6 @@
 //! Settings › Editor in the shared Settings window: switches for the
-//! view (soft wrap, minimap, line numbers, indent guides, current line)
+//! view (soft wrap, minimap, sticky scroll, breadcrumbs, line numbers,
+//! indent guides, current line)
 //! and editing (autocomplete, format on save). Each switch writes its key
 //! to `config.toml` (comments kept); the config watcher then applies it
 //! to every open editor, like an edit of the file by hand.
@@ -36,6 +37,22 @@ const VIEW: &[Toggle] = &[
         detail: "A map of the whole file at the right of the text; click or drag in it to scroll.",
         get: |c| c.minimap,
         set: |c, on| c.minimap = on,
+    },
+    Toggle {
+        key: "sticky_scroll",
+        title: "Sticky scroll",
+        detail: "Pin the first lines of the functions, classes and sections around the top \
+                 line while scrolling; click one to jump to it.",
+        get: |c| c.sticky_scroll,
+        set: |c, on| c.sticky_scroll = on,
+    },
+    Toggle {
+        key: "breadcrumbs",
+        title: "Breadcrumbs",
+        detail: "The file's path and the symbols at the caret above the editor; \
+                 click a symbol to pick among its neighbours.",
+        get: |c| c.breadcrumbs,
+        set: |c, on| c.breadcrumbs = on,
     },
     Toggle {
         key: "show_line_numbers",
@@ -151,6 +168,8 @@ impl SettingsPage for EditorPage {
             "wrap",
             "soft wrap",
             "minimap",
+            "sticky scroll",
+            "breadcrumbs",
             "line numbers",
             "indent",
             "autocomplete",

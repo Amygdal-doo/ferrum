@@ -7,6 +7,7 @@ mod compare;
 mod dotenv;
 mod import;
 mod leaks;
+mod opened;
 mod project;
 mod settings;
 mod share;

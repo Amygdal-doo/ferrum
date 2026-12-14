@@ -54,6 +54,11 @@ pub fn build_workspace(
             }
             workspace.open_targets(targets, window, cx);
         }
+        // Coming from VS Code? Offered once (tests never look at the real
+        // home folder).
+        if !cfg!(test) {
+            workspace.offer_vscode_import(cx);
+        }
         if let Some(first) = problems.first() {
             workspace.error(
                 format!("{first} (+{} more)", problems.len() - 1).replace(" (+0 more)", ""),

@@ -39,7 +39,10 @@ pub struct Inputs {
     pub search: Entity<TextInput>,
     pub summary: Entity<TextInput>,
     pub description: Entity<TextInput>,
+    /// The pull request list's search box.
+    pub pr_search: Entity<TextInput>,
     search_synced: Option<RepoId>,
+    pr_search_synced: Option<RepoId>,
     draft_synced: Option<(RepoId, u64)>,
 }
 
@@ -84,6 +87,9 @@ pub struct GitView {
     /// Model for AI drafts this session (`provider/model`); `None` = the
     /// agent's default model.
     pub(crate) ai_model: Option<String>,
+    /// Reviewer for "Review with AI" this session: key (`provider/model` or
+    /// `acp:<id>`) and label; `None` = the agent's default model.
+    pub(crate) ai_reviewer: Option<(String, String)>,
     /// A host's markers above the history, under their section title (see
     /// [`GitView::set_history_markers`]).
     pub(crate) markers: Option<(gpui::SharedString, Vec<crate::embed::HistoryMarker>)>,
@@ -180,6 +186,11 @@ impl GitView {
                 .borderless()
         });
         let summary = input("Summary (required)", window, cx);
+        let pr_search = cx.new(|cx| {
+            TextInput::new(window, cx)
+                .placeholder("Search title, author, branch, #")
+                .borderless()
+        });
         let description = cx.new(|cx| {
             TextInput::new(window, cx)
                 .placeholder("Description")
@@ -205,6 +216,13 @@ impl GitView {
                     // Enter jumps to the next match.
                     TextInputEvent::Submit => app.search_step(id, true, cx),
                     TextInputEvent::Blurred => {}
+                }
+            }),
+            cx.subscribe(&pr_search, |app: &mut Self, input, event, cx| {
+                let Some(id) = app.state.active else { return };
+                if let TextInputEvent::Changed = event {
+                    let text = input.read(cx).text().to_owned();
+                    app.set_pr_search(id, text, cx);
                 }
             }),
             cx.subscribe(&summary, |app: &mut Self, input, event, cx| {
@@ -246,7 +264,9 @@ impl GitView {
                 search,
                 summary,
                 description,
+                pr_search,
                 search_synced: None,
+                pr_search_synced: None,
                 draft_synced: None,
             },
             project_bar,
@@ -265,6 +285,7 @@ impl GitView {
             review_draft: None,
             review_subscription: None,
             ai_model: None,
+            ai_reviewer: None,
             markers: None,
             search: crate::search::Search::default(),
             focus_handle: cx.focus_handle(),
@@ -298,6 +319,12 @@ impl GitView {
             self.inputs
                 .search
                 .update(cx, |input, cx| input.set_text(view.search.clone(), cx));
+        }
+        if self.inputs.pr_search_synced != Some(id) {
+            self.inputs.pr_search_synced = Some(id);
+            self.inputs
+                .pr_search
+                .update(cx, |input, cx| input.set_text(view.prs.search.clone(), cx));
         }
         if self.inputs.draft_synced != Some((id, view.draft_rev)) {
             self.inputs.draft_synced = Some((id, view.draft_rev));

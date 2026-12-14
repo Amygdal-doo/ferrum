@@ -156,3 +156,30 @@ docs/                    ARCHITECTURE, SECURITY, DRIVER_CONTRACT, QA_TEST_PLAN, 
 elsewhere via `directories`). Deleting it resets FerrumData. It holds settings, profiles, editor
 tabs and the query history (SQL text, never row values). Saved passwords live in the OS
 keychain under the service `dev.ferrumdata.connection`.
+
+## Make FerrumData your default
+
+FerrumData opens SQLite databases (`.sqlite`, `.sqlite3`, `.db`: connects,
+reusing the saved connection for that file or adding one named after it) and
+`.sql` scripts (a new query tab with the script). Connection URLs
+(`postgres://`, `mysql://`, …) and DuckDB files are not handled yet, so
+FerrumData doesn't register for them.
+
+- **macOS:** Finder lists FerrumData under *Open With* for these types after
+  installing; **Settings › Default Apps** shows who opens each type now and
+  makes FerrumData the default for one type (*Make FerrumData default*) or all
+  (*Make default for all*) through NSWorkspace (macOS 12+; macOS may ask you
+  to confirm). *Restore previous* gives each type back to the app that had it
+  (remembered in `~/.ferrum/default-apps.json`). Finder's Get Info › Open
+  with › Change All works too. FerrumLauncher's **Default apps** view (★ in
+  its title bar) has the same buttons for every installed app.
+- **Linux:** the `.deb`'s desktop entry lists the MIME types (`MimeType=`);
+  the buttons run `xdg-mime default ferrum-<id>.desktop <type>`.
+- **Windows:** the installer registers FerrumData under *Open With* and in
+  Settings › Apps › Default apps; Windows doesn't let apps make themselves
+  the default, so the button opens that Settings page.
+
+Every Ferrum app also has **Settings › Default Apps › Inside Ferrum**: the
+terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE,
+VS Code, Zed, Cursor) that Ferrum's own *Open in terminal* / *Open in editor*
+buttons use, kept in `~/.ferrum/default-apps.json`.

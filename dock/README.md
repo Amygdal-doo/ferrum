@@ -155,3 +155,28 @@ recent-projects list, `~/.ferrum/projects.json` (written by `ferrum-ui`'s projec
 other apps). "Save…" in the log view writes only where you choose. Registry sign-in stores
 credentials in the Docker credential helper or the OS keychain (never in a file), and Sign out
 may remove that registry's entry from `auths` in `~/.docker/config.json` (as `docker logout` does).
+
+## Make FerrumContainers your default
+
+FerrumContainers opens `.dockerfile` files (their folder becomes the project).
+`Dockerfile` without an extension and compose files (`.yml`) can't be told
+apart by extension, so they stay with your editor.
+
+- **macOS:** Finder lists FerrumContainers under *Open With* for these types after
+  installing; **Settings › Default Apps** shows who opens each type now and
+  makes FerrumContainers the default for one type (*Make FerrumContainers default*) or all
+  (*Make default for all*) through NSWorkspace (macOS 12+; macOS may ask you
+  to confirm). *Restore previous* gives each type back to the app that had it
+  (remembered in `~/.ferrum/default-apps.json`). Finder's Get Info › Open
+  with › Change All works too. FerrumLauncher's **Default apps** view (★ in
+  its title bar) has the same buttons for every installed app.
+- **Linux:** the `.deb`'s desktop entry lists the MIME types (`MimeType=`);
+  the buttons run `xdg-mime default ferrum-<id>.desktop <type>`.
+- **Windows:** the installer registers FerrumContainers under *Open With* and in
+  Settings › Apps › Default apps; Windows doesn't let apps make themselves
+  the default, so the button opens that Settings page.
+
+Every Ferrum app also has **Settings › Default Apps › Inside Ferrum**: the
+terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE,
+VS Code, Zed, Cursor) that Ferrum's own *Open in terminal* / *Open in editor*
+buttons use, kept in `~/.ferrum/default-apps.json`.

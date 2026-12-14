@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::editor::EditSettings;
 use crate::language::Language;
+use crate::whitespace::RenderWhitespace;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -23,7 +24,22 @@ pub struct Config {
     pub show_indent_guides: bool,
     /// A minimap of the file at the right of the text.
     pub minimap: bool,
+    /// The path and the symbols at the caret above the editor.
+    pub breadcrumbs: bool,
+    /// The header lines of the scopes around the top line pinned at the
+    /// top of the editor while scrolling.
+    pub sticky_scroll: bool,
+    /// Vertical lines at these columns (`[80, 100]`).
+    pub rulers: Vec<usize>,
+    /// Spaces and tabs drawn as marks: `none`, `boundary` or `all`.
+    pub render_whitespace: RenderWhitespace,
     pub highlight_current_line: bool,
+    /// Colour `()[]{}` by nesting depth and draw the guide of the pair
+    /// around the caret in its colour.
+    pub bracket_pair_colorization: bool,
+    /// The caret blinks (steady while typing and while the window is in
+    /// the background).
+    pub cursor_blink: bool,
     pub auto_close_brackets: bool,
     pub auto_indent: bool,
     pub trim_trailing_whitespace: bool,
@@ -58,6 +74,15 @@ pub struct Config {
     /// format; `false` turns it off everywhere, `[languages.<id>]
     /// format_on_save` decides per language.
     pub format_on_save: bool,
+    /// Format with the language server as you type its trigger
+    /// characters (`}`, `;`, Enter…), when it offers that.
+    pub format_on_type: bool,
+    /// Parameter names and inferred types from the language server, drawn
+    /// muted between the characters ("Editor: Toggle Inlay Hints").
+    pub inlay_hints: bool,
+    /// Colours from the language server's semantic tokens over the
+    /// tree-sitter ones.
+    pub semantic_highlighting: bool,
     pub languages: BTreeMap<String, LanguageConfig>,
     pub lsp: LspConfig,
     /// `[[agents]]`: AI coding agents besides (or overriding) the built-in
@@ -155,6 +180,9 @@ pub struct LanguageConfig {
     pub soft_tabs: Option<bool>,
     pub soft_wrap: Option<bool>,
     pub format_on_save: Option<bool>,
+    pub rulers: Option<Vec<usize>>,
+    pub trim_trailing_whitespace: Option<bool>,
+    pub ensure_final_newline: Option<bool>,
 }
 
 impl Default for Config {
@@ -170,7 +198,13 @@ impl Default for Config {
             show_line_numbers: true,
             show_indent_guides: true,
             minimap: true,
+            breadcrumbs: true,
+            sticky_scroll: true,
+            rulers: Vec::new(),
+            render_whitespace: RenderWhitespace::None,
             highlight_current_line: true,
+            bracket_pair_colorization: true,
+            cursor_blink: true,
             auto_close_brackets: true,
             auto_indent: true,
             trim_trailing_whitespace: false,
@@ -188,6 +222,9 @@ impl Default for Config {
             terminal_shell: String::new(),
             autocomplete: true,
             format_on_save: true,
+            format_on_type: false,
+            inlay_hints: true,
+            semantic_highlighting: true,
             languages: BTreeMap::new(),
             lsp: LspConfig::default(),
             agents: Vec::new(),
@@ -207,7 +244,13 @@ const KNOWN_KEYS: &[&str] = &[
     "show_line_numbers",
     "show_indent_guides",
     "minimap",
+    "breadcrumbs",
+    "sticky_scroll",
+    "rulers",
+    "render_whitespace",
     "highlight_current_line",
+    "bracket_pair_colorization",
+    "cursor_blink",
     "auto_close_brackets",
     "auto_indent",
     "trim_trailing_whitespace",
@@ -225,6 +268,9 @@ const KNOWN_KEYS: &[&str] = &[
     "terminal_shell",
     "autocomplete",
     "format_on_save",
+    "format_on_type",
+    "inlay_hints",
+    "semantic_highlighting",
     "languages",
     "lsp",
     "agents",
@@ -244,6 +290,15 @@ impl Config {
         let mut config: Config = toml::Value::Table(table)
             .try_into()
             .map_err(|e: toml::de::Error| e.message().to_string())?;
+        warnings.extend(config.check());
+        Ok((config, warnings))
+    }
+
+    /// Warnings for values that parse but make no sense; values out of
+    /// range are clamped.
+    pub(crate) fn check(&mut self) -> Vec<String> {
+        let config = self;
+        let mut warnings = Vec::new();
         for language in config.languages.keys() {
             if Language::from_id(language).is_none() {
                 warnings.push(format!("unknown language `{language}` in [languages]"));
@@ -299,7 +354,19 @@ impl Config {
             warnings.push(format!("tab_size {} out of range 1–16", config.tab_size));
             config.tab_size = config.tab_size.clamp(1, 16);
         }
-        Ok((config, warnings))
+        let rulers = config.rulers.iter_mut().chain(
+            config
+                .languages
+                .values_mut()
+                .flat_map(|l| l.rulers.iter_mut().flatten()),
+        );
+        for column in rulers {
+            if !(1..=1000).contains(column) {
+                warnings.push(format!("ruler {column} out of range 1–1000"));
+                *column = (*column).clamp(1, 1000);
+            }
+        }
+        warnings
     }
 
     fn language(&self, language: Language) -> Option<&LanguageConfig> {
@@ -332,6 +399,29 @@ impl Config {
             .unwrap_or(self.soft_wrap)
     }
 
+    /// Ruler columns for `language` (sorted, without repeats).
+    pub fn rulers_for(&self, language: Language) -> Vec<usize> {
+        let mut rulers = self
+            .language(language)
+            .and_then(|l| l.rulers.clone())
+            .unwrap_or_else(|| self.rulers.clone());
+        rulers.sort_unstable();
+        rulers.dedup();
+        rulers
+    }
+
+    pub fn trim_trailing_whitespace_for(&self, language: Language) -> bool {
+        self.language(language)
+            .and_then(|l| l.trim_trailing_whitespace)
+            .unwrap_or(self.trim_trailing_whitespace)
+    }
+
+    pub fn ensure_final_newline_for(&self, language: Language) -> bool {
+        self.language(language)
+            .and_then(|l| l.ensure_final_newline)
+            .unwrap_or(self.ensure_final_newline)
+    }
+
     /// Editing settings for a buffer in `language`.
     pub fn edit_settings(&self, language: Language) -> EditSettings {
         let lang = self.language(language);
@@ -361,6 +451,9 @@ show_file_icons = true
 terminal_shell = ""          # empty: your login shell ($SHELL)
 autocomplete = true          # suggestions while typing; Ctrl+Space always works
 format_on_save = true        # Rust, Go, TS/JS by default (if the server formats); per language below
+format_on_type = false       # let the language server format after `}`, `;`, Enter…
+inlay_hints = true           # parameter names / types from the language server ("Editor: Toggle Inlay Hints")
+semantic_highlighting = true # language server colours over tree-sitter's
 
 tab_size = 4
 soft_tabs = true             # insert spaces for Tab
@@ -368,7 +461,13 @@ soft_wrap = false
 show_line_numbers = true
 show_indent_guides = true
 minimap = true               # a map of the file at the right ("Editor: Toggle Minimap")
+breadcrumbs = true           # path and symbols at the caret above the editor
+sticky_scroll = true         # pin the enclosing scopes' first lines while scrolling
+rulers = []                  # vertical lines at these columns, e.g. [80, 100]
+render_whitespace = "none"   # "boundary" (all but single spaces between words) or "all"
 highlight_current_line = true
+bracket_pair_colorization = true  # ()[]{} coloured by depth, the caret's pair guide in its colour
+cursor_blink = true
 auto_close_brackets = true
 auto_indent = true
 trim_trailing_whitespace = false
@@ -386,7 +485,12 @@ local_history_max_entries = 50
 
 # Per-language overrides (ids: rust javascript typescript tsx json toml yaml
 # markdown python go html css shell text). Keys: tab_size, soft_tabs,
-# soft_wrap, format_on_save.
+# soft_wrap, format_on_save, rulers, trim_trailing_whitespace,
+# ensure_final_newline.
+#
+# A project can override these (and the [languages] / [lsp] sections) in
+# .ferrum/editor.toml at its root ("Application: Open Project Config"); a
+# project without one uses the matching keys of .vscode/settings.json.
 [languages.markdown]
 soft_wrap = true
 
@@ -504,6 +608,16 @@ mod tests {
     }
 
     #[test]
+    fn bracket_colours_and_cursor_blink_turn_off() {
+        assert!(Config::default().bracket_pair_colorization && Config::default().cursor_blink);
+        let (config, warnings) =
+            Config::parse("bracket_pair_colorization = false\ncursor_blink = false\n")
+                .expect("valid");
+        assert!(warnings.is_empty());
+        assert!(!config.bracket_pair_colorization && !config.cursor_blink);
+    }
+
+    #[test]
     fn unknown_keys_and_ranges_warn() {
         let (config, warnings) = Config::parse(
             "tab_size = 99\nfont_size = 2\nwat = 1\n[languages.klingon]\ntab_size = 2",
@@ -556,6 +670,14 @@ mod tests {
         assert!(warnings[0].contains("cobol"));
         assert!(Config::default().lsp.enabled);
         assert!(Config::default().autocomplete);
+        let defaults = Config::default();
+        assert!(defaults.inlay_hints && defaults.semantic_highlighting && !defaults.format_on_type);
+        let (off, warnings) = Config::parse(
+            "inlay_hints = false\nsemantic_highlighting = false\nformat_on_type = true",
+        )
+        .expect("valid");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!off.inlay_hints && !off.semantic_highlighting && off.format_on_type);
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! A modal fuzzy picker used by the command palette, the file finder,
-//! go-to-line and the theme / icon theme selectors: a query field over a
-//! filtered, keyboard-navigable list. Moving the selection emits
-//! [`PickerEvent::Highlighted`] (live theme preview).
+//! go-to-line, Go to Symbol and the theme / icon theme selectors: a query
+//! field over a filtered, keyboard-navigable list. Moving the selection
+//! emits [`PickerEvent::Highlighted`] (live theme preview, symbol preview);
+//! typing emits [`PickerEvent::QueryChanged`] (workspace symbols ask the
+//! language servers).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -37,6 +39,12 @@ pub enum PickerKind {
     DebugConfigs,
     /// Local history snapshots of the current file.
     LocalHistory,
+    /// The active pane's tabs.
+    Tabs,
+    /// Symbols of the active file (in file order until you type).
+    DocumentSymbols,
+    /// Symbols of the project from the language servers.
+    WorkspaceSymbols,
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +59,10 @@ pub struct PickerItem {
     pub samples: Vec<Icon>,
     /// An agent's logo leading the row (the Agents picker).
     pub logo: Option<ferrum_ui::AgentLogo>,
+    /// Nesting level (symbols inside a symbol), drawn as indentation.
+    pub indent: usize,
+    /// A symbol kind's letter and colour leading the row.
+    pub badge: Option<(&'static str, gpui::Hsla)>,
 }
 
 impl PickerItem {
@@ -66,6 +78,8 @@ impl PickerItem {
             icon: None,
             samples: Vec::new(),
             logo: None,
+            indent: 0,
+            badge: None,
         }
     }
 
@@ -85,6 +99,11 @@ pub enum PickerEvent {
     Highlighted {
         kind: PickerKind,
         payload: String,
+    },
+    /// The query was edited.
+    QueryChanged {
+        kind: PickerKind,
+        query: String,
     },
     Dismissed,
 }
@@ -117,7 +136,14 @@ impl Picker {
                 &input,
                 window,
                 |this: &mut Self, _, event, _, cx| match event {
-                    TextInputEvent::Changed => this.refilter(cx),
+                    TextInputEvent::Changed => {
+                        this.refilter(cx);
+                        let query = this.query(cx);
+                        cx.emit(PickerEvent::QueryChanged {
+                            kind: this.kind,
+                            query,
+                        });
+                    }
                     TextInputEvent::Submit => this.confirm(cx),
                     TextInputEvent::Blurred => {}
                 },
@@ -142,6 +168,27 @@ impl Picker {
         self.kind
     }
 
+    pub fn query(&self, cx: &App) -> String {
+        self.input.read(cx).text().to_string()
+    }
+
+    #[cfg(test)]
+    pub fn labels(&self) -> Vec<String> {
+        self.matches
+            .iter()
+            .filter_map(|(index, _)| self.items.get(*index))
+            .map(|item| item.label.to_string())
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub fn selected_label(&self) -> Option<String> {
+        self.matches
+            .get(self.selected)
+            .and_then(|(index, _)| self.items.get(*index))
+            .map(|item| item.label.to_string())
+    }
+
     /// Replaces the items (e.g. when a background file walk finishes),
     /// keeping the query.
     pub fn set_items(&mut self, items: Vec<PickerItem>, cx: &mut Context<Self>) {
@@ -153,6 +200,17 @@ impl Picker {
         let query = self.input.read(cx).text().to_string();
         self.matches = if self.kind == PickerKind::GoToLine {
             Vec::new()
+        } else if self.kind == PickerKind::DocumentSymbols && query.trim().is_empty() {
+            // The file's outline, in order.
+            (0..self.items.len().min(MAX_RESULTS))
+                .map(|index| {
+                    let none = FuzzyMatch {
+                        score: 0,
+                        indices: Vec::new(),
+                    };
+                    (index, none)
+                })
+                .collect()
         } else {
             fuzzy_filter(&query, &self.items, |item| item.label.as_ref(), MAX_RESULTS)
         };
@@ -245,6 +303,8 @@ impl Picker {
             .collect();
         let selected = ix == self.selected;
         let detail = item.detail.clone();
+        let indent = item.indent.min(12);
+        let badge = item.badge;
         let kind = self.kind;
         let icon = item
             .icon
@@ -280,6 +340,17 @@ impl Picker {
                 h_flex()
                     .min_w_0()
                     .gap_2()
+                    .when(indent > 0, |this| this.pl(px(14. * indent as f32)))
+                    .when_some(badge, |this, (letter, color)| {
+                        this.child(
+                            div()
+                                .flex_none()
+                                .w(px(14.))
+                                .text_center()
+                                .text_color(color)
+                                .child(letter),
+                        )
+                    })
                     .when_some(icon, |this, icon| this.child(icon))
                     .when_some(item.logo, |this, logo| {
                         this.child(ferrum_ui::agent_logo(logo, px(16.), cx))
@@ -321,6 +392,12 @@ impl Render for Picker {
             PickerKind::GoToLine => Some("Line number, or line:column"),
             PickerKind::Problems if count == 0 && self.items.is_empty() => {
                 Some("No problems. Files with a language server are checked as you edit.")
+            }
+            PickerKind::DocumentSymbols if self.items.is_empty() => {
+                Some("No symbols in this file.")
+            }
+            PickerKind::WorkspaceSymbols if self.items.is_empty() => {
+                Some("Type a symbol name. The project's language servers are searched.")
             }
             _ if count == 0 => Some("No matches"),
             _ => None,

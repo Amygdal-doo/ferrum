@@ -1,6 +1,7 @@
 //! File watching: the project folder (tree refresh, reload changed files
 //! and images, git branch) and `~/.ferrum/editor/` plus its `themes/` and
-//! `icon-themes/` folders (settings and themes applied live). Events
+//! `icon-themes/` folders (settings and themes applied live), and the
+//! project's `.ferrum/editor.toml` / `.vscode/settings.json`. Events
 //! from `notify` are collected on a channel and drained on a timer.
 
 use std::path::PathBuf;
@@ -89,6 +90,8 @@ impl Workspace {
         });
         if settings_changed {
             self.reload_settings(cx);
+        } else if paths.iter().any(|p| self.is_project_settings_path(p)) {
+            self.load_project_settings(cx);
         }
         let in_git = |p: &PathBuf| p.components().any(|c| c.as_os_str() == ".git");
         // Build output churns constantly; don't refresh the tree for it.

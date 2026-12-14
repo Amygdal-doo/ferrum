@@ -38,6 +38,12 @@ pub enum Action {
         label: String,
         selected: bool,
     },
+    /// The model or ACP agent "Review with AI" uses (`provider/model`, `acp:<id>`).
+    SetAiReviewer {
+        key: String,
+        label: String,
+        selected: bool,
+    },
     Revert(Oid),
     Reset(Oid),
     StashApply(usize),
@@ -92,6 +98,9 @@ impl Action {
             Self::StashPop(_) => MenuItem::new("Pop stash"),
             Self::StashDrop(_) => MenuItem::new("Drop stash…").danger().sep(),
             Self::SetAiModel {
+                label, selected, ..
+            }
+            | Self::SetAiReviewer {
                 label, selected, ..
             } => MenuItem::new(if *selected {
                 format!("✓ {label}")
@@ -359,6 +368,11 @@ impl GitView {
             Action::SetAiModel { key, label, .. } => {
                 self.ai_model = Some(key);
                 return self.notify(format!("Drafts use {label}"), false, cx);
+            }
+            Action::SetAiReviewer { key, label, .. } => {
+                let name = label.split(" · ").next().unwrap_or(&label).to_owned();
+                self.ai_reviewer = Some((key, name));
+                return self.notify(format!("AI reviews use {label}"), false, cx);
             }
             Action::FetchRemote(r) => {
                 return self.op(

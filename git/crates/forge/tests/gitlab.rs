@@ -7,7 +7,8 @@ use common::Fixtures;
 use ferrumgit_domain::{ForgeKind, RepoForge, Secret};
 use ferrumgit_forge::{
     Api, CheckState, DiffRefs, DiffSide, Forge, ForgeError, MergeMethod, NewLineComment,
-    NewPullRequest, PrDetail, PrFilter, ReviewDecision, ReviewEvent, TimelineKind, client, resolve,
+    NewPullRequest, NewReview, PrDetail, PrFilter, PrQuery, PrState, PrStateFilter, PullRequest,
+    ReviewDecision, ReviewEvent, TimelineKind, client, resolve,
 };
 use std::sync::Arc;
 
@@ -211,6 +212,7 @@ fn starts_and_replies_to_discussions() {
         old_line: Some(3),
         new_line: Some(4),
         body: "Nit".into(),
+        ..NewLineComment::default()
     };
     // Without the diff version GitLab cannot place it.
     assert!(matches!(
@@ -305,4 +307,155 @@ fn creates_reviews_and_merges() {
     .expect("json");
     assert_eq!(merge["squash"], true);
     assert_eq!(merge["sha"], "6666");
+}
+
+#[test]
+fn lists_merged_pages_with_the_next_page_header() {
+    let low = [("ratelimit-remaining", "12")];
+    let fx = Arc::new(
+        Fixtures::new(BASE, "gitlab")
+            .on_status("GET /user", 200, &low, "user.json")
+            .on_status(
+                &format!("GET {P}/merge_requests?state=merged&order_by=updated_at&sort=desc&per_page=50&page=2&author_username=jdoe"),
+                200,
+                &[("ratelimit-remaining", "12"), ("x-next-page", "3")],
+                "mrs_merged_page2.json",
+            )
+            .on_status(
+                &format!("GET {P}/merge_requests?state=closed&order_by=updated_at&sort=desc&per_page=50"),
+                200,
+                &[("ratelimit-remaining", "12"), ("x-next-page", "")],
+                "mrs_merged_page2.json",
+            ),
+    );
+    let gl = forge(fx);
+    let mine = run(gl.list_page(&PrQuery {
+        filter: PrFilter::Mine,
+        state: PrStateFilter::Merged,
+        page: 2,
+    }))
+    .expect("merged");
+    assert_eq!(mine.prs.len(), 1);
+    assert_eq!(mine.prs[0].state, PrState::Merged);
+    assert_eq!(mine.next_page, Some(3));
+    // An empty `x-next-page` is the last page; a merged MR is not "closed".
+    let closed = run(gl.list_page(&PrQuery {
+        state: PrStateFilter::Closed,
+        ..PrQuery::default()
+    }))
+    .expect("closed");
+    assert!(closed.prs.is_empty());
+    assert_eq!(closed.next_page, None);
+}
+
+fn detail_6() -> PrDetail {
+    PrDetail {
+        pr: PullRequest {
+            number: 6,
+            ..PullRequest::default()
+        },
+        diff_refs: Some(DiffRefs {
+            base_sha: "b".repeat(40),
+            start_sha: "s".repeat(40),
+            head_sha: "h".repeat(40),
+        }),
+        ..PrDetail::default()
+    }
+}
+
+#[test]
+fn submits_a_batched_review_as_draft_notes_then_publishes_and_approves() {
+    let mr6 = format!("{P}/merge_requests/6");
+    let fx = Arc::new(
+        Fixtures::new(BASE, "gitlab")
+            .on_status(
+                &format!("POST {mr6}/draft_notes"),
+                201,
+                &[],
+                "draft_note.json",
+            )
+            .on_status(
+                &format!("POST {mr6}/draft_notes/bulk_publish"),
+                204,
+                &[],
+                "",
+            )
+            .on_status(&format!("POST {mr6}/approve"), 201, &[], "approve.json")
+            .on_status(&format!("POST {mr6}/unapprove"), 404, &[], "not_found.json"),
+    );
+    let gl = forge(fx.clone());
+    let review = NewReview {
+        event: ReviewEvent::Approve,
+        body: "Nice work".into(),
+        comments: vec![
+            NewLineComment {
+                path: "app/main.go".into(),
+                new_line: Some(14),
+                body: "Off by one?".into(),
+                ..NewLineComment::default()
+            },
+            NewLineComment {
+                path: "app/main.go".into(),
+                new_line: Some(22),
+                start_new_line: Some(18),
+                body: "Simplify".into(),
+                ..NewLineComment::default()
+            },
+        ],
+    };
+    run(gl.submit_review(&detail_6(), &review)).expect("submit");
+    let sent: Vec<String> = fx
+        .sent()
+        .iter()
+        .map(|r| r.url.trim_start_matches(BASE).to_owned())
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            format!("{mr6}/draft_notes"),
+            format!("{mr6}/draft_notes"),
+            format!("{mr6}/draft_notes"),
+            format!("{mr6}/draft_notes/bulk_publish"),
+            format!("{mr6}/approve"),
+        ],
+        "drafts, one publish, then the verdict"
+    );
+    let bodies: Vec<serde_json::Value> = fx
+        .sent()
+        .iter()
+        .filter(|r| r.url.ends_with("/draft_notes"))
+        .map(|r| serde_json::from_str(r.body.as_deref().expect("body")).expect("json"))
+        .collect();
+    assert_eq!(bodies[0]["note"], "Off by one?");
+    assert_eq!(bodies[0]["position"]["new_line"], 14);
+    assert_eq!(bodies[0]["position"]["head_sha"], "h".repeat(40));
+    assert!(bodies[0]["position"].get("line_range").is_none());
+    let range = &bodies[1]["position"]["line_range"];
+    assert_eq!(range["start"]["new_line"], 18);
+    assert_eq!(range["start"]["type"], "new");
+    assert_eq!(range["end"]["new_line"], 22);
+    // sha1("app/main.go") + "_old_new".
+    let code = range["start"]["line_code"].as_str().expect("code");
+    assert!(code.ends_with("_18_18") && code.len() == 40 + 6, "{code}");
+    assert_eq!(bodies[2], serde_json::json!({"note": "Nice work"}));
+
+    // Request changes: summary marked, approval withdrawn (404 = was not approved).
+    run(gl.submit_review(
+        &detail_6(),
+        &NewReview {
+            event: ReviewEvent::RequestChanges,
+            body: "Needs tests".into(),
+            comments: Vec::new(),
+        },
+    ))
+    .expect("request changes");
+    let last = fx.sent();
+    let summary = last
+        .iter()
+        .rev()
+        .find(|r| r.url.ends_with("/draft_notes"))
+        .and_then(|r| r.body.clone())
+        .expect("summary");
+    assert!(summary.contains("Changes requested") && summary.contains("Needs tests"));
+    assert!(last.last().expect("last").url.ends_with("/unapprove"));
 }
