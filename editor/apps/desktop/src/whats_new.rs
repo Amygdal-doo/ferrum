@@ -10,6 +10,26 @@ pub const RELEASES: &[Release] = &[
         date: "Dec 14",
         highlights: &[
             Highlight::new(
+                "Replace in files",
+                "⌘⇧H opens find in files with a replace field. Every result shows its line before and after, regex groups like $1 included; replace one match, one file or everything. Open files change as one undo step each.",
+            ),
+            Highlight::new(
+                "Coloured bracket pairs",
+                "Brackets take a colour per nesting level, skipping those in strings and comments, and the indent guide of the block around the caret takes its pair's colour. Turn it off with bracket_pair_colorization = false.",
+            ),
+            Highlight::new(
+                "Tabs you can drag",
+                "Drag a tab to reorder it or onto another pane to move it there. Pin tabs with ⌘K ⇧Enter, and when the tabs don't fit, the ⌄ after them lists them all.",
+            ),
+            Highlight::new(
+                "Move files in the tree",
+                "Drag a file or folder onto a folder in the tree to move it; open tabs follow, and FerrumIDE asks before replacing anything.",
+            ),
+            Highlight::new(
+                "A blinking caret",
+                "The caret blinks, stays on while you type and stops when the window is in the background (cursor_blink = false keeps it steady).",
+            ),
+            Highlight::new(
                 "Import from VS Code",
                 "Application: Import from VS Code… brings your settings, key bindings, snippets and colour theme from VS Code, Cursor, VSCodium or Windsurf. Your files are backed up first, and a report shows what could not be imported. It is offered once on first launch.",
             ),

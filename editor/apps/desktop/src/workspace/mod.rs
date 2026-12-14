@@ -21,15 +21,18 @@ mod overlays;
 mod panes;
 mod project_settings;
 mod quit;
+mod replace;
 mod search;
 mod session;
 mod status_bar;
 mod symbols;
+mod tabs;
 mod tasks;
 mod terminal;
 mod themes;
 mod tools;
 mod top_bar;
+mod tree_move;
 mod vscode_import;
 mod watcher;
 
@@ -124,6 +127,15 @@ impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let find_bar = cx.new(|cx| FindBar::new(window, cx));
         let project_find = cx.new(|cx| ProjectFind::new(window, cx));
+        // Find in files sees unsaved edits of open files.
+        let weak = cx.weak_entity();
+        project_find.update(cx, |pf, _| {
+            pf.set_open_buffers(std::rc::Rc::new(move |cx: &App| {
+                weak.upgrade()
+                    .map(|w| w.read(cx).dirty_buffers(cx))
+                    .unwrap_or_default()
+            }))
+        });
         let project_bar = cx.new(|cx| ProjectBar::new("ferrumeditor", window, cx).inline(true));
         let debugger = cx.new(crate::debug::Debugger::new);
         let debug_panel = cx.new(|cx| crate::debug::DebugPanel::new(debugger.clone(), window, cx));
@@ -426,7 +438,10 @@ impl Render for Workspace {
         let sidebar = self.render_sidebar_column(window, cx);
         // With one pane its tabs sit in the editor card's header.
         let header_tabs = match self.layout {
-            PaneNode::Leaf(id) => self.pane_index(id).map(|index| self.pane_tabs(index, cx)),
+            PaneNode::Leaf(id) => self.pane_index(id).map(|index| {
+                let tabs = self.pane_tabs(index, cx);
+                self.tab_strip(index, tabs, cx)
+            }),
             PaneNode::Split { .. } => None,
         };
         let header = self.render_editor_header(header_tabs, window, cx);

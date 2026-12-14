@@ -6,6 +6,7 @@
 //! and are unit-tested without GPUI.
 
 pub mod agents;
+pub mod bracket_pairs;
 pub mod buffer;
 pub mod cli;
 pub mod commands;
@@ -31,6 +32,7 @@ pub mod lsp;
 pub mod markdown;
 pub mod paths;
 pub mod project_config;
+pub mod project_replace;
 pub mod project_search;
 pub mod selection;
 pub mod session;

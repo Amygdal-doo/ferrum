@@ -57,6 +57,9 @@ impl Workspace {
                 self.open_input_dialog(DialogKind::Rename(path.clone()), path, window, cx)
             }
             TreeEvent::Delete(path) => self.trash(path.clone(), window, cx),
+            TreeEvent::Move { from, to_dir } => {
+                self.move_tree_entry(from.clone(), to_dir.clone(), window, cx)
+            }
             TreeEvent::RevealInFinder(path) => cx.reveal_path(path),
         }
     }
@@ -149,7 +152,7 @@ impl Workspace {
     }
 
     /// Points open editors at a renamed file (or files inside a renamed folder).
-    fn retarget_editors(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+    pub(super) fn retarget_editors(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         for editor in self.all_editors() {
             editor.update(cx, |editor, cx| {
                 let Some(path) = editor.path.clone() else {

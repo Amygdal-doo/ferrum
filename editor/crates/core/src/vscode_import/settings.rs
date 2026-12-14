@@ -183,6 +183,15 @@ fn map_key(
             true
         }
         "editor.minimap.enabled" => flag("minimap", out),
+        "editor.bracketPairColorization.enabled" => flag("bracket_pair_colorization", out),
+        // Only plain blinking or none: the animated styles have no equivalent.
+        "editor.cursorBlinking" => match value.as_str() {
+            Some(style @ ("blink" | "solid")) => {
+                out.push(key, &path("cursor_blink"), (style == "blink").into());
+                true
+            }
+            _ => false,
+        },
         "editor.renderWhitespace" => {
             let mode = match value.as_str() {
                 Some(mode @ ("none" | "boundary" | "all")) => mode,
@@ -371,6 +380,32 @@ mod tests {
             .iter()
             .find(|(p, _)| p.join(".") == path)
             .map(|(_, v)| v.clone())
+    }
+
+    #[test]
+    fn maps_bracket_colours_and_cursor_blinking() {
+        let mapped = map(
+            r#"{ "editor.bracketPairColorization.enabled": false, "editor.cursorBlinking": "solid" }"#,
+        )
+        .expect("valid");
+        assert_eq!(
+            value(&mapped, "bracket_pair_colorization"),
+            Some(false.into())
+        );
+        assert_eq!(value(&mapped, "cursor_blink"), Some(false.into()));
+        // Animated styles have no equivalent: left to the report.
+        let mapped = map(r#"{ "editor.cursorBlinking": "phase" }"#).expect("valid");
+        assert_eq!(value(&mapped, "cursor_blink"), None);
+        assert!(mapped.unmapped.iter().any(|k| k.contains("cursorBlinking")));
+        // Both are per-project settings, read from .vscode/settings.json too.
+        let table = crate::project_config::from_vscode(
+            r#"{ "editor.bracketPairColorization.enabled": false }"#,
+        )
+        .expect("valid");
+        assert_eq!(
+            table.get("bracket_pair_colorization"),
+            Some(&toml::Value::Boolean(false))
+        );
     }
 
     #[test]

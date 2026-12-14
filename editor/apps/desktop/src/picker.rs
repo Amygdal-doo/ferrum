@@ -37,6 +37,8 @@ pub enum PickerKind {
     Agents,
     /// Debug launch configurations.
     DebugConfigs,
+    /// The active pane's tabs.
+    Tabs,
     /// Symbols of the active file (in file order until you type).
     DocumentSymbols,
     /// Symbols of the project from the language servers.

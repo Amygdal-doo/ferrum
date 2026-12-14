@@ -151,6 +151,7 @@ impl EditorView {
         );
         if self.show_indent_guides {
             self.indent_guides(frame, theme);
+            self.bracket_guide(frame, theme);
         }
         let layout = &frame.layout;
         let x_of = |row: &RowLayout, offset: usize| {

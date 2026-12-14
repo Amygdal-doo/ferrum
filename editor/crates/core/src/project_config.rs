@@ -30,6 +30,8 @@ pub const PROJECT_KEYS: &[&str] = &[
     "auto_close_brackets",
     "auto_indent",
     "show_indent_guides",
+    "bracket_pair_colorization",
+    "cursor_blink",
     "languages",
     "lsp",
 ];
@@ -210,6 +212,8 @@ pub fn template(from_vscode: &toml::Table) -> String {
          # auto_close_brackets = true\n\
          # auto_indent = true\n\
          # show_indent_guides = true\n\
+         # bracket_pair_colorization = true\n\
+         # cursor_blink = true\n\
          #\n\
          # [languages.rust]           # tab_size, soft_tabs, soft_wrap, format_on_save,\n\
          # tab_size = 4               # rulers, trim_trailing_whitespace, ensure_final_newline\n\

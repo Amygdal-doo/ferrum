@@ -45,11 +45,17 @@ mod tests_lsp_assist;
 #[cfg(test)]
 mod tests_project;
 #[cfg(test)]
+mod tests_replace;
+#[cfg(test)]
 mod tests_symbols;
+#[cfg(test)]
+mod tests_tabs;
 #[cfg(test)]
 mod tests_themes;
 #[cfg(test)]
 mod tests_tools;
+#[cfg(test)]
+mod tests_tree;
 #[cfg(test)]
 mod tests_view;
 #[cfg(test)]

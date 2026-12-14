@@ -34,6 +34,12 @@ pub struct Config {
     /// Spaces and tabs drawn as marks: `none`, `boundary` or `all`.
     pub render_whitespace: RenderWhitespace,
     pub highlight_current_line: bool,
+    /// Colour `()[]{}` by nesting depth and draw the guide of the pair
+    /// around the caret in its colour.
+    pub bracket_pair_colorization: bool,
+    /// The caret blinks (steady while typing and while the window is in
+    /// the background).
+    pub cursor_blink: bool,
     pub auto_close_brackets: bool,
     pub auto_indent: bool,
     pub trim_trailing_whitespace: bool,
@@ -171,6 +177,8 @@ impl Default for Config {
             rulers: Vec::new(),
             render_whitespace: RenderWhitespace::None,
             highlight_current_line: true,
+            bracket_pair_colorization: true,
+            cursor_blink: true,
             auto_close_brackets: true,
             auto_indent: true,
             trim_trailing_whitespace: false,
@@ -210,6 +218,8 @@ const KNOWN_KEYS: &[&str] = &[
     "rulers",
     "render_whitespace",
     "highlight_current_line",
+    "bracket_pair_colorization",
+    "cursor_blink",
     "auto_close_brackets",
     "auto_indent",
     "trim_trailing_whitespace",
@@ -406,6 +416,8 @@ sticky_scroll = true         # pin the enclosing scopes' first lines while scrol
 rulers = []                  # vertical lines at these columns, e.g. [80, 100]
 render_whitespace = "none"   # "boundary" (all but single spaces between words) or "all"
 highlight_current_line = true
+bracket_pair_colorization = true  # ()[]{} coloured by depth, the caret's pair guide in its colour
+cursor_blink = true
 auto_close_brackets = true
 auto_indent = true
 trim_trailing_whitespace = false
@@ -536,6 +548,16 @@ mod tests {
         let (config, warnings) = Config::parse("").expect("valid");
         assert_eq!(config, Config::default());
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn bracket_colours_and_cursor_blink_turn_off() {
+        assert!(Config::default().bracket_pair_colorization && Config::default().cursor_blink);
+        let (config, warnings) =
+            Config::parse("bracket_pair_colorization = false\ncursor_blink = false\n")
+                .expect("valid");
+        assert!(warnings.is_empty());
+        assert!(!config.bracket_pair_colorization && !config.cursor_blink);
     }
 
     #[test]

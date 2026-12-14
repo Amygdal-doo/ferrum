@@ -50,6 +50,7 @@ impl Workspace {
             }
             PickerKind::Theme | PickerKind::IconTheme => Self::theme_items(kind, cx),
             PickerKind::Problems => (self.problem_items(cx), "Go to problem…"),
+            PickerKind::Tabs => (self.tab_items(cx), "Go to tab…"),
             PickerKind::Locations => (
                 std::mem::take(&mut self.location_items),
                 "Go to definition…",
@@ -264,6 +265,7 @@ impl Workspace {
             PickerKind::CodeActions => self.run_code_action_payload(&payload, cx),
             PickerKind::Agents => self.agent_payload(&payload, window, cx),
             PickerKind::DebugConfigs => self.debug_payload(&payload, cx),
+            PickerKind::Tabs => self.activate_listed_tab(&payload, window, cx),
             PickerKind::Theme | PickerKind::IconTheme => {}
         }
     }
@@ -418,6 +420,12 @@ impl Workspace {
             ProjectFindEvent::Open { path, line, column } => {
                 self.open_file_at(path, Some(*line), Some(*column), window, cx);
             }
+            ProjectFindEvent::Replace {
+                query,
+                replacement,
+                files,
+                target,
+            } => self.replace_from_panel(query, replacement, files, *target, cx),
             ProjectFindEvent::Close => {
                 self.project_find_visible = false;
                 self.focus_active(window, cx);

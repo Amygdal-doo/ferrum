@@ -9,6 +9,8 @@
 //! selection and on type); the file's symbols in `symbols`, sticky scroll in `sticky`.
 
 mod background;
+mod blink;
+mod brackets;
 mod commands;
 mod completion;
 mod decorations;
@@ -47,6 +49,8 @@ use gpui::{
     Pixels, Point, Render, SharedString, Subscription, Task, Window, div, prelude::*, px,
 };
 
+#[cfg(test)]
+pub use blink::BLINK_INTERVAL;
 #[cfg(test)]
 pub use inline_edit::InlineModels;
 pub use inline_edit::PaneAgent;
@@ -149,6 +153,10 @@ pub struct EditorView {
     scroll_x: Pixels,
     autoscroll: bool,
     highlights: Arc<Vec<HighlightSpan>>,
+    /// Brackets outside strings and comments, from the last highlight pass.
+    brackets: Arc<Vec<ferrumeditor_core::bracket_pairs::Bracket>>,
+    pub show_bracket_colors: bool,
+    blink: blink::Blink,
     highlight_version: Option<u64>,
     highlight_cancel: Arc<AtomicUsize>,
     highlight_task: Option<Task<()>>,
@@ -195,10 +203,23 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus_handle = cx.focus_handle();
-        let focus = cx.on_focus(&focus_handle, window, |_, _, cx| {
+        let focus = cx.on_focus(&focus_handle, window, |this, _, cx| {
+            this.blink_focus(true, cx);
             cx.emit(EditorEvent::Focused)
         });
-        let mut subscriptions = vec![focus];
+        let blur = cx.on_blur(&focus_handle, window, |this, _, cx| {
+            this.blink_focus(false, cx)
+        });
+        // Typing and moving keep the caret on for a moment.
+        let edits = cx.subscribe_self(|this, event: &EditorEvent, cx| {
+            if matches!(event, EditorEvent::Edited | EditorEvent::SelectionsChanged) {
+                this.pause_blink(cx);
+            }
+        });
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            this.blink_window_activation(window.is_window_active(), cx)
+        });
+        let mut subscriptions = vec![focus, blur, edits, activation];
         if let Some(store) = LspStore::global(cx) {
             subscriptions
                 .push(cx.subscribe(&store, |this, _, event, cx| this.on_lsp_event(event, cx)));
@@ -239,6 +260,9 @@ impl EditorView {
             scroll_x: px(0.),
             autoscroll: false,
             highlights: Arc::default(),
+            brackets: Arc::default(),
+            show_bracket_colors: config.bracket_pair_colorization,
+            blink: blink::Blink::new(window.is_window_active()),
             highlight_version: None,
             highlight_cancel: Arc::default(),
             highlight_task: None,
@@ -316,7 +340,11 @@ impl EditorView {
         self.show_sticky_scroll = config.sticky_scroll;
         self.rulers = config.rulers_for(language);
         self.render_whitespace = config.render_whitespace;
+        self.show_bracket_colors = config.bracket_pair_colorization;
         self.apply_inlay_setting(cx);
+        if self.blink.focused {
+            self.pause_blink(cx);
+        }
         cx.notify();
     }
 
