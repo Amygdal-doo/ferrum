@@ -17,6 +17,8 @@ path = "src/main.rs"
 [dependencies]
 ferrumterm-ui.workspace = true
 ferrum-ui.workspace = true
+# What Finder, links and `-e` ask the window to open.
+ferrum-defaults.workspace = true
 # The Ferrum account: Sign in / avatar menu, Settings › Account.
 ferrum-account-ui.workspace = true
 ferrumgit-ui.workspace = true

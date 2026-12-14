@@ -41,6 +41,7 @@ impl Workspace {
             ToolKind::Ci => return self.show_ci(window, cx),
             ToolKind::Logs => self.show_logs(window, cx),
             ToolKind::Debug => {}
+            ToolKind::Problems => self.sync_problems_root(cx),
         }
         true
     }
@@ -69,6 +70,8 @@ impl Workspace {
             ..Default::default()
         };
         let chat = ChatView::new(&root, options, window, cx);
+        let symbols = super::super::agent_context::symbol_search(root.clone());
+        chat.update(cx, |chat, _| chat.set_symbol_search(Some(symbols)));
         let sub = cx.subscribe_in(&chat, window, Self::on_chat_event);
         self.tools.subscriptions.push(sub);
         self.tools.chat = Some(chat);

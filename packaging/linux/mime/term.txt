@@ -1,0 +1,1 @@
+application/x-shellscript;application/x-csh;application/x-fish;inode/directory;x-scheme-handler/ssh;

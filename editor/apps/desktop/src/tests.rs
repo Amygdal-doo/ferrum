@@ -186,9 +186,9 @@ fn workspace_opens_edits_and_saves_files(cx: &mut TestAppContext) {
         "# Notes\nhello"
     );
     // Markdown preview opens in a split and closes again.
-    cx.simulate_keystrokes(&primary("cmd-shift-m"));
+    cx.simulate_keystrokes(&primary("cmd-shift-v"));
     cx.run_until_parked();
-    cx.simulate_keystrokes(&primary("cmd-shift-m"));
+    cx.simulate_keystrokes(&primary("cmd-shift-v"));
     cx.run_until_parked();
     assert_eq!(
         active_text(&workspace, cx).as_deref(),

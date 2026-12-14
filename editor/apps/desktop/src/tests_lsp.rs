@@ -172,7 +172,7 @@ while True:
         sys.exit(0)
 "#;
 
-fn has_python() -> bool {
+pub(crate) fn has_python() -> bool {
     std::process::Command::new("python3")
         .arg("--version")
         .output()
@@ -192,7 +192,7 @@ fn write_server(dir: &Path) -> PathBuf {
 
 /// Runs the app (and its timers) until `done` or a few seconds pass; the
 /// server answers from real threads.
-fn wait_until(
+pub(crate) fn wait_until(
     cx: &mut VisualTestContext,
     what: &str,
     mut done: impl FnMut(&mut VisualTestContext) -> bool,
@@ -208,7 +208,10 @@ fn wait_until(
     panic!("timed out waiting for {what}");
 }
 
-fn active(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Entity<EditorView> {
+pub(crate) fn active(
+    workspace: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> Entity<EditorView> {
     workspace
         .read_with(cx, |w, _| w.active_editor())
         .expect("an editor")
@@ -541,7 +544,7 @@ fn open_with_server<'a>(
     (workspace, cx)
 }
 
-fn line(editor: &Entity<EditorView>, row: usize, cx: &mut VisualTestContext) -> String {
+pub(crate) fn line(editor: &Entity<EditorView>, row: usize, cx: &mut VisualTestContext) -> String {
     editor.read_with(cx, |e, _| e.state.buffer().line(row).to_string())
 }
 
@@ -573,8 +576,8 @@ fn rename_references_code_actions_and_formatting(cx: &mut TestAppContext) {
         e.focus(window, cx);
     });
 
-    // Shift+F12 lists every reference, grouped by file, in the bottom panel.
-    cx.simulate_keystrokes("shift-f12");
+    // Alt+Shift+F12 lists every reference, grouped by file, in the bottom panel.
+    cx.simulate_keystrokes("alt-shift-f12");
     let panel = workspace.read_with(cx, |w, _| w.project_find().clone());
     wait_until(cx, "references", |cx| {
         workspace.read_with(cx, |w, _| w.project_find_visible())

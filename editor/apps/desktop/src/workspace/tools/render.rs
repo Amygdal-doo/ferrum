@@ -38,6 +38,7 @@ pub fn tool_icon(kind: ToolKind) -> IconName {
         ToolKind::Ci => IconName::PlayFilled,
         ToolKind::Logs => IconName::FileTree,
         ToolKind::Debug => IconName::Debug,
+        ToolKind::Problems => IconName::Warning,
     }
 }
 
@@ -269,6 +270,7 @@ impl Workspace {
             ToolKind::Ci => self.ci.clone().map(IntoElement::into_any_element),
             ToolKind::Logs => self.logs.clone().map(IntoElement::into_any_element),
             ToolKind::Debug => Some(self.debug_panel.clone().into_any_element()),
+            ToolKind::Problems => Some(self.problems.clone().into_any_element()),
         };
         view.unwrap_or_else(|| {
             let text = if self.root.is_none() {

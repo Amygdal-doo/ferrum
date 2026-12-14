@@ -4,16 +4,17 @@
 use crate::{AppError, AppResult, AppServices};
 use ferrumgit_credentials::CredentialStore;
 use ferrumgit_domain::{
-    FileDiff, ForgeHost, ForgeKind, Profile, RepoEntry, RepoForge, RepoOp, Secret, TokenSource,
+    FileDiff, ForgeHost, ForgeKind, PendingReview, Profile, RepoEntry, RepoForge, RepoId, RepoOp,
+    Secret, TokenSource,
 };
 use ferrumgit_forge::auth::{TokenHelp, clean_token, gh_cli_token, token_help};
 use ferrumgit_forge::checkout::{
     CheckoutPlan, checkout_plan, local_base_ref, local_head_ref, sanitize_branch,
 };
 use ferrumgit_forge::{
-    Api, Forge, ForgeError, ForgeRepo, MergeMethod, NewLineComment, NewPullRequest, PrDetail,
-    PrFilter, PrList, PullRequest, RateLimits, ReqwestTransport, ReviewEvent, Transport, client,
-    resolve,
+    Api, Forge, ForgeError, ForgeRepo, MergeMethod, NewLineComment, NewPullRequest, NewReview,
+    PrDetail, PrFilter, PrList, PrQuery, PullRequest, RateLimits, ReqwestTransport, ReviewEvent,
+    Transport, client, resolve,
 };
 use ferrumgit_git::CancellationToken;
 use std::collections::HashMap;
@@ -309,6 +310,64 @@ impl AppServices {
             let r = f.list(filter).await;
             self.checked(f.as_ref(), r)
         }
+    }
+
+    /// One page of pull requests in a state, with the viewer's filter.
+    pub async fn pull_requests_page(
+        &self,
+        entry: &RepoEntry,
+        query: &PrQuery,
+    ) -> AppResult<PrList> {
+        let f = self.forge_client(entry).await?;
+        let r = f.list_page(query).await;
+        self.checked(f.as_ref(), r)
+    }
+
+    /// The pending review of pull request `number` (empty when there is none).
+    pub async fn pending_review(&self, repo: RepoId, number: u64) -> AppResult<PendingReview> {
+        Ok(self.store.load_pending_review(repo, number).await?)
+    }
+
+    /// Keeps a pending review across restarts (an empty one is deleted).
+    pub async fn save_pending_review(
+        &self,
+        repo: RepoId,
+        number: u64,
+        review: &PendingReview,
+    ) -> AppResult<()> {
+        Ok(self.store.save_pending_review(repo, number, review).await?)
+    }
+
+    pub async fn discard_pending_review(&self, repo: RepoId, number: u64) -> AppResult<()> {
+        Ok(self.store.delete_pending_review(repo, number).await?)
+    }
+
+    /// Submits the pending review with `event`: its summary and the
+    /// accepted comments (AI hints not accepted are left out), in one go.
+    /// On success the pending review is deleted; returns how many comments
+    /// were posted.
+    pub async fn submit_pending_review(
+        &self,
+        entry: &RepoEntry,
+        pr: &PrDetail,
+        event: ReviewEvent,
+        review: &PendingReview,
+    ) -> AppResult<usize> {
+        let new = NewReview {
+            event,
+            body: review.body.trim().to_owned(),
+            comments: review.accepted().map(NewLineComment::from).collect(),
+        };
+        let posted = new.comments.len();
+        {
+            let f = self.forge_client(entry).await?;
+            let r = f.submit_review(pr, &new).await;
+            self.checked(f.as_ref(), r)?;
+        }
+        self.store
+            .delete_pending_review(entry.id, pr.pr.number)
+            .await?;
+        Ok(posted)
     }
 
     pub async fn pull_request(&self, entry: &RepoEntry, number: u64) -> AppResult<PrDetail> {

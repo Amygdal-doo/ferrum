@@ -31,7 +31,7 @@ pub struct EditSummary {
 }
 
 impl Workspace {
-    fn editor_for(&self, path: &Path, cx: &App) -> Option<Entity<EditorView>> {
+    pub(super) fn editor_for(&self, path: &Path, cx: &App) -> Option<Entity<EditorView>> {
         self.all_editors()
             .into_iter()
             .find(|e| e.read(cx).path.as_deref() == Some(path))
@@ -271,6 +271,7 @@ impl Workspace {
             .map(|(index, action)| {
                 PickerItem::new(action.title.clone(), action.kind_label(), index.to_string())
             })
+            .chain(self.agent_problem_items(editor, cx))
             .collect();
         if self.picker.is_some() {
             self.close_picker(window, cx);
@@ -278,10 +279,18 @@ impl Workspace {
         self.toggle_picker(PickerKind::CodeActions, window, cx);
     }
 
-    pub(super) fn run_code_action_payload(&mut self, payload: &str, cx: &mut Context<Self>) {
+    pub(super) fn run_code_action_payload(
+        &mut self,
+        payload: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((editor, actions)) = self.code_actions.take() else {
             return;
         };
+        if self.run_agent_problem(&editor, payload, window, cx) {
+            return;
+        }
         if let Some(action) = payload.parse::<usize>().ok().and_then(|i| actions.get(i)) {
             let action = action.clone();
             editor.update(cx, |e, cx| e.run_code_action(action, cx));
@@ -303,7 +312,7 @@ impl Workspace {
             e.path.is_some()
                 && cx
                     .global::<Settings>()
-                    .config
+                    .config_for(e.path.as_deref())
                     .format_on_save_for(e.language())
         };
         let task = if wanted {

@@ -42,12 +42,22 @@ pub fn build_workspace(
 ) -> Entity<Workspace> {
     let workspace = cx.new(|cx| {
         let mut workspace = Workspace::new(window, cx);
+        // Unsaved buffers from a hot exit always come back.
+        let unsaved = Workspace::unsaved_session_pending(cx);
         if targets.is_empty() {
-            if restore {
+            if restore || unsaved {
                 workspace.restore_session(window, cx);
             }
         } else {
+            if unsaved {
+                workspace.restore_session(window, cx);
+            }
             workspace.open_targets(targets, window, cx);
+        }
+        // Coming from VS Code? Offered once (tests never look at the real
+        // home folder).
+        if !cfg!(test) {
+            workspace.offer_vscode_import(cx);
         }
         if let Some(first) = problems.first() {
             workspace.error(

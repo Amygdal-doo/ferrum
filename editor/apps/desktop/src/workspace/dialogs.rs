@@ -28,6 +28,11 @@ pub enum Dialog {
     About,
     /// A rename's changes, waiting for Apply / Cancel.
     EditPreview(Box<super::edit_preview::EditPreview>),
+    /// Which VS Code-like editor to import from (also the first-run offer).
+    ImportVsCode {
+        sources: Vec<ferrumeditor_core::vscode_import::Source>,
+        first_run: bool,
+    },
 }
 
 impl Workspace {
@@ -52,7 +57,13 @@ impl Workspace {
                 self.open_input_dialog(DialogKind::Rename(path.clone()), path, window, cx)
             }
             TreeEvent::Delete(path) => self.trash(path.clone(), window, cx),
+            TreeEvent::Move { from, to_dir } => {
+                self.move_tree_entry(from.clone(), to_dir.clone(), window, cx)
+            }
             TreeEvent::RevealInFinder(path) => cx.reveal_path(path),
+            TreeEvent::CompareWithActive(path) => {
+                self.compare_active_with(path.clone(), window, cx)
+            }
         }
     }
 
@@ -144,7 +155,7 @@ impl Workspace {
     }
 
     /// Points open editors at a renamed file (or files inside a renamed folder).
-    fn retarget_editors(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
+    pub(super) fn retarget_editors(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
         for editor in self.all_editors() {
             editor.update(cx, |editor, cx| {
                 let Some(path) = editor.path.clone() else {
@@ -234,6 +245,9 @@ impl Workspace {
                 )
             }
             Dialog::EditPreview(preview) => Some(self.render_edit_preview(preview, cx)),
+            Dialog::ImportVsCode { sources, first_run } => {
+                Some(self.render_import_dialog(sources, *first_run, cx))
+            }
             Dialog::About => Some(
                 Modal::new("FerrumIDE")
                     .on_dismiss(dismiss)

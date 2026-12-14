@@ -42,6 +42,8 @@ pub struct NewAppNotice {
 pub enum Page {
     Overview,
     App,
+    /// Default apps: which Ferrum app opens which files and links.
+    Defaults,
 }
 
 pub struct FerrumLauncher {
@@ -83,6 +85,8 @@ pub struct FerrumLauncher {
     pub ready_told: std::collections::HashSet<(AppId, Version)>,
     /// The open "Quit … to update?" confirmation.
     pub restart_dialog: Option<AppId>,
+    /// "Make Ferrum my default for everything", waiting for confirmation.
+    pub default_apps_plan: Option<Vec<crate::components::default_apps::PlannedChange>>,
     pub(crate) check_loop: Task<()>,
     progress_ticker: Option<Task<()>>,
     pub focus_handle: FocusHandle,
@@ -132,6 +136,7 @@ impl FerrumLauncher {
             quitting: Default::default(),
             ready_told: Default::default(),
             restart_dialog: None,
+            default_apps_plan: None,
             check_loop: Task::ready(()),
             progress_ticker: None,
             focus_handle: cx.focus_handle(),
@@ -261,6 +266,10 @@ impl FerrumLauncher {
             // First after the traffic lights, as in every Ferrum app; the
             // same as ⌘,.
             .child(ferrum_ui::settings_button("settings"))
+            .child(
+                ferrum_ui::title_button("default-apps", IconName::Star, "Default apps")
+                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Defaults, cx))),
+            )
             // A bundled launcher swaps itself for the new version and
             // restarts, an installed one on Windows or Linux runs the new
             // installer; otherwise (cargo run, an archive) the release page
@@ -399,6 +408,7 @@ impl Render for FerrumLauncher {
             .child(div().flex_1().min_h_0().child(match self.page {
                 Page::Overview => self.render_overview(cx).into_any_element(),
                 Page::App => self.render_detail(window, cx).into_any_element(),
+                Page::Defaults => self.render_default_apps(window, cx).into_any_element(),
             }))
             .children(footer);
 

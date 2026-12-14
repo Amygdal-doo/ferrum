@@ -56,6 +56,7 @@ mod tests_host;
 mod tests_models;
 
 pub use actions::*;
+pub use attach::SymbolSearch;
 pub use ferrumagent_core as core;
 pub use ferrumagent_core::permissions::Approval;
 pub use ferrumagent_core::session::McpServerStatus;

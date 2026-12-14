@@ -131,6 +131,36 @@ pub struct AgentSettings {
     /// What runs without asking (the composer's approval menu).
     #[serde(default)]
     pub approval: crate::permissions::Approval,
+    /// The `web_search` tool (off unless turned on).
+    #[serde(default)]
+    pub web_search: WebSearchSettings,
+}
+
+/// The opt-in `web_search` tool: a search API answering JSON at
+/// `endpoint` (`GET ?q=…&count=…`), its key read from the environment
+/// variable `env_key` and sent in the `key_header` header (`Authorization`
+/// gets `Bearer `). Without a key the tool is not offered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebSearchSettings {
+    pub enabled: bool,
+    pub endpoint: String,
+    pub env_key: String,
+    pub key_header: String,
+    /// Results per search.
+    pub count: u8,
+}
+
+impl Default for WebSearchSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            endpoint: "https://api.search.brave.com/res/v1/web/search".into(),
+            env_key: "FERRUM_SEARCH_API_KEY".into(),
+            key_header: "X-Subscription-Token".into(),
+            count: 5,
+        }
+    }
 }
 
 impl Default for AgentSettings {
@@ -143,6 +173,7 @@ impl Default for AgentSettings {
             ],
             default_agent: None,
             approval: crate::permissions::Approval::default(),
+            web_search: WebSearchSettings::default(),
         }
     }
 }
@@ -199,5 +230,11 @@ mod tests {
         let old: AgentSettings =
             serde_json::from_str(r#"{"providers": []}"#).expect("old settings");
         assert_eq!(old.approval, crate::permissions::Approval::Ask);
+        assert!(!old.web_search.enabled);
+        let opted: AgentSettings =
+            serde_json::from_str(r#"{"providers": [], "web_search": {"enabled": true}}"#)
+                .expect("web search settings");
+        assert!(opted.web_search.enabled);
+        assert_eq!(opted.web_search.env_key, "FERRUM_SEARCH_API_KEY");
     }
 }

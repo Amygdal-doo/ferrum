@@ -174,6 +174,63 @@ impl PrFilter {
     }
 }
 
+/// Which pull requests a list shows by state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PrStateFilter {
+    #[default]
+    Open,
+    Closed,
+    Merged,
+    All,
+}
+
+impl PrStateFilter {
+    pub const ALL: [Self; 4] = [Self::Open, Self::Closed, Self::Merged, Self::All];
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Open => "Open",
+            Self::Closed => "Closed",
+            Self::Merged => "Merged",
+            Self::All => "All",
+        }
+    }
+
+    /// Client-side check (GitHub lists closed and merged together).
+    #[must_use]
+    pub fn matches(self, state: PrState) -> bool {
+        match self {
+            Self::All => true,
+            Self::Open => state == PrState::Open,
+            Self::Closed => state == PrState::Closed,
+            Self::Merged => state == PrState::Merged,
+        }
+    }
+}
+
+/// One page of a pull request list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrQuery {
+    pub filter: PrFilter,
+    pub state: PrStateFilter,
+    /// 1-based.
+    pub page: u32,
+}
+
+impl Default for PrQuery {
+    fn default() -> Self {
+        Self {
+            filter: PrFilter::All,
+            state: PrStateFilter::Open,
+            page: 1,
+        }
+    }
+}
+
+/// Lists show this many entries per page.
+pub const PAGE_SIZE: u32 = 50;
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PrCommit {
     pub sha: String,
@@ -261,25 +318,62 @@ impl ReviewThread {
 }
 
 /// A new comment on a diff line. Removed lines have only `old_line`, added
-/// lines only `new_line`, unchanged lines both.
+/// lines only `new_line`, unchanged lines both. A comment on a range of
+/// lines also has a start line (same convention), within the same hunk.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NewLineComment {
     pub path: String,
     pub old_line: Option<u64>,
     pub new_line: Option<u64>,
+    pub start_old_line: Option<u64>,
+    pub start_new_line: Option<u64>,
     pub body: String,
+}
+
+fn anchor_of(old: Option<u64>, new: Option<u64>) -> Option<(DiffSide, u64)> {
+    match (new, old) {
+        (Some(n), _) => Some((DiffSide::Right, n)),
+        (None, Some(o)) => Some((DiffSide::Left, o)),
+        (None, None) => None,
+    }
 }
 
 impl NewLineComment {
     /// The side and line GitHub anchors it to.
     #[must_use]
     pub fn anchor(&self) -> Option<(DiffSide, u64)> {
-        match (self.new_line, self.old_line) {
-            (Some(n), _) => Some((DiffSide::Right, n)),
-            (None, Some(o)) => Some((DiffSide::Left, o)),
-            (None, None) => None,
+        anchor_of(self.old_line, self.new_line)
+    }
+
+    /// Where a range starts, when it is one (and not just its end line).
+    #[must_use]
+    pub fn start_anchor(&self) -> Option<(DiffSide, u64)> {
+        let start = anchor_of(self.start_old_line, self.start_new_line)?;
+        let end = self.anchor()?;
+        // GitHub wants the start strictly before the end on one side.
+        (start.0 != end.0 || start.1 < end.1).then_some(start)
+    }
+}
+
+impl From<&ferrumgit_domain::DraftComment> for NewLineComment {
+    fn from(c: &ferrumgit_domain::DraftComment) -> Self {
+        Self {
+            path: c.path.clone(),
+            old_line: c.old_line,
+            new_line: c.new_line,
+            start_old_line: c.start_old_line,
+            start_new_line: c.start_new_line,
+            body: c.body.clone(),
         }
     }
+}
+
+/// A whole review submitted at once: a verdict, a summary and line comments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewReview {
+    pub event: ReviewEvent,
+    pub body: String,
+    pub comments: Vec<NewLineComment>,
 }
 
 /// GitLab's diff version shas, needed to place a new line comment.

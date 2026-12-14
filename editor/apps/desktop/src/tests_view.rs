@@ -138,3 +138,105 @@ fn editor_settings_page_writes_config(cx: &mut TestAppContext) {
     // Comments survive.
     assert!(written.contains("# insert spaces for Tab"));
 }
+
+#[gpui::test]
+fn bracket_pairs_are_coloured_by_depth_and_follow_the_caret(cx: &mut TestAppContext) {
+    init(cx);
+    let text = "fn main() {\n    let s = \"(\"; // ]\n    call(v[0]);\n}\n";
+    let (editor, cx) = cx.add_window_view(move |window, cx| {
+        EditorView::new(text, Some(PathBuf::from("/nowhere/main.rs")), window, cx)
+    });
+    editor.update_in(cx, |e, window, cx| e.focus(window, cx));
+    cx.run_until_parked();
+    // The string's `(` and the comment's `]` are not coloured.
+    assert_eq!(
+        editor.read_with(cx, |e, cx| e.coloured_brackets(cx)),
+        vec![
+            ('(', 0),
+            (')', 0),
+            ('{', 0),
+            ('(', 1),
+            ('[', 2),
+            (']', 2),
+            (')', 1),
+            ('}', 0),
+        ]
+    );
+    // The caret inside `main`'s body: its braces are the guided pair.
+    cx.simulate_keystrokes("down end");
+    let pair = editor.read_with(cx, |e, _| e.active_bracket_pair());
+    let (open, close) = pair.expect("a pair around the caret");
+    assert_eq!(
+        (open.offset, close.offset, open.depth),
+        (10, text.len() - 2, 0)
+    );
+    // `call(v[0])` is on one line: the guide stays with the braces.
+    cx.simulate_keystrokes("down end left left");
+    let pair = editor.read_with(cx, |e, _| e.active_bracket_pair());
+    assert_eq!(pair.map(|(open, _)| open.offset), Some(10));
+
+    // bracket_pair_colorization = false turns both off.
+    cx.update(|_, cx| {
+        cx.global_mut::<crate::settings::Settings>()
+            .config
+            .bracket_pair_colorization = false
+    });
+    editor.update(cx, |e, cx| e.apply_settings(cx));
+    cx.run_until_parked();
+    editor.read_with(cx, |e, cx| {
+        assert!(e.coloured_brackets(cx).is_empty());
+        assert!(e.active_bracket_pair().is_none());
+    });
+}
+
+#[gpui::test]
+fn the_caret_blinks_pauses_while_typing_and_stops_in_the_background(cx: &mut TestAppContext) {
+    let (editor, cx) = rust_editor(cx);
+    let blink = crate::editor::BLINK_INTERVAL;
+    let visible = |cx: &mut VisualTestContext| editor.read_with(cx, |e, _| e.cursor_visible());
+    // Bring the window to the front: blinking needs an active window.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    assert!(visible(cx));
+    cx.executor().advance_clock(blink);
+    cx.run_until_parked();
+    assert!(!visible(cx), "off after one interval");
+    cx.executor().advance_clock(blink);
+    cx.run_until_parked();
+    assert!(visible(cx), "on again");
+    cx.executor().advance_clock(blink);
+    cx.run_until_parked();
+    assert!(!visible(cx));
+    // Typing shows it and keeps it on for a moment.
+    cx.simulate_input("x");
+    assert!(visible(cx));
+    cx.executor().advance_clock(blink / 2);
+    cx.run_until_parked();
+    assert!(visible(cx), "paused while typing");
+    cx.simulate_keystrokes("right");
+    cx.executor().advance_clock(blink / 2);
+    cx.run_until_parked();
+    assert!(visible(cx), "a move restarts the pause");
+    cx.executor().advance_clock(blink / 2);
+    cx.run_until_parked();
+    assert!(!visible(cx), "blinking again");
+    // A window in the background: shown, steady.
+    cx.deactivate_window();
+    assert!(visible(cx));
+    cx.executor().advance_clock(blink * 5);
+    cx.run_until_parked();
+    assert!(visible(cx), "no blinking in the background");
+
+    // cursor_blink = false: always on.
+    cx.update(|window, cx| {
+        cx.global_mut::<crate::settings::Settings>()
+            .config
+            .cursor_blink = false;
+        window.activate_window();
+    });
+    editor.update(cx, |e, cx| e.apply_settings(cx));
+    cx.run_until_parked();
+    cx.executor().advance_clock(blink * 3);
+    cx.run_until_parked();
+    assert!(visible(cx));
+}
