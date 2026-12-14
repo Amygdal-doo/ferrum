@@ -7,10 +7,21 @@
 //! until [`RemoteHost::reconnect`], which also restores every live watch.
 //! Processes do not survive a reconnect: the server kills them when its
 //! client goes away.
+//!
+//! Transports: [`Loopback`] (this machine), [`ssh::SshTransport`]. Those
+//! that put the server on the other side themselves implement
+//! [`Reinstall`]; [`connect_installing`] uses it to replace a server that
+//! speaks another protocol revision.
 
+pub mod askpass;
+pub mod binaries;
+mod child;
 mod conn;
 mod fs;
+pub mod install;
 mod process;
+pub mod runner;
+pub mod ssh;
 pub mod transport;
 
 use std::collections::HashMap;
@@ -23,7 +34,11 @@ use std::sync::{Arc, Mutex, mpsc};
 use ferrumeditor_host::{Fs, Host, HostId, Process, ProcessSpec, TerminalEndpoint, WatchCallback};
 use ferrumeditor_remote_proto::{Hello, Request, Response, WatchId};
 
+pub use askpass::{Askpass, Prompt, askpass_main};
+pub use binaries::{Platform, ServerBinaries};
 use conn::{Conn, lock};
+pub use install::{Installed, Installer};
+pub use ssh::{SshOptions, SshTarget, SshTransport};
 pub use transport::{Connection, Loopback, Transport};
 
 /// The server speaks another protocol revision (re-install it).
@@ -49,6 +64,27 @@ impl std::error::Error for VersionMismatch {}
 /// The `VersionMismatch` inside an error from [`RemoteHost::connect`].
 pub fn version_mismatch(error: &io::Error) -> Option<&VersionMismatch> {
     error.get_ref()?.downcast_ref()
+}
+
+/// A transport that installs the server itself.
+pub trait Reinstall {
+    /// Uploads the server again, even over a copy that looks current.
+    fn reinstall(&self) -> io::Result<()>;
+}
+
+/// [`RemoteHost::connect`]; when the server speaks another protocol
+/// revision, re-installs it once and connects again.
+pub fn connect_installing<T>(id: HostId, transport: T) -> io::Result<RemoteHost>
+where
+    T: Transport + Reinstall + Clone + 'static,
+{
+    match RemoteHost::connect(id.clone(), transport.clone()) {
+        Err(error) if version_mismatch(&error).is_some() => {
+            transport.reinstall()?;
+            RemoteHost::connect(id, transport)
+        }
+        result => result,
+    }
 }
 
 pub(crate) fn unexpected<T>(response: Response) -> io::Result<T> {

@@ -26,7 +26,8 @@ fn expand_home(path: &str) -> String {
 }
 
 /// Options and destination for a host: `["-p", "2222", "-J", "bastion", "--", "me@box"]`.
-fn destination(host: &Host) -> Result<Vec<String>, String> {
+/// A remote command may follow; other ssh options go before it.
+pub fn destination(host: &Host) -> Result<Vec<String>, String> {
     match &host.source {
         HostSource::SshConfig(c) => {
             if c.alias.starts_with('-') {

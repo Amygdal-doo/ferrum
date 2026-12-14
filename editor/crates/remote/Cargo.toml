@@ -1,6 +1,6 @@
 [package]
 name = "ferrumeditor-remote"
-description = "FerrumIDE RemoteHost: the Host, Fs and Process traits served by ferrum-remote-server over a transport (loopback now; SSH and docker exec next) — no GPUI."
+description = "FerrumIDE RemoteHost: the Host, Fs and Process traits served by ferrum-remote-server over a transport (loopback, SSH; installs the server remotely) — no GPUI."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,12 @@ license.workspace = true
 [dependencies]
 ferrumeditor-host.workspace = true
 ferrumeditor-remote-proto.workspace = true
+# ssh_config hosts, ssh argument building and the ssh binary, as FerrumTerm.
+ferrumterm-net.workspace = true
+# Checking the uploaded server.
+sha2.workspace = true
+# The askpass socket's private directory.
+tempfile.workspace = true
 
 [lints]
 workspace = true

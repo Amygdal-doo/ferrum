@@ -3204,6 +3204,9 @@ version = "0.1.0"
 dependencies = [
  "ferrumeditor-host",
  "ferrumeditor-remote-proto",
+ "ferrumterm-net",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
