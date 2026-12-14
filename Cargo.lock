@@ -2569,6 +2569,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrumagent-background-ui"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "ferrum-ui",
+ "ferrumagent-background",
+ "ferrumagent-core",
+ "ferrumagent-ui",
+ "futures",
+ "gpui",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "ferrumagent-core"
 version = "0.1.0"
 dependencies = [
