@@ -21,6 +21,8 @@ mod bisect;
 mod conflicts;
 /// The stand-alone app's file editor.
 mod editor;
+/// Pull requests: filters, pages, pending and AI reviews.
+mod pulls;
 /// The interactive rebase dialog.
 mod rebase;
 

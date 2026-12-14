@@ -62,6 +62,25 @@ that gets there first takes over the scripts it finds in `~/.ferrum/bin`.
 After that `app_prefs` only mirrors the file (re-read whenever the launcher
 window becomes active). Unknown fields are kept.
 
+## Default apps
+
+The ★ button in the title bar opens **Default apps**: every installed Ferrum
+app with the files and links it opens (the table in `shared/defaults`), who
+opens each now, and the same *Make … default*, *Make default for all* and
+*Restore previous* buttons as each app's Settings › Default Apps. **Make
+Ferrum my default for everything** first lists exactly which types will
+change and from which app, and changes nothing until you confirm. Below them,
+the terminal and editor Ferrum's own *Open in terminal / editor* buttons use.
+macOS may ask to confirm some changes; on Windows the buttons open Settings ›
+Apps › Default apps (apps can't set defaults there); on Linux they use
+`xdg-mime`. What a Ferrum app replaced is kept in
+`~/.ferrum/default-apps.json` for *Restore previous*.
+
+The Info.plist document types, the `.desktop` `MimeType=` lines and the
+Windows installer's registry entries are generated from the same table into
+`packaging/` (`cargo run -p ferrum-defaults --bin ferrum-assoc`; a test fails
+while they are stale).
+
 ## Where versions come from
 
 Every version of every app is a **GitHub Release** in one repository,

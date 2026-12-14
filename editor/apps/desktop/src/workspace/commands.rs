@@ -31,13 +31,19 @@ pub(super) fn builtin_registry() -> CommandRegistry {
         w.open_settings_file(SettingsFile::Config, window, cx)
     });
     r.register("application:open-keymap", |w, window, cx| {
-        w.open_settings_file(SettingsFile::Keymap, window, cx)
+        w.open_keymap_page(window, cx)
     });
     r.register("application:open-snippets", |w, window, cx| {
         w.open_settings_file(SettingsFile::Snippets, window, cx)
     });
     r.register("application:open-theme", |w, window, cx| {
         w.open_settings_file(SettingsFile::Theme, window, cx)
+    });
+    r.register("application:open-project-config", |w, window, cx| {
+        w.open_project_config(window, cx)
+    });
+    r.register("application:import-from-vscode", |w, window, cx| {
+        w.import_from_vscode(window, cx)
     });
     r.register("application:about", |w, window, cx| {
         w.show_about(window, cx)
@@ -123,8 +129,17 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("find-in-files:show", |w, window, cx| {
         w.toggle_search(ferrum_ui::search::SearchMode::FindInFiles, window, cx)
     });
+    r.register("pane:toggle-pin-tab", |w, window, cx| {
+        w.toggle_pin_tab(window, cx)
+    });
+    r.register("pane:show-tab-list", |w, window, cx| {
+        w.toggle_picker(PickerKind::Tabs, window, cx)
+    });
     r.register("find-in-files:show-panel", |w, window, cx| {
         w.show_project_find(window, cx)
+    });
+    r.register("find-in-files:replace", |w, window, cx| {
+        w.show_project_replace(window, cx)
     });
     r.register("search-everywhere:toggle", |w, window, cx| {
         w.toggle_search(ferrum_ui::search::SearchMode::Everywhere, window, cx)
@@ -150,6 +165,7 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("tasks:rerun-last", |w, window, cx| {
         w.rerun_last_task(window, cx)
     });
+    super::symbols::register(&mut r);
     r.register("problems:show", |w, window, cx| {
         w.toggle_picker(PickerKind::Problems, window, cx)
     });
@@ -198,6 +214,28 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("theme:use-dark", |w, _, cx| w.use_theme("ferrum-dark", cx));
     r.register("theme:use-light", |w, _, cx| {
         w.use_theme("ferrum-light", cx)
+    });
+    super::local_history::register(&mut r);
+    r.register("editor:toggle-ai-completions", |w, _, cx| {
+        w.toggle_ai_completions(cx)
+    });
+    // Workbench views: the Problems pane, Zen mode, the keymap file.
+    r.register("problems:toggle-panel", |w, window, cx| {
+        w.toggle_problems(window, cx)
+    });
+    r.register("zen-mode:toggle", |w, window, cx| w.toggle_zen(window, cx));
+    r.register("application:open-keymap-file", |w, window, cx| {
+        w.open_settings_file(SettingsFile::Keymap, window, cx)
+    });
+    // Git in the editor: side-by-side diffs (see `diff.rs`).
+    r.register("git:compare-with-head", |w, window, cx| {
+        w.compare_with_head(window, cx)
+    });
+    r.register("git:compare-with", |w, window, cx| {
+        w.compare_with_dialog(false, window, cx)
+    });
+    r.register("git:compare-selected-files", |w, window, cx| {
+        w.compare_selected_files(window, cx)
     });
     r
 }

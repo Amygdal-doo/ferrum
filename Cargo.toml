@@ -53,6 +53,7 @@ image = { version = "0.25", default-features = false }
 ferrum-ui = { path = "shared/ui" }
 ferrum-account = { path = "shared/account" }
 ferrum-account-ui = { path = "shared/account-ui" }
+ferrum-defaults = { path = "shared/defaults" }
 
 # GPUI (Apache-2.0) from upstream Zed, pinned to one commit and used as a
 # library only. Only permissively licensed Zed crates may be added here; Zed's
@@ -228,6 +229,8 @@ regex = "1.12"
 similar = "2.7"
 serde_yaml_ng = "0.10"
 toml = "0.9"
+# Comment-keeping TOML writes (FerrumIDE's VS Code import).
+toml_edit = "0.23"
 md-5 = "0.10"
 sha1 = "0.10"
 # FerrumAPI request signing (OAuth 1 HMAC-SHA1, AWS SigV4)

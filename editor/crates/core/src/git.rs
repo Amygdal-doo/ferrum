@@ -84,7 +84,7 @@ fn push_replace(marks: &mut Vec<(usize, LineMark)>, start: usize, new_len: usize
     }
 }
 
-fn split_lines(text: &str) -> Vec<&str> {
+pub(crate) fn split_lines(text: &str) -> Vec<&str> {
     text.split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
         .collect()
@@ -151,7 +151,7 @@ pub fn head_contents(repo_root: &Path, file: &Path) -> Option<String> {
 }
 
 /// `file` relative to `repo_root` with `/` separators.
-fn relative_path(repo_root: &Path, file: &Path) -> Option<String> {
+pub(crate) fn relative_path(repo_root: &Path, file: &Path) -> Option<String> {
     let relative = match file.strip_prefix(repo_root) {
         Ok(relative) => relative.to_path_buf(),
         Err(_) => {

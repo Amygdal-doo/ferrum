@@ -1,7 +1,7 @@
 //! The status bar: file path, cursor position, selection,
 //! language, indentation, line endings, encoding, problem counts, the
-//! language server's state, and the terminal toggle in the bottom-right
-//! corner.
+//! language server's state, the AI completions switch, and the terminal
+//! toggle in the bottom-right corner.
 
 use ferrum_ui::prelude::*;
 
@@ -75,6 +75,7 @@ impl Workspace {
         }
         // The project folder and git branch are in the project bar above.
         left = left.children(self.render_debug_status(cx));
+        right = right.child(self.render_ai_completion_button(cx));
         right = right.children(self.render_lsp_status(cx));
         right = right.child(self.render_terminal_button(cx));
         // On the window backdrop, under the cards.
@@ -83,5 +84,33 @@ impl Workspace {
             .border_color(gpui::transparent_black())
             .child(left)
             .child(right)
+    }
+
+    /// "Editor: Toggle AI Completions", with a notice of the new state.
+    pub(super) fn toggle_ai_completions(&mut self, cx: &mut Context<Self>) {
+        match crate::editor::toggle_ai_completions(cx) {
+            Ok(true) => self.info("AI completions on", cx),
+            Ok(false) => self.info("AI completions off", cx),
+            Err(error) => self.error(format!("AI completions: {error}"), cx),
+        }
+    }
+
+    /// The AI completions switch (sparkles, accent while on).
+    fn render_ai_completion_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let on = crate::editor::ai_completions_enabled(cx);
+        div()
+            .debug_selector(|| "status-ai-completions".into())
+            .child(
+                IconButton::new("status-ai-completions", IconName::Sparkle)
+                    .icon_size(IconSize::Small)
+                    .toggle_state(on)
+                    .when(on, |b| b.icon_color(Color::Accent))
+                    .tooltip(Tooltip::text(if on {
+                        "AI Completions: On"
+                    } else {
+                        "AI Completions: Off"
+                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_ai_completions(cx))),
+            )
     }
 }

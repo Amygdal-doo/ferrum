@@ -53,17 +53,30 @@ pub fn default_model_store() -> ModelStore {
 /// external ACP agents cannot draft).
 #[must_use]
 pub fn models(store: &ModelStore) -> Vec<AiModel> {
+    reviewers(store)
+        .into_iter()
+        .filter(|m| !m.key.starts_with(ACP_PREFIX))
+        .collect()
+}
+
+/// Key prefix of external ACP agents (`acp:claude-code`).
+pub const ACP_PREFIX: &str = "acp:";
+
+/// What can review a pull request: the enabled native models, then the
+/// external ACP agents (Claude Code, Codex, Gemini CLI), keyed `acp:<id>`.
+#[must_use]
+pub fn reviewers(store: &ModelStore) -> Vec<AiModel> {
     store
         .agent_options()
         .into_iter()
         .filter(|o| o.enabled && !o.choice.is_coming_soon())
-        .filter_map(|o| match o.choice {
-            AgentChoice::Native { provider, model } => Some(AiModel {
-                key: format!("{provider}/{model}"),
-                label: o.label,
-                group: o.group,
-            }),
-            AgentChoice::Acp { .. } => None,
+        .map(|o| AiModel {
+            key: match o.choice {
+                AgentChoice::Native { provider, model } => format!("{provider}/{model}"),
+                AgentChoice::Acp { agent } => format!("{ACP_PREFIX}{agent}"),
+            },
+            label: o.label,
+            group: o.group,
         })
         .collect()
 }
@@ -136,12 +149,24 @@ pub async fn ask(
     system: &str,
     prompt: String,
 ) -> Result<String, String> {
+    ask_with(provider, model, system, prompt, MAX_TOKENS, DRAFT_TIMEOUT).await
+}
+
+/// [`ask`] with an answer budget and a time limit.
+pub async fn ask_with(
+    provider: &dyn Provider,
+    model: &str,
+    system: &str,
+    prompt: String,
+    max_tokens: u32,
+    timeout: Duration,
+) -> Result<String, String> {
     let request = ChatRequest {
         model: model.to_owned(),
         system: system.to_owned(),
         messages: vec![Message::user(prompt)],
         tools: Vec::new(),
-        max_tokens: MAX_TOKENS,
+        max_tokens,
     };
     let answer = async {
         let mut stream = provider
@@ -156,14 +181,18 @@ pub async fn ask(
                 StreamEvent::Stop(StopReason::Refusal) => {
                     return Err("The model declined to answer.".to_owned());
                 }
+                StreamEvent::Stop(StopReason::MaxTokens) => {
+                    tracing::warn!("the model's answer was cut at the token limit");
+                    break;
+                }
                 StreamEvent::Stop(_) => break,
                 _ => {}
             }
         }
         Ok(text)
     };
-    match tokio::time::timeout(DRAFT_TIMEOUT, answer).await {
-        Err(_) => Err(format!("No answer within {} s.", DRAFT_TIMEOUT.as_secs())),
+    match tokio::time::timeout(timeout, answer).await {
+        Err(_) => Err(format!("No answer within {} s.", timeout.as_secs())),
         Ok(result) => result,
     }
 }
@@ -177,7 +206,7 @@ impl AppServices {
     }
 
     /// The shared agent model store, opened on first use.
-    fn model_store(&self) -> ModelStore {
+    pub(crate) fn model_store(&self) -> ModelStore {
         self.models.get_or_init(default_model_store).clone()
     }
 
@@ -185,6 +214,14 @@ impl AppServices {
     pub async fn ai_models(&self) -> AppResult<Vec<AiModel>> {
         let store = self.model_store();
         tokio::task::spawn_blocking(move || models(&store))
+            .await
+            .map_err(|e| AppError::Invalid(e.to_string()))
+    }
+
+    /// Models and ACP agents that can review a pull request. Reads the settings file.
+    pub async fn ai_reviewers(&self) -> AppResult<Vec<AiModel>> {
+        let store = self.model_store();
+        tokio::task::spawn_blocking(move || reviewers(&store))
             .await
             .map_err(|e| AppError::Invalid(e.to_string()))
     }

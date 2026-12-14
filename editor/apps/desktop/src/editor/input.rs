@@ -26,6 +26,9 @@ impl EditorView {
         self.focus(window, cx);
         self.hide_hover(cx);
         self.completion = None;
+        self.actions.nav.peek = None;
+        self.dismiss_ghost();
+        self.git_ui.popover = None;
         let Some(layout) = self.last_layout.clone() else {
             return;
         };
@@ -41,8 +44,28 @@ impl EditorView {
             self.run_lens(lens, cx);
             return;
         }
+        if let Some(index) = layout.sticky_line_at(event.position)
+            && self.click_sticky(index, cx)
+        {
+            self.drag = None;
+            return;
+        }
         let offset = layout.offset_at(event.position, &self.state, &self.display_map);
         let in_gutter = event.position.x < layout.bounds.left() + layout.gutter_width;
+        // A change marker (left edge of the gutter) opens its hunk popover.
+        if in_gutter
+            && event.position.x < layout.bounds.left() + super::hunks::GIT_LANE
+            && self.open_hunk_at_row(self.state.buffer().row_of(offset), cx)
+        {
+            return;
+        }
+        // The lightbulb (in the left lane) opens the code actions.
+        if in_gutter
+            && event.position.x < layout.bounds.left() + BREAKPOINT_LANE
+            && self.lightbulb_clicked(self.state.buffer().row_of(offset), cx)
+        {
+            return;
+        }
         // The gutter's left lane toggles breakpoints.
         if in_gutter
             && event.position.x < layout.bounds.left() + BREAKPOINT_LANE
@@ -143,6 +166,7 @@ impl EditorView {
         }
         if self.drag.is_none() || !event.dragging() {
             if event.pressed_button.is_none() {
+                self.blame_hover_moved(event.position, cx);
                 let offset = self.text_offset_under(event.position);
                 self.lens_link_hover(event.position, offset, event.modifiers.platform, cx);
                 self.hover_moved(offset, cx);
@@ -378,6 +402,9 @@ impl EntityInputHandler for EditorView {
         if range_utf16.is_none() && self.type_into_inline_prompt(text, window, cx) {
             return;
         }
+        if self.read_only() {
+            return;
+        }
         let explicit = range_utf16
             .map(|r| self.range_from_utf16(&r))
             .or(self.marked_range.take());
@@ -397,8 +424,10 @@ impl EntityInputHandler for EditorView {
         self.mirror_linked_edit(linked, cx);
         if typed {
             self.after_typing(text, cx);
+            self.ghost_after_typing(text, cx);
         } else {
             self.completion = None;
+            self.dismiss_ghost();
         }
         cx.emit(EditorEvent::SelectionsChanged);
     }
@@ -411,6 +440,9 @@ impl EntityInputHandler for EditorView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only() {
+            return;
+        }
         let range = range_utf16
             .map(|r| self.range_from_utf16(&r))
             .or(self.marked_range.clone())
@@ -434,6 +466,7 @@ impl EntityInputHandler for EditorView {
             .replace_and_select(range.clone(), new_text, select, EditKind::Insert);
         self.marked_range =
             (!new_text.is_empty()).then(|| range.start..range.start + new_text.len());
+        self.dismiss_ghost();
         self.request_autoscroll();
         self.after_edit(cx);
     }

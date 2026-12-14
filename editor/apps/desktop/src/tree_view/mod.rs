@@ -12,14 +12,48 @@ use gpui::{
     UniformListScrollHandle, Window,
 };
 
+/// A tree entry being dragged.
+#[derive(Clone)]
+pub struct DraggedEntry {
+    pub path: PathBuf,
+    pub name: String,
+}
+
+impl gpui::Render for DraggedEntry {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        use ferrum_ui::prelude::*;
+        let colors = cx.theme().colors();
+        div()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .bg(colors.element_selected)
+            .border_1()
+            .border_color(colors.border_focused)
+            .text_sm()
+            .child(self.name.clone())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TreeEvent {
     Open(PathBuf),
-    NewFile { dir: PathBuf },
-    NewFolder { dir: PathBuf },
+    NewFile {
+        dir: PathBuf,
+    },
+    NewFolder {
+        dir: PathBuf,
+    },
     Rename(PathBuf),
     Delete(PathBuf),
+    /// Move a file or folder (dragged onto a folder) into `to_dir`.
+    Move {
+        from: PathBuf,
+        to_dir: PathBuf,
+    },
     RevealInFinder(PathBuf),
+    /// Compare this file with the active one (side-by-side diff).
+    CompareWithActive(PathBuf),
 }
 
 /// A right-click menu open at `position` for `path`.
@@ -87,6 +121,11 @@ impl TreeView {
         self.rebuild(cx);
         self.scroll_to_selected();
         true
+    }
+
+    /// The selected entry (file or folder).
+    pub fn selected_path(&self) -> Option<&Path> {
+        self.selected.as_deref()
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {

@@ -17,6 +17,8 @@ ferrumlauncher-core.workspace = true
 # Ferrum account sign-in (avatar menu, Settings › Account).
 ferrum-account-ui.workspace = true
 ferrum-ui.workspace = true
+# Default apps view: the associations table and make-default logic.
+ferrum-defaults.workspace = true
 chrono.workspace = true
 semver.workspace = true
 tokio.workspace = true

@@ -1,0 +1,32 @@
+[
+  {
+    "html_url": "https://github.com/acme/widgets/pull/5",
+    "number": 5,
+    "state": "closed",
+    "title": "Add dark mode",
+    "user": {"login": "octocat"},
+    "body": null,
+    "updated_at": "2026-09-20T09:00:00Z",
+    "merged_at": "2026-09-20T08:59:00Z",
+    "requested_reviewers": [],
+    "labels": [{"name": "ui"}],
+    "draft": false,
+    "head": {"ref": "dark-mode", "sha": "5555555555555555555555555555555555555555", "repo": {"full_name": "acme/widgets"}},
+    "base": {"ref": "main", "sha": "0000000000000000000000000000000000000000", "repo": {"full_name": "acme/widgets"}}
+  },
+  {
+    "html_url": "https://github.com/acme/widgets/pull/4",
+    "number": 4,
+    "state": "closed",
+    "title": "Try a new parser",
+    "user": {"login": "monalisa"},
+    "body": null,
+    "updated_at": "2026-09-18T09:00:00Z",
+    "merged_at": null,
+    "requested_reviewers": [],
+    "labels": [],
+    "draft": true,
+    "head": {"ref": "parser-2", "sha": "4444444444444444444444444444444444444444", "repo": {"full_name": "acme/widgets"}},
+    "base": {"ref": "main", "sha": "0000000000000000000000000000000000000000", "repo": {"full_name": "acme/widgets"}}
+  }
+]

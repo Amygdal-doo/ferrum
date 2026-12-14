@@ -15,7 +15,12 @@
   #error AppId is not defined; run scripts/package-windows.ps1
 #endif
 
+#define AssocFile AddBackslash(SourcePath) + "assoc\" + AppId + ".iss"
+
 [Setup]
+#if FileExists(AssocFile)
+ChangesAssociations=yes
+#endif
 AppId=dev.ferrum.{#AppId}
 AppName={#AppName}
 AppVersion={#AppSemver}
@@ -56,6 +61,14 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 [Icons]
 Name: "{autoprograms}\Ferrum\{#AppName}"; Filename: "{app}\{#ExeName}"; IconFilename: "{app}\{#AppId}.ico"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; IconFilename: "{app}\{#AppId}.ico"; Tasks: desktopicon
+
+; Files and links the app opens (Open With, Default apps, folder verbs),
+; generated from shared/defaults (`cargo run -p ferrum-defaults --bin ferrum-assoc`).
+; Windows doesn't let apps make themselves the default: the user picks the
+; app in Settings › Apps › Default apps, which the app's Settings opens.
+#if FileExists(AssocFile)
+  #include AssocFile
+#endif
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent

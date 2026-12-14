@@ -8,6 +8,7 @@ pub mod explain;
 pub mod export;
 pub mod history;
 pub mod keys;
+pub mod opened;
 pub mod query;
 pub mod schema;
 pub mod tools;

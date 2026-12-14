@@ -1,6 +1,6 @@
 //! Tool panes inside the editor window: Git (FerrumGIT's `GitView`), Agent
-//! (FerrumChat's `ChatView`), Term (FerrumTerm's `TermView`), CI, Logs and
-//! Debug. They sit in three docks around the editor — left, right, bottom —
+//! (FerrumChat's `ChatView`), Term (FerrumTerm's `TermView`), CI, Logs,
+//! Debug and Problems. They sit in three docks around the editor — left, right, bottom —
 //! per [`ToolLayout`]; several can be open at once, and each can be moved,
 //! resized and closed. The layout is remembered per project.
 
@@ -186,7 +186,7 @@ impl Workspace {
             ToolKind::Term => self.tools.term.is_some(),
             ToolKind::Ci => self.ci.is_some(),
             ToolKind::Logs => self.logs.is_some(),
-            ToolKind::Debug => true,
+            ToolKind::Debug | ToolKind::Problems => true,
         }
     }
 
@@ -197,6 +197,7 @@ impl Workspace {
             ToolKind::Term => self.tools.term.as_ref()?.read(cx).focus_handle(cx),
             ToolKind::Ci => self.ci.as_ref()?.read(cx).focus_handle(cx),
             ToolKind::Logs => self.logs.as_ref()?.read(cx).focus_handle(cx),
+            ToolKind::Problems => self.problems.read(cx).focus_handle(cx),
             ToolKind::Debug => return None,
         })
     }
