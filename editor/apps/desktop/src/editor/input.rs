@@ -26,6 +26,7 @@ impl EditorView {
         self.focus(window, cx);
         self.hide_hover(cx);
         self.completion = None;
+        self.actions.nav.peek = None;
         let Some(layout) = self.last_layout.clone() else {
             return;
         };

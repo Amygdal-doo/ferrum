@@ -20,6 +20,10 @@ pub const RELEASES: &[Release] = &[Release {
             "Activity in the terminal",
             "The terminal's Activity toggle shows the machine (CPU per core, memory, disks, network), what each terminal uses, and the tokens Claude Code, Codex, Gemini CLI and opencode used today, this week or this month.",
         ),
+        Highlight::new(
+            "Peek and call hierarchy",
+            "⌥F12 / ⇧F12 peek a definition or the references under the line, ⌘F12 goes to the implementation, and ⌥⇧H shows who calls a function (or what it calls) in a panel.",
+        ),
     ],
     fixed: &[],
 }];

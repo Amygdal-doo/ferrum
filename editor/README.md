@@ -51,7 +51,9 @@ handling are its own; nothing from Zed's editor stack (`editor`, `language`, `pr
 | Problems: wavy underlines and gutter dots coloured by severity, hover (or Cmd+K Cmd+I) for the message and the server's type / docs, F8 / Shift+F8 to step through, error / warning counts in the status bar, Ctrl+Shift+M lists every problem in the project | ✅ mapping and list headless-tested; drawing not hand-tested |
 | Go to definition: F12 or Cmd+click; several results open a picker; Ctrl+- / Ctrl+Shift+- go back / forward | ✅ headless-tested |
 | Rename symbol (F2): `prepareRename`, an inline input over the symbol (Enter renames, Escape cancels), a preview of every changed line per file (Enter / *Apply* applies, Escape / *Cancel* drops it), then the `WorkspaceEdit` applied across files (`changes` or `documentChanges`, incl. create / rename / delete file operations); each open file changes as one undo step, files that are not open are edited on disk (servers are told via `didChangeWatchedFiles`) | ✅ edit parsing / applying unit-tested; preview unit-tested; F2 → input → preview → cancel / apply across an open and an unopened file → undo headless-tested |
-| Find all references (Shift+F12): results grouped by file with preview lines in the bottom panel; click to open | ✅ grouping unit-tested; headless-tested |
+| Find all references (Alt+Shift+F12): results grouped by file with preview lines in the bottom panel; click to open | ✅ grouping unit-tested; headless-tested |
+| Go to implementation (Cmd+F12) and type definition (palette); Peek Definition (Alt+F12) / Peek References (Shift+F12): a popup under the caret line with the target's lines and the list of places (↑/↓, Enter opens, Escape closes) | ✅ parsing / snippets unit-tested; headless-tested; drawing not hand-tested |
+| Call hierarchy (Alt+Shift+H): callers (or callees, ⇄) of the function at the caret in a panel under the editors, loaded as nodes open (→ / ←, Enter goes to the call site); type hierarchy from the palette | ✅ tree unit-tested; callers headless-tested; drawing not hand-tested |
 | Code actions / quick fixes (Cmd+.): actions for the selection and the problems under it (preferred and quick fixes first) in a picker; edits applied, commands run with `workspace/executeCommand`, edits the server sends back (`workspace/applyEdit`) applied and answered; `codeAction/resolve` when needed | ✅ parsing unit-tested; edit and command actions headless-tested |
 | Format document (Shift+Alt+F) and format on save (`format_on_save`, on for Rust / Go / TypeScript / JavaScript when the server can format; per language under `[languages.<id>]`); saving waits at most 1.5 s, and a slow or failing server only skips formatting with a notice | ✅ headless-tested (command and on save) |
 | Signature help: typing `(` / `,` (the server's trigger characters) shows the signature above the caret with the current parameter highlighted; `)`, Escape or moving away closes it; Cmd+Shift+Space asks | ✅ parsing unit-tested; typing → popup → Escape headless-tested; drawing not hand-tested |
@@ -272,13 +274,19 @@ stop…):
 | `editor:show-completions` | `ctrl-space`, `cmd-i` | editor |
 | `editor:go-to-definition` | `f12` | editor |
 | `editor:rename-symbol` | `f2` | editor |
-| `editor:find-references` | `shift-f12` | editor |
+| `editor:find-references` | `alt-shift-f12` | editor |
 | `editor:show-code-actions` | `cmd-.` | editor |
 | `editor:format-document` | `shift-alt-f` | editor |
 | `editor:show-signature-help` | `cmd-shift-space` | editor |
 | `editor:show-hover` | `cmd-k cmd-i` | editor |
 | `editor:go-to-next-problem` | `f8` | editor |
 | `editor:go-to-previous-problem` | `shift-f8` | editor |
+| `editor:go-to-implementation` | `cmd-f12` | editor |
+| `editor:go-to-type-definition` | — | editor |
+| `editor:peek-definition` | `alt-f12` | editor |
+| `editor:peek-references` | `shift-f12` | editor |
+| `editor:show-call-hierarchy` | `alt-shift-h` | editor |
+| `editor:show-type-hierarchy` | — | editor |
 | `editor:move-left` | `left`, `ctrl-b` | editor |
 | `editor:move-right` | `right`, `ctrl-f` | editor |
 | `editor:move-up` | `up`, `ctrl-p` | editor |
@@ -305,7 +313,7 @@ stop…):
 | `editor:select-page-down` | `shift-pagedown` | editor |
 
 ## Language servers
-Completions, problems, go to definition, rename (F2), references (Shift+F12), code actions
+Completions, problems, go to definition, rename (F2), references (Alt+Shift+F12, or Shift+F12 to peek), code actions
 (Cmd+.), formatting (Shift+Alt+F, and on save) and signature help come from the language
 server for the file's language. The project switcher (⌥⌘O) is not an editor command: it is
 bound by the shared project bar. You don't need to install anything: the first time you open a Rust, Go, TypeScript /

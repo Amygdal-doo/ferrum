@@ -7,7 +7,9 @@
 pub mod client;
 pub mod edit;
 pub mod features;
+pub mod hierarchy;
 pub mod install;
+pub mod peek;
 pub mod position;
 pub mod preview;
 pub mod servers;

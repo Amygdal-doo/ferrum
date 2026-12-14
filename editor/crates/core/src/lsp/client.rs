@@ -479,6 +479,11 @@ fn initialize_params(root: &Path, initialization_options: Option<Value>) -> Valu
                 "hover": { "contentFormat": ["markdown", "plaintext"] },
                 "definition": { "linkSupport": true },
                 "references": { "dynamicRegistration": false },
+                // Navigation II: implementations, type definitions, hierarchies.
+                "implementation": { "linkSupport": true },
+                "typeDefinition": { "linkSupport": true },
+                "callHierarchy": { "dynamicRegistration": false },
+                "typeHierarchy": { "dynamicRegistration": false },
                 "rename": { "prepareSupport": true, "honorsChangeAnnotations": false },
                 "codeAction": {
                     "codeActionLiteralSupport": {
@@ -669,6 +674,10 @@ mod tests {
         assert!(caps["textDocument"]["formatting"].is_object());
         assert!(caps["textDocument"]["signatureHelp"].is_object());
         assert!(caps["textDocument"]["references"].is_object());
+        assert_eq!(caps["textDocument"]["implementation"]["linkSupport"], true);
+        assert_eq!(caps["textDocument"]["typeDefinition"]["linkSupport"], true);
+        assert!(caps["textDocument"]["callHierarchy"].is_object());
+        assert!(caps["textDocument"]["typeHierarchy"].is_object());
     }
 
     #[test]

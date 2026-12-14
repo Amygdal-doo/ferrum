@@ -4,7 +4,7 @@
 //! dispatch in `commands`, background work in `background`, find support
 //! in `search`, code folding in `folding`, the minimap in `minimap`,
 //! ⌘K agent edits in `inline_edit`; language server features in `lsp`, `lsp_actions`,
-//! `completion` and `popups`.
+//! `lsp_nav`, `peek`, `completion` and `popups`.
 
 mod background;
 mod commands;
@@ -17,7 +17,9 @@ mod input;
 mod layout;
 mod lsp;
 mod lsp_actions;
+mod lsp_nav;
 mod minimap;
+mod peek;
 mod popups;
 mod search;
 
@@ -91,6 +93,19 @@ pub enum EditorEvent {
     CodeActions(Vec<ferrumeditor_core::lsp::features::CodeAction>),
     /// The breakpoint lane of the gutter was clicked at this 0-based line.
     ToggleBreakpoint(usize),
+    /// Peek Definition / References found these places: the workspace
+    /// reads their snippets and calls `show_peek`.
+    Peek {
+        locations: Vec<ferrumeditor_core::lsp::Location>,
+        encoding: ferrumeditor_core::lsp::PositionEncoding,
+        title: String,
+    },
+    /// The call / type hierarchy roots at the caret, for the panel.
+    Hierarchy {
+        kind: ferrumeditor_core::lsp::hierarchy::HierarchyKind,
+        items: Vec<ferrumeditor_core::lsp::hierarchy::HierarchyItem>,
+        encoding: ferrumeditor_core::lsp::PositionEncoding,
+    },
 }
 
 /// Debugger marks for the gutter: breakpoints (0-based line, verified by

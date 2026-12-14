@@ -247,7 +247,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:show-completions", E, &["ctrl-space", "cmd-i"]),
     ("editor:go-to-definition", E, &["f12"]),
     ("editor:rename-symbol", E, &["f2"]),
-    ("editor:find-references", E, &["shift-f12"]),
+    ("editor:find-references", E, &["alt-shift-f12"]),
     ("editor:show-code-actions", E, &["cmd-."]),
     ("editor:format-document", E, &["shift-alt-f"]),
     ("editor:show-signature-help", E, &["cmd-shift-space"]),
@@ -260,6 +260,13 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:reject-inline-edit", E, &[]),
     ("editor:go-to-next-problem", E, &["f8"]),
     ("editor:go-to-previous-problem", E, &["shift-f8"]),
+    // Navigation II (as in VS Code; ⇧F12 peeks, ⌥⇧F12 lists in the panel).
+    ("editor:go-to-implementation", E, &["cmd-f12"]),
+    ("editor:go-to-type-definition", E, &[]),
+    ("editor:peek-definition", E, &["alt-f12"]),
+    ("editor:peek-references", E, &["shift-f12"]),
+    ("editor:show-call-hierarchy", E, &["alt-shift-h"]),
+    ("editor:show-type-hierarchy", E, &[]),
     // Motions
     ("editor:move-left", E, &["left", "ctrl-b"]),
     ("editor:move-right", E, &["right", "ctrl-f"]),

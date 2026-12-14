@@ -84,6 +84,16 @@ impl Workspace {
                 symbol,
             } => self.show_references(locations, *encoding, symbol, cx),
             EditorEvent::CodeActions(actions) => self.pick_code_action(editor, actions, window, cx),
+            EditorEvent::Peek {
+                locations,
+                encoding,
+                title,
+            } => self.show_peek(editor, locations, *encoding, title, cx),
+            EditorEvent::Hierarchy {
+                kind,
+                items,
+                encoding,
+            } => self.show_hierarchy(editor, *kind, items, *encoding, window, cx),
             _ => {}
         }
     }
@@ -97,7 +107,7 @@ impl Workspace {
             .to_string()
     }
 
-    fn navigate(
+    pub(super) fn navigate(
         &mut self,
         locations: &[Location],
         encoding: PositionEncoding,

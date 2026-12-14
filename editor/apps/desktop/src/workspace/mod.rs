@@ -13,9 +13,11 @@ mod drop;
 mod edit_preview;
 mod files;
 mod git;
+mod hierarchy;
 mod logs;
 mod lsp;
 mod lsp_edits;
+mod lsp_nav;
 mod overlays;
 mod panes;
 mod quit;
@@ -108,6 +110,9 @@ pub struct Workspace {
     logs_options: Option<crate::logs::Options>,
     debugger: Entity<crate::debug::Debugger>,
     debug_panel: Entity<crate::debug::DebugPanel>,
+    /// The call / type hierarchy panel under the editors, when open.
+    hierarchy: Option<Entity<hierarchy::HierarchyPanel>>,
+    hierarchy_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -189,6 +194,8 @@ impl Workspace {
             logs_options: None,
             debugger,
             debug_panel,
+            hierarchy: None,
+            hierarchy_subscription: None,
             _subscriptions: subscriptions,
         };
         // Tool pane layouts of every project (also when not restoring).
@@ -408,6 +415,7 @@ impl Render for Workspace {
             .render_layout(&self.layout.clone(), cx)
             .into_any_element();
         let bottom = self.render_dock(Dock::Bottom, window, cx);
+        let hierarchy = self.render_hierarchy(cx);
         let bottom_height = px(self.tools.layout.dock_size(Dock::Bottom));
         // The editor area is a card like the tool panes around it, lighter
         // unless a tool pane has focus.
@@ -437,6 +445,9 @@ impl Render for Workspace {
                         .h(self.project_find_height)
                         .child(self.project_find.clone()),
                 )
+            })
+            .when_some(hierarchy, |this, panel| {
+                this.child(div().h(ferrum_ui::PANE_GAP)).child(panel)
             })
             .when_some(bottom, |this, dock| {
                 this.child(ferrum_ui::gap_splitter(

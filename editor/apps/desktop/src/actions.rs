@@ -213,6 +213,12 @@ pub fn set_menus(cx: &mut App) {
         Menu::new("Code").items([
             item("Go to Definition", "editor:go-to-definition"),
             item("Find All References", "editor:find-references"),
+            item("Go to Implementation", "editor:go-to-implementation"),
+            item("Go to Type Definition", "editor:go-to-type-definition"),
+            item("Peek Definition", "editor:peek-definition"),
+            item("Peek References", "editor:peek-references"),
+            item("Call Hierarchy", "editor:show-call-hierarchy"),
+            item("Type Hierarchy", "editor:show-type-hierarchy"),
             item("Rename Symbol…", "editor:rename-symbol"),
             item("Code Actions…", "editor:show-code-actions"),
             item("Format Document", "editor:format-document"),

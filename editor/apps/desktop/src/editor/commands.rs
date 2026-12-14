@@ -45,6 +45,9 @@ impl EditorView {
             self.start_rename(window, cx);
             return true;
         }
+        if self.peek_command(name, cx) {
+            return true;
+        }
         if self.completion_command(name, cx) {
             return true;
         }
@@ -179,6 +182,7 @@ impl EditorView {
                 self.format_document(true, cx);
             }
             "editor:show-signature-help" => self.request_signature_help(None, cx),
+            _ if self.run_nav_command(name, cx) => {}
             "editor:go-to-next-problem" | "editor:go-to-previous-problem" => {
                 if self.go_to_problem(name.ends_with("next-problem"), cx) {
                     cx.emit(EditorEvent::SelectionsChanged);

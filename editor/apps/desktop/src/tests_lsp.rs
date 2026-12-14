@@ -573,8 +573,8 @@ fn rename_references_code_actions_and_formatting(cx: &mut TestAppContext) {
         e.focus(window, cx);
     });
 
-    // Shift+F12 lists every reference, grouped by file, in the bottom panel.
-    cx.simulate_keystrokes("shift-f12");
+    // Alt+Shift+F12 lists every reference, grouped by file, in the bottom panel.
+    cx.simulate_keystrokes("alt-shift-f12");
     let panel = workspace.read_with(cx, |w, _| w.project_find().clone());
     wait_until(cx, "references", |cx| {
         workspace.read_with(cx, |w, _| w.project_find_visible())
