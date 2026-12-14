@@ -387,6 +387,17 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("notebook:edit-cell", W, &[]),
     ("notebook:select-previous-cell", W, &[]),
     ("notebook:select-next-cell", W, &[]),
+    // Running cells on a Jupyter kernel (Shift-Enter runs and moves on,
+    // ⌘Enter runs in place).
+    ("notebook:run-cell", W, &[]),
+    ("notebook:run-cell-and-stay", W, &[]),
+    ("notebook:run-all", W, &[]),
+    ("notebook:run-above", W, &[]),
+    ("notebook:interrupt", W, &[]),
+    ("notebook:restart", W, &[]),
+    ("notebook:restart-and-run-all", W, &[]),
+    ("notebook:clear-outputs", W, &[]),
+    ("notebook:select-kernel", W, &[]),
 ];
 
 pub struct Builtins;

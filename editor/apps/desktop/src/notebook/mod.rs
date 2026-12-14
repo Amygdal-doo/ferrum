@@ -5,9 +5,11 @@
 //! the others are drawn from their text when they scroll back in. Saving
 //! writes the file back byte for byte except for what changed
 //! (`ferrumeditor_notebook`). Cells are in `cell`, outputs in `outputs`,
-//! the toolbar in `toolbar`.
+//! the toolbar in `toolbar`, and running cells on a Jupyter kernel in
+//! `kernel`.
 
 mod cell;
+mod kernel;
 mod outputs;
 mod toolbar;
 
@@ -18,7 +20,11 @@ use ferrumeditor_core::language::Language;
 use ferrumeditor_notebook::{CellType, Notebook};
 use gpui::{ListAlignment, ListState, list};
 
+pub use cell::RunState;
 use cell::CellState;
+use kernel::KernelSession;
+#[cfg(test)]
+pub use kernel::{Kernel, KernelChoice, KernelProvider, KernelStatus, Kernels};
 
 /// Cells further than this from the top one on screen give up their
 /// editor (unless focused).
@@ -30,6 +36,8 @@ pub enum NotebookEvent {
     Changed,
     /// A cell's editor took focus.
     Focused,
+    /// A message for the status notice.
+    Notice(String),
 }
 
 pub struct NotebookView {
@@ -47,6 +55,7 @@ pub struct NotebookView {
     next_key: u64,
     list: ListState,
     focus_handle: FocusHandle,
+    kernel: KernelSession,
 }
 
 impl EventEmitter<NotebookEvent> for NotebookView {}
@@ -68,6 +77,15 @@ pub const COMMANDS: &[&str] = &[
     "notebook:edit-cell",
     "notebook:select-previous-cell",
     "notebook:select-next-cell",
+    "notebook:run-cell",
+    "notebook:run-cell-and-stay",
+    "notebook:run-all",
+    "notebook:run-above",
+    "notebook:interrupt",
+    "notebook:restart",
+    "notebook:restart-and-run-all",
+    "notebook:clear-outputs",
+    "notebook:select-kernel",
 ];
 
 /// Keys inside a notebook. "Notebook" alone is a selected cell (the
@@ -77,11 +95,21 @@ pub fn key_bindings() -> Vec<gpui::KeyBinding> {
     let bind = |keys: &str, command: &'static str, context: &'static str| {
         gpui::KeyBinding::new(keys, crate::actions::run(command), Some(context))
     };
-    vec![
+    let run_and_stay = if crate::settings::MAC {
+        "cmd-enter"
+    } else {
+        "ctrl-enter"
+    };
+    let mut bindings = vec![
         bind("enter", "notebook:edit-cell", "Notebook"),
         bind("up", "notebook:select-previous-cell", "Notebook"),
         bind("down", "notebook:select-next-cell", "Notebook"),
-    ]
+    ];
+    for context in ["Notebook", "Notebook > FerrumEditor"] {
+        bindings.push(bind("shift-enter", "notebook:run-cell", context));
+        bindings.push(bind(run_and_stay, "notebook:run-cell-and-stay", context));
+    }
+    bindings
 }
 
 /// Whether `path` is opened as a notebook.
@@ -122,6 +150,7 @@ impl NotebookView {
             dirty: false,
             list: ListState::new(count, ListAlignment::Top, px(600.)),
             focus_handle: cx.focus_handle(),
+            kernel: KernelSession::default(),
         }
     }
 
@@ -285,6 +314,9 @@ impl NotebookView {
         let Some(cell) = self.cells.get_mut(index) else {
             return;
         };
+        if cell.run != RunState::Idle {
+            return;
+        }
         cell.release_editor(cx);
         cell.editing = false;
         cell.cell.cell_type = if cell.is_code() {
@@ -317,9 +349,55 @@ impl NotebookView {
                 self.select(self.active.saturating_sub(1), window, cx)
             }
             "notebook:select-next-cell" => self.select(self.active + 1, window, cx),
+            "notebook:run-cell" => self.run_selected(true, window, cx),
+            "notebook:run-cell-and-stay" => self.run_selected(false, window, cx),
+            "notebook:run-all" => {
+                self.finish_editing(self.active, cx);
+                self.run_all(cx);
+            }
+            "notebook:run-above" => {
+                let keys = self.cells[..self.active.min(self.cells.len())]
+                    .iter()
+                    .map(|c| c.key)
+                    .collect();
+                self.run_cells(keys, cx);
+            }
+            "notebook:interrupt" => self.interrupt_kernel(cx),
+            "notebook:restart" => self.restart_kernel(false, cx),
+            "notebook:restart-and-run-all" => self.restart_kernel(true, cx),
+            "notebook:clear-outputs" => self.clear_all_outputs(cx),
+            "notebook:select-kernel" => self.open_kernel_picker(cx),
             _ => return false,
         }
         true
+    }
+
+    /// Shift-Enter (`advance`) or ⌘Enter: runs the selected code cell, or
+    /// renders a Markdown cell; Shift-Enter then moves to the next cell
+    /// (adding one after the last).
+    fn run_selected(&mut self, advance: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let index = self.active;
+        let Some(cell) = self.cells.get(index) else {
+            return;
+        };
+        let (key, markdown) = (cell.key, cell.is_markdown());
+        if markdown {
+            self.finish_editing(index, cx);
+        } else {
+            self.run_cells(vec![key], cx);
+        }
+        if !advance {
+            if markdown {
+                window.focus(&self.focus_handle, cx);
+            }
+            return;
+        }
+        let next = index + 1;
+        match self.cells.get(next) {
+            None => self.add_cell(CellType::Code, window, cx),
+            Some(cell) if cell.is_markdown() => self.select(next, window, cx),
+            Some(_) => self.edit_cell(next, window, cx),
+        }
     }
 
     /// Drops the editors of cells far from the screen (their text is
@@ -347,6 +425,7 @@ impl Render for NotebookView {
         self.release_offscreen_editors(window, cx);
         let colors = cx.theme().colors().clone();
         let toolbar = self.render_toolbar(cx);
+        let picker = self.render_kernel_picker(cx);
         let body = if self.cells.is_empty() {
             v_flex()
                 .flex_1()
@@ -395,6 +474,7 @@ impl Render for NotebookView {
             .size_full()
             .bg(colors.editor_background)
             .child(toolbar)
+            .children(picker)
             .child(body)
     }
 }
@@ -434,6 +514,57 @@ impl NotebookView {
 
     pub fn is_editing(&self, index: usize) -> bool {
         self.cells.get(index).is_some_and(|c| c.editing)
+    }
+
+    pub fn prompts(&self) -> Vec<String> {
+        self.cells.iter().map(|c| c.prompt()).collect()
+    }
+
+    pub fn execution_counts(&self) -> Vec<Option<u64>> {
+        self.cells.iter().map(|c| c.cell.execution_count).collect()
+    }
+
+    pub fn run_states(&self) -> Vec<RunState> {
+        self.cells.iter().map(|c| c.run).collect()
+    }
+
+    pub fn kernel_status(&self) -> KernelStatus {
+        self.kernel.status.clone()
+    }
+
+    pub fn kernel_picker(&self) -> Option<Vec<KernelChoice>> {
+        self.kernel.picker.clone()
+    }
+
+    pub fn pick(&mut self, choice: KernelChoice, cx: &mut Context<Self>) {
+        self.pick_kernel(choice, cx);
+    }
+
+    pub fn kernelspec_name(&self) -> Option<String> {
+        self.notebook.kernel_name().map(str::to_string)
+    }
+
+    /// Each cell's outputs as text (streams, results, errors' `ename`).
+    pub fn output_texts(&self) -> Vec<Vec<String>> {
+        use ferrumeditor_notebook::OutputKind;
+        self.cells
+            .iter()
+            .map(|c| {
+                c.area
+                    .outputs()
+                    .iter()
+                    .map(|o| match &o.kind {
+                        OutputKind::Stream { text, .. } => text.text(),
+                        OutputKind::Error { ename, .. } => format!("error:{ename}"),
+                        OutputKind::ExecuteResult { data, .. }
+                        | OutputKind::DisplayData { data, .. } => {
+                            data.text("text/plain").unwrap_or_default()
+                        }
+                        OutputKind::Unknown(_) => String::new(),
+                    })
+                    .collect()
+            })
+            .collect()
     }
 
     pub fn shown_kinds(&self, index: usize) -> Vec<String> {

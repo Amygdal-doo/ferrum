@@ -67,6 +67,8 @@ mod tests_symbols;
 #[cfg(test)]
 mod tests_notebook;
 #[cfg(test)]
+mod tests_notebook_run;
+#[cfg(test)]
 mod tests_tabs;
 #[cfg(test)]
 mod tests_themes;

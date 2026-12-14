@@ -276,6 +276,7 @@ impl Workspace {
                             this.sync_tree_selection(cx);
                         }
                     }
+                    NotebookEvent::Notice(message) => this.info(message.clone(), cx),
                     NotebookEvent::Changed => {}
                 }
                 cx.notify();

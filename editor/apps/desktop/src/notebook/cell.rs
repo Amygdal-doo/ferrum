@@ -13,6 +13,15 @@ use super::outputs::{self, Shown};
 use super::{NotebookEvent, NotebookView};
 use crate::editor::{EditorEvent, EditorView};
 
+/// Where a code cell is in the run queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunState {
+    Idle,
+    /// Waiting for the cells before it (`[*]`).
+    Queued,
+    Running,
+}
+
 pub(super) struct CellState {
     /// Stable while cells move (the list and the run queue use it).
     pub key: u64,
@@ -21,6 +30,7 @@ pub(super) struct CellState {
     pub cell: Cell,
     pub editor: Option<Entity<EditorView>>,
     pub area: OutputArea,
+    pub run: RunState,
     /// A Markdown cell's parsed text, shown while it is not edited.
     pub markdown: Vec<Block>,
     /// A Markdown cell open in its editor.
@@ -38,6 +48,7 @@ impl CellState {
             cell,
             editor: None,
             area,
+            run: RunState::Idle,
             markdown: Vec::new(),
             editing: false,
             shown: Vec::new(),
@@ -57,7 +68,6 @@ impl CellState {
     }
 
     /// The source as it is now (the editor's text while there is one).
-    #[cfg(test)]
     pub fn text(&self, cx: &App) -> String {
         match &self.editor {
             Some(editor) => editor.read(cx).state.text(),
@@ -125,14 +135,15 @@ impl CellState {
         dirty
     }
 
-    /// `[3]:` or `[ ]:` before a code cell.
+    /// `[3]:`, `[*]:` or `[ ]:` before a code cell.
     pub fn prompt(&self) -> String {
         if !self.is_code() {
             return String::new();
         }
-        match self.cell.execution_count {
-            Some(n) => format!("[{n}]:"),
-            None => "[ ]:".into(),
+        match (self.run, self.cell.execution_count) {
+            (RunState::Queued | RunState::Running, _) => "[*]:".into(),
+            (RunState::Idle, Some(n)) => format!("[{n}]:"),
+            (RunState::Idle, None) => "[ ]:".into(),
         }
     }
 }
@@ -203,6 +214,7 @@ impl NotebookView {
         let key = cell.key;
         let active = index == self.active;
         let prompt = cell.prompt();
+        let running = cell.run != RunState::Idle;
         let source: AnyElement = match editor {
             Some(editor) => div()
                 .w_full()
@@ -281,7 +293,11 @@ impl NotebookView {
                             .text_right()
                             .font_buffer(cx)
                             .text_size(px(12.))
-                            .text_color(colors.text_muted)
+                            .text_color(if running {
+                                colors.text_accent
+                            } else {
+                                colors.text_muted
+                            })
                             .child(prompt),
                     )
                     .child(div().flex_1().min_w_0().child(source)),
