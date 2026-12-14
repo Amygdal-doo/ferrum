@@ -7,6 +7,7 @@ mod ci;
 mod debug;
 mod diff_view;
 mod editor;
+mod extensions_page;
 mod file_icons;
 mod file_viewer;
 mod find_bar;

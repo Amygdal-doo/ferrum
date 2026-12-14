@@ -40,6 +40,9 @@ ferrumlogs-core.workspace = true
 
 
 [dev-dependencies]
+# Extension tarballs for the Extensions page tests.
+flate2.workspace = true
+tar.workspace = true
 # Headless GPUI test harness (TestAppContext); no window is shown.
 gpui = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true

@@ -14,6 +14,7 @@ mod dialogs;
 mod diff;
 mod drop;
 mod edit_preview;
+mod extensions;
 mod files;
 mod git;
 mod hierarchy;
@@ -134,6 +135,8 @@ pub struct Workspace {
     /// The Keyboard Shortcuts editor, while open.
     keymap_page: Option<Entity<crate::keymap_page::KeymapPage>>,
     keymap_subscription: Option<Subscription>,
+    extensions_page: Option<Entity<crate::extensions_page::ExtensionsPage>>,
+    extensions_subscription: Option<Subscription>,
     /// Zen mode, and what it hid (see `zen.rs`).
     zen: Option<zen::Zen>,
     /// Go to Symbol's preview, the workspace symbol search, the Outline.
@@ -251,6 +254,8 @@ impl Workspace {
             problems,
             keymap_page: None,
             keymap_subscription: None,
+            extensions_page: None,
+            extensions_subscription: None,
             zen: None,
             symbol_ui: symbols::SymbolUi::default(),
             vscode_home: None,
@@ -679,6 +684,9 @@ impl Render for Workspace {
                 )
             })
             .when_some(self.render_keymap_page(cx), |this, page| this.child(page))
+            .when_some(self.render_extensions_page(cx), |this, page| {
+                this.child(page)
+            })
             .when_some(self.search.as_ref(), |this, search| {
                 this.child(ferrum_ui::search::search_overlay(search))
             })

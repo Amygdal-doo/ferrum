@@ -19,6 +19,8 @@ ignore.workspace = true
 image = { workspace = true, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
 resvg = { workspace = true, features = ["text", "system-fonts"] }
 regex.workspace = true
+# Extension downloads (blocking, off the UI thread; rustls).
+reqwest = { workspace = true, features = ["rustls", "blocking"] }
 # `version` / `ferrum` requirements in extension manifests.
 semver.workspace = true
 ropey.workspace = true

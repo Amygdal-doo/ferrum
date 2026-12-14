@@ -11,6 +11,8 @@
 //! ([`ExtensionCommands`]).
 
 pub mod capabilities;
+pub mod index;
+pub mod install;
 pub mod manifest;
 pub mod store;
 
@@ -275,3 +277,5 @@ fn load_snippet_file(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_install;

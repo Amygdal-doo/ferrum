@@ -285,6 +285,26 @@ impl ExtensionStore {
         });
     }
 
+    /// Re-reads one installed folder (after an install or update); a dev
+    /// folder with the same id keeps precedence.
+    pub(super) fn reload_one(&mut self, dir: &Path) {
+        let id = dir.file_name().map(|n| n.to_string_lossy().to_string());
+        if self
+            .installed
+            .iter()
+            .any(|i| i.dev && Some(i.manifest.id.as_str()) == id.as_deref())
+        {
+            return;
+        }
+        self.add_folder(dir.to_path_buf(), false);
+        self.installed.sort_by(|a, b| {
+            a.manifest
+                .name
+                .to_lowercase()
+                .cmp(&b.manifest.name.to_lowercase())
+        });
+    }
+
     /// Every extension, by name.
     pub fn installed(&self) -> &[Installed] {
         &self.installed

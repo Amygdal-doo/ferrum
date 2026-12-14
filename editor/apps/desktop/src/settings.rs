@@ -44,6 +44,8 @@ pub struct Settings {
     pub commands: Vec<CommandInfo>,
     /// The built-in commands alone (what [`Settings::load`] was given).
     base_commands: Vec<CommandInfo>,
+    /// Installed extensions with their state (the Extensions page).
+    pub extensions: ExtensionStore,
     /// Commands of the active extensions (run by `Workspace::run_command`).
     pub extension_commands: ExtensionCommands,
     pub files: Option<UserFiles>,
@@ -158,6 +160,7 @@ impl Settings {
             snippets,
             commands,
             base_commands,
+            extensions,
             extension_commands: contributions.commands,
             files,
             problems,
