@@ -47,6 +47,8 @@ pub enum PickerKind {
     WorkspaceSymbols,
     /// Profiles to switch to, rename, delete or export, or VS Code's.
     Profiles,
+    /// Root folders of a multi-root workspace (to remove one).
+    Roots,
 }
 
 #[derive(Debug, Clone)]

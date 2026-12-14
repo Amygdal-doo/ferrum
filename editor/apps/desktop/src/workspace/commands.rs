@@ -270,6 +270,19 @@ pub(super) fn builtin_registry() -> CommandRegistry {
             w.run_profile_command(name, window, cx)
         });
     }
+    // Multi-root workspaces (see `roots.rs`)
+    r.register("workspace:open-workspace", |w, window, cx| {
+        w.open_workspace_dialog(window, cx)
+    });
+    r.register("workspace:save-workspace-as", |w, window, cx| {
+        w.save_workspace_dialog(window, cx)
+    });
+    r.register("workspace:add-folder", |w, window, cx| {
+        w.add_folder_dialog(window, cx)
+    });
+    r.register("workspace:remove-folder", |w, window, cx| {
+        w.remove_folder_picker(window, cx)
+    });
     r
 }
 

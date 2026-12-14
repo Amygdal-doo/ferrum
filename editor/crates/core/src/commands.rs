@@ -385,6 +385,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("profiles:export", W, &[]),
     ("profiles:import", W, &[]),
     ("profiles:import-from-vscode", W, &[]),
+    // Multi-root workspaces: several folders, saved as a .ferrum-workspace
+    ("workspace:open-workspace", W, &[]),
+    ("workspace:save-workspace-as", W, &[]),
+    ("workspace:add-folder", W, &[]),
+    ("workspace:remove-folder", W, &[]),
 ];
 
 pub struct Builtins;

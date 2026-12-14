@@ -1,12 +1,18 @@
 //! The tree view: the opened folder on the left, with expand / collapse,
 //! keyboard navigation and a context menu. File operations are emitted as
 //! [`TreeEvent`]s for the workspace to carry out (dialogs, Trash).
+//!
+//! A multi-root workspace shows a header row per root folder (its name and
+//! git branch) with the folder's entries under it; a single root renders
+//! without one.
 
 mod render;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use ferrumeditor_core::file_tree::{FileTree, VisibleEntry};
+use ferrumeditor_core::workspace_file::{self, WorkspaceRoot};
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, Pixels, Point, ScrollStrategy,
     UniformListScrollHandle, Window,
@@ -54,6 +60,8 @@ pub enum TreeEvent {
     RevealInFinder(PathBuf),
     /// Compare this file with the active one (side-by-side diff).
     CompareWithActive(PathBuf),
+    /// Remove this root folder from the workspace (its header's menu).
+    RemoveRoot(PathBuf),
 }
 
 /// A right-click menu open at `position` for `path`.
@@ -63,9 +71,37 @@ struct ContextMenuState {
     position: Point<Pixels>,
 }
 
-pub struct TreeView {
+/// One root folder of the tree.
+struct RootTree {
     tree: FileTree,
-    /// Flattened visible entries, rebuilt after every tree change.
+    /// Unique among the roots (see `workspace_file::labels`).
+    label: String,
+    branch: Option<String>,
+}
+
+impl RootTree {
+    fn new(root: PathBuf) -> Self {
+        let branch = branch_of(&root);
+        Self {
+            tree: FileTree::new(root),
+            label: String::new(),
+            branch,
+        }
+    }
+}
+
+fn branch_of(root: &Path) -> Option<String> {
+    ferrumeditor_core::git::repo_root(root)
+        .and_then(|repo| ferrumeditor_core::git::current_branch(&repo))
+}
+
+pub struct TreeView {
+    /// Never empty; the first is the workspace's main folder.
+    roots: Vec<RootTree>,
+    /// Root folders folded under their header (multi-root only).
+    collapsed_roots: HashSet<PathBuf>,
+    /// Flattened visible entries, rebuilt after every tree change. With
+    /// several roots each root's header is an entry for the root itself.
     entries: Vec<VisibleEntry>,
     selected: Option<PathBuf>,
     active_file: Option<PathBuf>,
@@ -83,40 +119,130 @@ impl Focusable for TreeView {
 }
 
 impl TreeView {
-    pub fn new(root: PathBuf, _window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let tree = FileTree::new(root);
-        let entries = tree.visible_entries();
-        Self {
-            tree,
-            entries,
+    /// A tree of one or more root folders.
+    pub fn with_roots(
+        roots: Vec<WorkspaceRoot>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut this = Self {
+            roots: Vec::new(),
+            collapsed_roots: HashSet::new(),
+            entries: Vec::new(),
             selected: None,
             active_file: None,
             focus_handle: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
             menu: None,
-        }
+        };
+        this.set_roots(roots, cx);
+        this
     }
 
+    /// The first root folder.
     pub fn root(&self) -> &Path {
-        self.tree.root()
+        self.roots[0].tree.root()
+    }
+
+    /// Every root folder, in order.
+    pub fn roots(&self) -> Vec<PathBuf> {
+        self.roots
+            .iter()
+            .map(|r| r.tree.root().to_path_buf())
+            .collect()
+    }
+
+    /// Whether headers are shown (more than one root).
+    fn multi(&self) -> bool {
+        self.roots.len() > 1
+    }
+
+    /// Whether `path` is a root shown as a header.
+    fn is_header(&self, path: &Path) -> bool {
+        self.multi() && self.roots.iter().any(|r| r.tree.root() == path)
+    }
+
+    /// Changes the root folders, keeping what was expanded in the ones
+    /// that stay. An empty list is ignored.
+    pub fn set_roots(&mut self, roots: Vec<WorkspaceRoot>, cx: &mut Context<Self>) {
+        if roots.is_empty() {
+            return;
+        }
+        let labels = workspace_file::labels(&roots);
+        let mut old = std::mem::take(&mut self.roots);
+        self.roots = roots
+            .iter()
+            .zip(labels)
+            .map(|(root, label)| {
+                let mut tree = match old.iter().position(|r| r.tree.root() == root.path) {
+                    Some(index) => old.swap_remove(index),
+                    None => RootTree::new(root.path.clone()),
+                };
+                tree.label = label;
+                tree
+            })
+            .collect();
+        let paths = self.roots();
+        self.collapsed_roots.retain(|p| paths.contains(p));
+        self.rebuild(cx);
+    }
+
+    /// The tree holding `path`: the innermost root containing it.
+    fn tree_for(&mut self, path: &Path) -> Option<&mut FileTree> {
+        self.roots
+            .iter_mut()
+            .map(|r| &mut r.tree)
+            .filter(|t| path.starts_with(t.root()))
+            .max_by_key(|t| t.root().components().count())
     }
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
-        self.entries = self.tree.visible_entries();
+        self.entries = if self.multi() {
+            let mut entries = Vec::new();
+            for root in &self.roots {
+                let path = root.tree.root().to_path_buf();
+                let expanded = !self.collapsed_roots.contains(&path);
+                entries.push(VisibleEntry {
+                    path,
+                    name: root.label.clone(),
+                    is_dir: true,
+                    depth: 0,
+                    expanded,
+                });
+                if expanded {
+                    entries.extend(root.tree.visible_entries().into_iter().map(|mut e| {
+                        e.depth += 1;
+                        e
+                    }));
+                }
+            }
+            entries
+        } else {
+            self.roots[0].tree.visible_entries()
+        };
         cx.notify();
     }
 
-    /// Re-reads every loaded folder (after changes on disk).
+    /// Re-reads every loaded folder (after changes on disk) and the roots'
+    /// branches.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.tree.refresh();
+        for root in &mut self.roots {
+            root.tree.refresh();
+            root.branch = branch_of(root.tree.root());
+        }
         self.rebuild(cx);
     }
 
     /// Expands the ancestors of `path`, selects it and scrolls to it.
     pub fn reveal(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
-        if !self.tree.reveal(path) {
+        let Some(tree) = self.tree_for(path) else {
+            return false;
+        };
+        if !tree.reveal(path) {
             return false;
         }
+        let root = tree.root().to_path_buf();
+        self.collapsed_roots.remove(&root);
         self.selected = Some(path.to_path_buf());
         self.rebuild(cx);
         self.scroll_to_selected();
@@ -144,7 +270,9 @@ impl TreeView {
             .map(|e| e.path.clone())
             .collect();
         for path in expanded.iter().rev() {
-            self.tree.collapse(path);
+            if let Some(tree) = self.tree_for(path) {
+                tree.collapse(path);
+            }
         }
         self.rebuild(cx);
     }
@@ -192,8 +320,15 @@ impl TreeView {
     fn activate(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.selected = Some(path.clone());
         self.menu = None;
-        if path.is_dir() {
-            self.tree.toggle(&path);
+        if self.is_header(&path) {
+            if !self.collapsed_roots.remove(&path) {
+                self.collapsed_roots.insert(path);
+            }
+            self.rebuild(cx);
+        } else if path.is_dir() {
+            if let Some(tree) = self.tree_for(&path) {
+                tree.toggle(&path);
+            }
             self.rebuild(cx);
         } else {
             cx.emit(TreeEvent::Open(path));
@@ -233,7 +368,7 @@ impl TreeView {
                 if let Some(index) = self.selected_index() {
                     let entry = self.entries[index].clone();
                     if entry.is_dir && !entry.expanded {
-                        self.tree.expand(&entry.path);
+                        self.set_expanded(&entry.path, true);
                         self.rebuild(cx);
                     } else if entry.is_dir {
                         let child = self
@@ -250,7 +385,7 @@ impl TreeView {
                 if let Some(index) = self.selected_index() {
                     let entry = self.entries[index].clone();
                     if entry.is_dir && entry.expanded {
-                        self.tree.collapse(&entry.path);
+                        self.set_expanded(&entry.path, false);
                         self.rebuild(cx);
                     } else if let Some(parent) = self.entries[..index]
                         .iter()
@@ -279,6 +414,23 @@ impl TreeView {
         }
         true
     }
+
+    /// Expands or collapses a folder (or a root's header).
+    fn set_expanded(&mut self, path: &Path, expanded: bool) {
+        if self.is_header(path) {
+            if expanded {
+                self.collapsed_roots.remove(path);
+            } else {
+                self.collapsed_roots.insert(path.to_path_buf());
+            }
+        } else if let Some(tree) = self.tree_for(path) {
+            if expanded {
+                tree.expand(path);
+            } else {
+                tree.collapse(path);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -302,5 +454,60 @@ impl TreeView {
 
     pub fn active_file(&self) -> Option<&Path> {
         self.active_file.as_deref()
+    }
+
+    /// (name, depth) of every visible row; headers read `# name (branch)`.
+    pub fn rows(&self) -> Vec<(String, usize)> {
+        self.entries
+            .iter()
+            .map(|e| {
+                let name = match self.roots.iter().find(|r| r.tree.root() == e.path) {
+                    Some(root) if self.multi() => match &root.branch {
+                        Some(branch) => format!("# {} ({branch})", root.label),
+                        None => format!("# {}", root.label),
+                    },
+                    _ => e.name.clone(),
+                };
+                (name, e.depth)
+            })
+            .collect()
+    }
+
+    /// Opens the context menu of `path` (as a right click would).
+    pub fn open_menu(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.selected = Some(path.to_path_buf());
+        self.menu = Some(ContextMenuState {
+            path: path.to_path_buf(),
+            position: Point::default(),
+        });
+        cx.notify();
+    }
+
+    /// The open context menu's entries (labels).
+    pub fn menu_labels(&self) -> Vec<&'static str> {
+        self.menu
+            .as_ref()
+            .map(|menu| {
+                self.menu_items(&menu.path)
+                    .into_iter()
+                    .map(|(_, label, _)| label)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Picks `label` in the open context menu.
+    pub fn click_menu(&mut self, label: &str, cx: &mut Context<Self>) {
+        let Some(menu) = self.menu.take() else {
+            return;
+        };
+        if let Some((_, _, event)) = self
+            .menu_items(&menu.path)
+            .into_iter()
+            .find(|(_, l, _)| *l == label)
+        {
+            cx.emit(event);
+        }
+        cx.notify();
     }
 }

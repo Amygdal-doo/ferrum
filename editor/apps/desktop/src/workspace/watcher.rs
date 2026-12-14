@@ -1,7 +1,7 @@
-//! File watching: the project folder (tree refresh, reload changed files
+//! File watching: every root folder (tree refresh, reload changed files
 //! and images, git branch), the folders of the active profile's settings
-//! files plus `themes/` and `icon-themes/` (applied live), and the
-//! project's `.ferrum/editor.toml` / `.vscode/settings.json`. Events
+//! files plus `themes/` and `icon-themes/` (applied live), and the roots'
+//! `.ferrum/editor.toml` / `.vscode/settings.json`. Events
 //! from `notify` are collected on a channel and drained on a timer.
 
 use std::path::PathBuf;
@@ -37,10 +37,15 @@ impl Workspace {
                 return;
             }
         };
-        if let Some(root) = &self.root
-            && let Err(error) = watcher.watch(root, RecursiveMode::Recursive)
-        {
-            eprintln!("ferrumeditor: cannot watch {}: {error}", root.display());
+        for root in self.root_paths() {
+            // A root inside another is watched with it.
+            let nested = self
+                .roots
+                .iter()
+                .any(|other| other.path != root && root.starts_with(&other.path));
+            if !nested && let Err(error) = watcher.watch(&root, RecursiveMode::Recursive) {
+                eprintln!("ferrumeditor: cannot watch {}: {error}", root.display());
+            }
         }
         for (dir, recursive) in cx.global::<Settings>().watched_dirs() {
             let mode = if recursive {
@@ -103,11 +108,17 @@ impl Workspace {
             for editor in self.all_editors() {
                 editor.update(cx, |e, cx| e.load_git_base(cx));
             }
+            // The roots' headers show their branches.
+            if self.roots.len() > 1
+                && let Some(tree) = self.tree.clone()
+            {
+                tree.update(cx, |tree, cx| tree.refresh(cx));
+            }
         }
-        if let Some(root) = self.root.clone()
-            && paths
-                .iter()
-                .any(|p| p.starts_with(&root) && !in_git(p) && !noisy(p))
+        let roots = self.root_paths();
+        if paths
+            .iter()
+            .any(|p| roots.iter().any(|root| p.starts_with(root)) && !in_git(p) && !noisy(p))
         {
             self.file_list = None;
             if let Some(tree) = self.tree.clone() {

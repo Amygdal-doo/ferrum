@@ -60,6 +60,10 @@ impl Workspace {
                 std::mem::take(&mut self.location_items),
                 "Go to definition…",
             ),
+            PickerKind::Roots => (
+                std::mem::take(&mut self.location_items),
+                "Remove which folder from the workspace?",
+            ),
             PickerKind::CodeActions => (
                 std::mem::take(&mut self.location_items),
                 "Pick a code action…",
@@ -280,6 +284,7 @@ impl Workspace {
             PickerKind::LocalHistory => self.open_snapshot_payload(&payload, window, cx),
             PickerKind::Tabs => self.activate_listed_tab(&payload, window, cx),
             PickerKind::Profiles => self.profile_payload(&payload, window, cx),
+            PickerKind::Roots => self.remove_root_payload(&payload, window, cx),
             PickerKind::Theme | PickerKind::IconTheme => {}
         }
     }

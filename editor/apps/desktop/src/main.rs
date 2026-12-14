@@ -64,6 +64,8 @@ mod tests_project;
 #[cfg(test)]
 mod tests_replace;
 #[cfg(test)]
+mod tests_roots;
+#[cfg(test)]
 mod tests_symbols;
 #[cfg(test)]
 mod tests_tabs;

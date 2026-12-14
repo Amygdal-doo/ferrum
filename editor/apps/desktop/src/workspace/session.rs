@@ -1,5 +1,6 @@
-//! Session save / restore: the open folder, pane layout, tabs, cursor and
-//! scroll positions (`~/.ferrum/editor/session.json`). Hot exit adds the
+//! Session save / restore: the open folder (or root folders and workspace
+//! file), pane layout, tabs, cursor and scroll positions
+//! (`~/.ferrum/editor/session.json`). Hot exit adds the
 //! unsaved buffers, as backup files the tabs refer to.
 
 use std::collections::HashMap;
@@ -153,9 +154,13 @@ impl Workspace {
                 tools
             },
             profile: Self::session_profile(cx),
-            // One root until the window can hold several.
-            workspace_file: None,
-            roots: Vec::new(),
+            workspace_file: self.workspace_file.clone(),
+            // One folder is `folder` alone, as before multi-root.
+            roots: if self.roots.len() > 1 {
+                self.root_paths()
+            } else {
+                Vec::new()
+            },
         };
         if let Err(error) = session::save(&path, &session) {
             eprintln!("ferrumeditor: could not save the session: {error}");
@@ -203,9 +208,7 @@ impl Workspace {
         }
         self.tools.saved = saved.tools.clone();
         self.load_tool_layout(cx);
-        if let Some(folder) = saved.folder.clone().filter(|f| f.is_dir()) {
-            self.set_root(folder, window, cx);
-        }
+        self.restore_roots(&saved, window, cx);
         self.tree_visible = saved.tree_visible;
         self.tree_width = px(saved.tree_width.clamp(140., 600.));
         self.panes.clear();
@@ -225,6 +228,41 @@ impl Workspace {
         self.focus_active(window, cx);
         cx.notify();
         true
+    }
+
+    /// The session's folders: its workspace file (with the folders the
+    /// session had, which may differ from a `.code-workspace` we don't
+    /// rewrite), else its root folders, else its one folder.
+    fn restore_roots(&mut self, saved: &Session, window: &mut Window, cx: &mut Context<Self>) {
+        let existing: Vec<PathBuf> = saved.roots.iter().filter(|r| r.is_dir()).cloned().collect();
+        if let Some(file) = saved.workspace_file.as_deref().filter(|f| f.is_file())
+            && self.open_workspace_file(file, window, cx)
+        {
+            if !existing.is_empty() && existing != self.root_paths() {
+                let named = self.roots.clone();
+                let roots = existing
+                    .into_iter()
+                    .map(|path| {
+                        named
+                            .iter()
+                            .find(|r| r.path == path)
+                            .cloned()
+                            .unwrap_or_else(|| super::Root::new(path))
+                    })
+                    .collect();
+                self.set_roots(roots, window, cx);
+            }
+            return;
+        }
+        if existing.len() > 1 {
+            self.set_roots(
+                existing.into_iter().map(super::Root::new).collect(),
+                window,
+                cx,
+            );
+        } else if let Some(folder) = saved.folder.clone().filter(|f| f.is_dir()) {
+            self.set_root(folder, window, cx);
+        }
     }
 
     fn restore_node(

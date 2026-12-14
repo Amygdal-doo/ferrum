@@ -1,4 +1,7 @@
-//! Rendering of the tree view: header, entry list and context menu.
+//! Rendering of the tree view: header, entry list (with a header row per
+//! root folder in a multi-root workspace) and context menu.
+
+use std::path::Path;
 
 use ferrum_ui::components::{Clickable, Icon, IconName, IconSize};
 use ferrum_ui::prelude::*;
@@ -87,6 +90,15 @@ impl TreeView {
                 } else {
                     div().w(px(12.)).into_any_element()
                 };
+                let header = self.is_header(&entry.path);
+                let branch = header
+                    .then(|| {
+                        self.roots
+                            .iter()
+                            .find(|r| r.tree.root() == entry.path)
+                            .and_then(|r| r.branch.clone())
+                    })
+                    .flatten();
                 let click_path = entry.path.clone();
                 let menu_path = entry.path.clone();
                 // Dropped on a folder: into it; on a file: beside it.
@@ -115,9 +127,17 @@ impl TreeView {
                                 div().when(active, |this| this.text_color(accent)).child(
                                     Label::new(entry.name.clone())
                                         .size(LabelSize::Small)
+                                        .when(header, |l| l.weight(gpui::FontWeight::SEMIBOLD))
                                         .when(active, |l| l.color(Color::Accent)),
                                 ),
-                            ),
+                            )
+                            .when_some(branch, |this, branch| {
+                                this.child(
+                                    Label::new(branch)
+                                        .size(LabelSize::XSmall)
+                                        .color(Color::Muted),
+                                )
+                            }),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.focus(window, cx);
@@ -134,10 +154,13 @@ impl TreeView {
                             cx.notify();
                         },
                     ));
+                // A root folder's header is not moved around.
                 div()
                     .id(("tree-drag", index))
                     .debug_selector(move || format!("tree-entry-{index}"))
-                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                    .when(!header, |this| {
+                        this.on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                    })
                     .drag_over::<DraggedEntry>(|style, _, _, cx| {
                         style.bg(cx.theme().colors().drop_target_background)
                     })
@@ -154,20 +177,76 @@ impl TreeView {
             .collect()
     }
 
-    fn render_menu(&self, menu: &ContextMenuState, cx: &mut Context<Self>) -> impl IntoElement {
-        let (border, surface) = {
-            let colors = cx.theme().colors();
-            (colors.border, colors.elevated_surface_background)
-        };
-        let path = menu.path.clone();
+    /// The context menu's entries for `path`: (id, label, event). A root
+    /// folder's header offers removing it from the workspace instead of
+    /// renaming, trashing or comparing it.
+    pub(super) fn menu_items(&self, path: &Path) -> Vec<(&'static str, &'static str, TreeEvent)> {
+        let path = path.to_path_buf();
         let dir = if path.is_dir() {
             path.clone()
         } else {
             path.parent()
                 .map_or_else(|| self.root().to_path_buf(), |p| p.to_path_buf())
         };
-        let entry =
-            |id: &'static str, label: &'static str, event: TreeEvent, cx: &mut Context<Self>| {
+        let mut items = vec![
+            (
+                "tree-menu-new-file",
+                "New File",
+                TreeEvent::NewFile { dir: dir.clone() },
+            ),
+            (
+                "tree-menu-new-folder",
+                "New Folder",
+                TreeEvent::NewFolder { dir },
+            ),
+        ];
+        if self.is_header(&path) {
+            items.push((
+                "tree-menu-reveal",
+                REVEAL_LABEL,
+                TreeEvent::RevealInFinder(path.clone()),
+            ));
+            items.push((
+                "tree-menu-remove-root",
+                "Remove Folder from Workspace",
+                TreeEvent::RemoveRoot(path),
+            ));
+            return items;
+        }
+        items.extend([
+            (
+                "tree-menu-rename",
+                "Rename",
+                TreeEvent::Rename(path.clone()),
+            ),
+            (
+                "tree-menu-delete",
+                "Move to Trash",
+                TreeEvent::Delete(path.clone()),
+            ),
+            (
+                "tree-menu-compare",
+                "Compare with Active File",
+                TreeEvent::CompareWithActive(path.clone()),
+            ),
+            (
+                "tree-menu-reveal",
+                REVEAL_LABEL,
+                TreeEvent::RevealInFinder(path),
+            ),
+        ]);
+        items
+    }
+
+    fn render_menu(&self, menu: &ContextMenuState, cx: &mut Context<Self>) -> impl IntoElement {
+        let (border, surface) = {
+            let colors = cx.theme().colors();
+            (colors.border, colors.elevated_surface_background)
+        };
+        let items: Vec<_> = self
+            .menu_items(&menu.path)
+            .into_iter()
+            .map(|(id, label, event)| {
                 ListItem::new(id)
                     .child(Label::new(label).size(LabelSize::Small))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -175,45 +254,8 @@ impl TreeView {
                         cx.emit(event.clone());
                         cx.notify();
                     }))
-            };
-        let items = [
-            entry(
-                "tree-menu-new-file",
-                "New File",
-                TreeEvent::NewFile { dir: dir.clone() },
-                cx,
-            ),
-            entry(
-                "tree-menu-new-folder",
-                "New Folder",
-                TreeEvent::NewFolder { dir },
-                cx,
-            ),
-            entry(
-                "tree-menu-rename",
-                "Rename",
-                TreeEvent::Rename(path.clone()),
-                cx,
-            ),
-            entry(
-                "tree-menu-delete",
-                "Move to Trash",
-                TreeEvent::Delete(path.clone()),
-                cx,
-            ),
-            entry(
-                "tree-menu-compare",
-                "Compare with Active File",
-                TreeEvent::CompareWithActive(path.clone()),
-                cx,
-            ),
-            entry(
-                "tree-menu-reveal",
-                REVEAL_LABEL,
-                TreeEvent::RevealInFinder(path),
-                cx,
-            ),
-        ];
+            })
+            .collect();
         deferred(
             anchored()
                 .position(point(menu.position.x, menu.position.y))
