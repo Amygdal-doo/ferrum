@@ -1,5 +1,6 @@
 //! Search Everywhere (Shift twice) and Find in files (⌘⇧F) in the shared
-//! search modal: files, commands, settings and text across the project.
+//! search modal: files, commands, settings and text across the project
+//! (every root folder of a multi-root workspace, labelled by root).
 //! Find in files' Semantic toggle ranks chunks of the codebase index
 //! (`ferrumagent_index`) instead, the index the agent's `codebase_search`
 //! uses; file changes keep it current.
@@ -14,7 +15,8 @@ use ferrum_ui::search::{
 };
 use ferrumeditor_core::find::SearchQuery;
 use ferrumeditor_core::keymap::display_keys;
-use ferrumeditor_core::project_search::{SearchLimits, search_project_where};
+use ferrumeditor_core::project_search::{SearchLimits, search_roots};
+use ferrumeditor_core::workspace_file::WorkspaceRoot;
 
 use super::Workspace;
 use crate::settings::Settings;
@@ -47,7 +49,7 @@ impl Workspace {
             items = self.search_file_items();
             items.extend(self.search_command_items(cx));
         }
-        let searcher = self.root.clone().map(project_searcher);
+        let searcher = (!self.roots.is_empty()).then(|| project_searcher(self.roots.clone()));
         if mode == SearchMode::FindInFiles && searcher.is_none() {
             self.info("Open a folder first (⌘⇧O)", cx);
             return;
@@ -89,19 +91,22 @@ impl Workspace {
     }
 
     fn search_file_items(&self) -> Vec<SearchItem> {
-        let (Some(root), Some(files)) = (self.root.clone(), self.file_list.clone()) else {
+        let Some(files) = self.file_list.clone() else {
             return Vec::new();
         };
         files
             .iter()
-            .map(|rel| {
-                let label = rel.to_string_lossy().to_string();
-                SearchItem::new(
+            .map(|file| {
+                let item = SearchItem::new(
                     SearchCategory::Items,
-                    label,
-                    root.join(rel).to_string_lossy().to_string(),
+                    file.relative.clone(),
+                    file.path.to_string_lossy().to_string(),
                 )
-                .icon(IconName::File)
+                .icon(IconName::File);
+                match &file.root {
+                    Some(root) => item.detail(root.clone()),
+                    None => item,
+                }
             })
             .collect()
     }
@@ -182,8 +187,9 @@ impl Workspace {
     }
 }
 
-/// Text search over the project's files (respecting `.gitignore`).
-fn project_searcher(root: PathBuf) -> TextSearcher {
+/// Text search over the roots' files (respecting `.gitignore`); with
+/// several roots each file reads `root/path`.
+fn project_searcher(roots: Vec<WorkspaceRoot>) -> TextSearcher {
     Arc::new(move |query, cancel, limit| {
         let matcher = TextMatcher::new(query)?;
         let search = SearchQuery {
@@ -197,16 +203,34 @@ fn project_searcher(root: PathBuf) -> TextSearcher {
             ..SearchLimits::default()
         };
         let allow = |rel: &std::path::Path| matcher.allows(&rel.to_string_lossy());
-        let result = search_project_where(&root, &search, &limits, cancel, &allow)
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let found = search_roots(
+            &roots,
+            &search,
+            &limits,
+            cancel,
+            &allow,
+            &Default::default(),
+        )
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let multi = roots.len() > 1;
         let mut hits = Vec::new();
-        for file in result.files {
-            let label = file
+        let files = found.into_iter().flat_map(|r| {
+            let (root, label) = (r.root, r.label);
+            let files = r.result.files.into_iter();
+            files.map(move |file| (root.clone(), label.clone(), file))
+        });
+        for (root, root_label, file) in files {
+            let relative = file
                 .path
                 .strip_prefix(&root)
                 .unwrap_or(&file.path)
                 .to_string_lossy()
                 .to_string();
+            let label = if multi {
+                format!("{root_label}/{relative}")
+            } else {
+                relative
+            };
             let source = file.path.to_string_lossy().to_string();
             for m in file.matches {
                 hits.push(TextHit {
@@ -266,6 +290,31 @@ pub(crate) fn semantic_searcher(root: PathBuf) -> TextSearcher {
 
 #[cfg(test)]
 impl Workspace {
+    /// What Find in files (text) lists for `text`: (where, line text).
+    pub fn text_search(&self, text: &str) -> anyhow::Result<Vec<(String, String)>> {
+        let query = ferrum_ui::search::TextQuery {
+            text: text.into(),
+            ..Default::default()
+        };
+        let hits = project_searcher(self.roots.clone())(
+            &query,
+            &std::sync::atomic::AtomicBool::new(false),
+            100,
+        )?;
+        Ok(hits
+            .into_iter()
+            .map(|h| (h.source_label.to_string(), h.preview.to_string()))
+            .collect())
+    }
+
+    /// The Search Everywhere file items: (title, detail).
+    pub fn search_files(&self) -> Vec<(String, String)> {
+        self.search_file_items()
+            .into_iter()
+            .map(|i| (i.title.to_string(), i.detail.to_string()))
+            .collect()
+    }
+
     /// What Find in files' Semantic toggle lists for `text` (and `mask`).
     pub fn semantic_search(&self, text: &str, mask: &str) -> anyhow::Result<Vec<TextHit>> {
         let root = self

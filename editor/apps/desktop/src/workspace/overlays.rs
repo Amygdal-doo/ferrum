@@ -1,6 +1,7 @@
 //! Pickers (command palette, file finder, go to line, theme selectors), the find bar,
 //! find in files, and the Markdown preview toggle.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ferrum_ui::prelude::*;
@@ -8,6 +9,7 @@ use ferrumeditor_core::file_tree::list_project_files;
 use ferrumeditor_core::keymap::display_keys;
 use ferrumeditor_core::language::Language;
 use ferrumeditor_core::session::SplitAxis;
+use ferrumeditor_core::workspace_file::{self, WorkspaceRoot};
 
 use super::{PaneItem, Workspace};
 use crate::find_bar::FindBarEvent;
@@ -18,6 +20,46 @@ use crate::settings::{MAC, Settings};
 
 /// Most files listed by the fuzzy finder.
 const FILE_LIMIT: usize = 100_000;
+
+/// A project file for the file finder and Search Everywhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ListedFile {
+    pub path: PathBuf,
+    /// Relative to its root.
+    pub relative: String,
+    /// Its root's label, with several roots.
+    pub root: Option<String>,
+}
+
+/// The files of every root, in root order, `limit` in all. A file inside
+/// a root nested in another is listed under the inner one only.
+pub(crate) fn list_root_files(roots: &[WorkspaceRoot], limit: usize) -> Vec<ListedFile> {
+    let labels = workspace_file::labels(roots);
+    let multi = roots.len() > 1;
+    let mut out = Vec::new();
+    for (root, label) in roots.iter().zip(labels) {
+        let inner: Vec<&PathBuf> = roots
+            .iter()
+            .map(|r| &r.path)
+            .filter(|p| **p != root.path && p.starts_with(&root.path))
+            .collect();
+        for relative in list_project_files(&root.path, limit.saturating_sub(out.len())) {
+            let path = root.path.join(&relative);
+            if inner.iter().any(|i| path.starts_with(i)) {
+                continue;
+            }
+            out.push(ListedFile {
+                path,
+                relative: relative.to_string_lossy().to_string(),
+                root: multi.then(|| label.clone()),
+            });
+        }
+        if out.len() >= limit {
+            break;
+        }
+    }
+    out
+}
 
 impl Workspace {
     pub(super) fn toggle_picker(
@@ -59,6 +101,10 @@ impl Workspace {
             PickerKind::Locations => (
                 std::mem::take(&mut self.location_items),
                 "Go to definition…",
+            ),
+            PickerKind::Roots => (
+                std::mem::take(&mut self.location_items),
+                "Remove which folder from the workspace?",
             ),
             PickerKind::CodeActions => (
                 std::mem::take(&mut self.location_items),
@@ -147,13 +193,14 @@ impl Workspace {
     /// Walks the project on a background thread; the open file finder
     /// picks the list up when it arrives.
     pub(super) fn load_file_list(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        if self.roots.is_empty() {
             return;
-        };
+        }
+        let roots = self.roots.clone();
         self.file_list_task = Some(cx.spawn(async move |this, cx| {
             let list = cx
                 .background_executor()
-                .spawn(async move { list_project_files(&root, FILE_LIMIT) })
+                .spawn(async move { list_root_files(&roots, FILE_LIMIT) })
                 .await;
             this.update(cx, |this, cx| {
                 this.file_list = Some(Arc::new(list));
@@ -171,23 +218,22 @@ impl Workspace {
 
     fn file_items(&self, cx: &App) -> Vec<PickerItem> {
         let mut items = Vec::new();
-        if let (Some(root), Some(files)) = (self.root.clone(), self.file_list.clone()) {
-            items.extend(files.iter().map(|rel| {
-                let label = rel.to_string_lossy().to_string();
-                let path = root.join(rel);
-                let mut item =
-                    PickerItem::new(label, SharedString::default(), path.to_string_lossy());
-                item.icon = Some(path);
+        if let Some(files) = self.file_list.clone() {
+            // With several roots each file says which it is in.
+            items.extend(files.iter().map(|file| {
+                let mut item = PickerItem::new(
+                    file.relative.clone(),
+                    file.root.clone().unwrap_or_default(),
+                    file.path.to_string_lossy(),
+                );
+                item.icon = Some(file.path.clone());
                 item
             }));
         }
         // Open files outside the project are findable too.
         for editor in self.all_editors() {
             if let Some(path) = editor.read(cx).path.clone()
-                && self
-                    .root
-                    .as_deref()
-                    .is_none_or(|root| !path.starts_with(root))
+                && self.root_of(&path).is_none()
             {
                 let mut item = PickerItem::new(
                     path.to_string_lossy().to_string(),
@@ -280,6 +326,7 @@ impl Workspace {
             PickerKind::LocalHistory => self.open_snapshot_payload(&payload, window, cx),
             PickerKind::Tabs => self.activate_listed_tab(&payload, window, cx),
             PickerKind::Profiles => self.profile_payload(&payload, window, cx),
+            PickerKind::Roots => self.remove_root_payload(&payload, window, cx),
             PickerKind::Theme | PickerKind::IconTheme => {}
         }
     }

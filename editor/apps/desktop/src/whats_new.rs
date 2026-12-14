@@ -10,6 +10,10 @@ pub const RELEASES: &[Release] = &[
         date: "Dec 14",
         highlights: &[
             Highlight::new(
+                "Multi-root workspaces",
+                "Open several folders in one window: File › Add Folder to Workspace… adds one, the tree shows each under a header with its git branch, and quick open, find in files, tasks, git and language servers work across them all. Save Workspace As… keeps them in a .ferrum-workspace file; VS Code's .code-workspace files open too, from File › Open Workspace… or the command line.",
+            ),
+            Highlight::new(
                 "Run notebook cells",
                 "Notebooks run on a Jupyter kernel (the one the notebook names, or pick one): Shift-Enter runs a cell and moves on, ⌘Enter runs it in place, and the toolbar has Run All, Interrupt, Restart and Clear Outputs with the kernel's state. Outputs are saved with the notebook.",
             ),

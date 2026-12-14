@@ -47,6 +47,8 @@ pub enum PickerKind {
     WorkspaceSymbols,
     /// Profiles to switch to, rename, delete or export, or VS Code's.
     Profiles,
+    /// Root folders of a multi-root workspace (to remove one).
+    Roots,
 }
 
 #[derive(Debug, Clone)]
@@ -180,6 +182,16 @@ impl Picker {
             .iter()
             .filter_map(|(index, _)| self.items.get(*index))
             .map(|item| item.label.to_string())
+            .collect()
+    }
+
+    /// (label, detail) of the listed items.
+    #[cfg(test)]
+    pub fn labels_and_details(&self) -> Vec<(String, String)> {
+        self.matches
+            .iter()
+            .filter_map(|(index, _)| self.items.get(*index))
+            .map(|item| (item.label.to_string(), item.detail.to_string()))
             .collect()
     }
 

@@ -1,7 +1,8 @@
 //! The open project's own settings: `.ferrum/editor.toml` (or the
-//! matching keys of `.vscode/settings.json`) read when the folder opens and
-//! whenever either file changes, applied to the open editors; and
-//! *Application: Open Project Config*.
+//! matching keys of `.vscode/settings.json`) of every root folder, over the
+//! workspace file's settings, read when the folders open and whenever one
+//! of those files changes, applied to the open editors; and *Application:
+//! Open Project Config*.
 
 use std::path::Path;
 
@@ -12,12 +13,16 @@ use super::Workspace;
 use crate::settings::Settings;
 
 impl Workspace {
-    /// Re-reads the project's settings and applies them to open editors.
+    /// Re-reads the roots' settings and applies them to open editors.
     pub(crate) fn load_project_settings(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        if self.roots.is_empty() {
             return;
-        };
-        let warnings = cx.global_mut::<Settings>().load_project(&root);
+        }
+        let mut warnings = Vec::new();
+        for root in self.root_paths() {
+            let settings = cx.global_mut::<Settings>();
+            warnings.extend(settings.load_project_with(&root, &self.workspace_settings));
+        }
         for editor in self.all_editors() {
             editor.update(cx, |e, cx| e.apply_settings(cx));
         }
@@ -33,20 +38,23 @@ impl Workspace {
     }
 
     /// Whether a changed path is (or creates / removes) one of the
-    /// project's settings files.
+    /// roots' settings files.
     pub(super) fn is_project_settings_path(&self, path: &Path) -> bool {
-        let Some(root) = &self.root else {
-            return false;
-        };
-        [PROJECT_FILE, VSCODE_FILE, ".ferrum", ".vscode"]
-            .iter()
-            .any(|relative| path == root.join(relative))
+        self.roots.iter().any(|root| {
+            [PROJECT_FILE, VSCODE_FILE, ".ferrum", ".vscode"]
+                .iter()
+                .any(|relative| path == root.path.join(relative))
+        })
     }
 
-    /// Opens `.ferrum/editor.toml`, creating it (documented, with the
-    /// values `.vscode/settings.json` gave the project) when missing.
+    /// Opens `.ferrum/editor.toml` of the active file's root (else the
+    /// first), creating it (documented, with the values
+    /// `.vscode/settings.json` gave the project) when missing.
     pub(super) fn open_project_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let active_root = self
+            .active_path(cx)
+            .and_then(|path| self.root_of(&path).map(Path::to_path_buf));
+        let Some(root) = active_root.or_else(|| self.root.clone()) else {
             self.info(
                 "Open a folder first: project settings live in its .ferrum/editor.toml",
                 cx,

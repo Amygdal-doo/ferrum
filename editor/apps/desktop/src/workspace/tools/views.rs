@@ -25,8 +25,7 @@ impl Workspace {
         match kind {
             ToolKind::Git => {
                 if self.tools.git.is_none() {
-                    let git =
-                        GitView::new(self.root.clone(), GitViewOptions::embedded(), window, cx);
+                    let git = GitView::new(self.git_repo(), GitViewOptions::embedded(), window, cx);
                     let sub = cx.subscribe_in(&git, window, Self::on_git_view_event);
                     self.tools.subscriptions.push(sub);
                     self.tools.git = Some(git);

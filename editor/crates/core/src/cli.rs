@@ -10,6 +10,7 @@ Usage:
 
 Paths may be files or folders. A folder opens in the tree view; files open
 in tabs, optionally at a 1-based line and column (e.g. src/main.rs:42:7).
+A .ferrum-workspace or .code-workspace file opens all its folders.
 With no paths, the last session is restored.
 
 While FerrumIDE runs, the paths open in it instead of a new process: in
