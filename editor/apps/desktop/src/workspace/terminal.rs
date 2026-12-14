@@ -34,6 +34,9 @@ impl Workspace {
 
     /// Launches FerrumTerm in the project folder, if installed.
     pub(super) fn open_in_ferrumterm(&mut self, cx: &mut Context<Self>) {
+        if !self.local_only("Open in FerrumTerm", cx) {
+            return;
+        }
         let dir = self
             .root
             .clone()

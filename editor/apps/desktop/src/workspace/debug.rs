@@ -107,6 +107,10 @@ impl Workspace {
     }
 
     pub(super) fn debug_items(&mut self, cx: &mut Context<Self>) -> Option<Vec<PickerItem>> {
+        // Debug adapters run on this machine.
+        if !self.local_only("Debugging", cx) {
+            return None;
+        }
         if self.root.is_some() && !self.require_trust("Debugging (launch.json, build steps)", cx) {
             return None;
         }
@@ -155,7 +159,9 @@ impl Workspace {
         let Some(root) = self.root.clone() else {
             return;
         };
-        if !self.require_trust("Debugging (launch.json, build steps)", cx) {
+        if !self.local_only("Debugging", cx)
+            || !self.require_trust("Debugging (launch.json, build steps)", cx)
+        {
             return;
         }
         self.show_debug_pane(cx);
