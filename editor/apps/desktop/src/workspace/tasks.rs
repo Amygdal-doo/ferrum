@@ -3,9 +3,12 @@
 //! errors and warnings shown as problems. Nothing is detected or run in a
 //! folder that isn't trusted (see `trust.rs`). With several root folders
 //! every root's tasks are listed (`api: cargo build`), each run in its
-//! own root.
+//! own root. Tasks are found through the workspace's host; on another
+//! machine they run there as a process (terminals are local until remote
+//! terminals land), their output collected for problems.
 
 use ferrum_ui::prelude::*;
+use ferrumeditor_core::host::{ProcessSpec, StdioMode};
 use ferrumeditor_core::lsp::Severity;
 use ferrumeditor_core::tasks::{self, Task, TaskGroup};
 
@@ -19,7 +22,7 @@ impl Workspace {
         if self.trust.untrusted {
             return Vec::new();
         }
-        tasks::detect_all(&self.roots)
+        tasks::detect_all_with(self.host.fs(), &self.roots)
     }
 
     pub(super) fn task_items(&self) -> Vec<PickerItem> {
@@ -104,10 +107,42 @@ impl Workspace {
                 return;
             }
         }
-        self.run_task_in_terminal(&task.label, &task.command, &task.cwd, window, cx);
+        if self.host.id().is_local() {
+            self.run_task_in_terminal(&task.label, &task.command, &task.cwd, window, cx);
+        } else {
+            self.run_task_on_host(&task, cx);
+        }
         self.info(format!("Running {}", task.label), cx);
         self.last_task = Some(task);
         cx.notify();
+    }
+
+    /// Runs `task` with `/bin/sh` on the workspace's (remote) host in the
+    /// background, then reports it like a terminal task.
+    fn run_task_on_host(&mut self, task: &Task, cx: &mut Context<Self>) {
+        let host = self.host.clone();
+        let spec = ProcessSpec::new("/bin/sh")
+            .args(["-c", &task.command])
+            .cwd(&task.cwd)
+            .stdin(StdioMode::Null);
+        let (label, cwd) = (task.label.clone(), task.cwd.clone());
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { host.output(&spec) })
+                .await;
+            this.update(cx, |this, cx| match result {
+                Ok(output) => {
+                    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+                    text.push_str(&String::from_utf8_lossy(&output.stderr));
+                    let code = output.status.code.unwrap_or(-1);
+                    this.on_task_finished(&label, &cwd, code, &text, cx);
+                }
+                Err(error) => this.error(format!("Could not run {label}: {error}"), cx),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// A task ended: its problems replace the previous run's, and a notice
