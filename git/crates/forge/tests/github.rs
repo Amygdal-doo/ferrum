@@ -6,8 +6,8 @@ use common::Fixtures;
 use ferrumgit_domain::{RepoForge, Secret};
 use ferrumgit_forge::{
     Api, CheckState, DiffSide, Forge, ForgeError, MergeMethod, NewLineComment, NewPullRequest,
-    PrDetail, PrFilter, RateLimits, ReviewDecision, ReviewEvent, ReviewState, TimelineKind, client,
-    resolve,
+    NewReview, PrDetail, PrFilter, PrQuery, PrState, PrStateFilter, PullRequest, RateLimits,
+    ReviewDecision, ReviewEvent, ReviewState, TimelineKind, client, resolve,
 };
 use std::sync::Arc;
 
@@ -343,6 +343,7 @@ fn comments_on_lines_and_replies_in_threads() {
         old_line: Some(9),
         new_line: None,
         body: "Keep this?".into(),
+        ..NewLineComment::default()
     };
     run(gh.line_comment(&detail, &removed)).expect("line comment");
     let body: serde_json::Value = serde_json::from_str(
@@ -467,4 +468,137 @@ fn creates_comments_reviews_and_merges() {
         merge,
         serde_json::json!({"merge_method": "squash", "sha": "abc"})
     );
+}
+
+/// Low rate limit: lists skip per-PR status lookups, so only the list is replayed.
+const LOW: &[(&str, &str)] = &[("x-ratelimit-remaining", "12")];
+
+#[test]
+fn lists_closed_and_merged_pages_with_the_link_header() {
+    let closed =
+        "GET /repos/acme/widgets/pulls?state=closed&sort=updated&direction=desc&per_page=50&page=2";
+    let link = "<https://api.github.com/repositories/1/pulls?state=closed&per_page=50&page=3>; rel=\"next\", <https://api.github.com/repositories/1/pulls?state=closed&per_page=50&page=4>; rel=\"last\"";
+    let mut headers = LOW.to_vec();
+    headers.push(("link", link));
+    let fx = Arc::new(
+        Fixtures::new(BASE, "github")
+            .on_status("GET /user", 200, LOW, "user.json")
+            .on_status(closed, 200, &headers, "pulls_closed_page2.json")
+            .on_status(
+                "GET /repos/acme/widgets/pulls?state=all&sort=updated&direction=desc&per_page=50",
+                200,
+                LOW,
+                "pulls_closed_page2.json",
+            ),
+    );
+    let gh = forge(fx.clone(), Arc::default());
+    let page = |state, filter| PrQuery {
+        filter,
+        state,
+        page: 2,
+    };
+    // GitHub lists merged and closed together; `merged_at` tells them apart.
+    let merged = run(gh.list_page(&page(PrStateFilter::Merged, PrFilter::All))).expect("merged");
+    assert_eq!(merged.prs.iter().map(|p| p.number).collect::<Vec<_>>(), [5]);
+    assert_eq!(merged.prs[0].state, PrState::Merged);
+    assert_eq!(merged.next_page, Some(3));
+    let closed_only =
+        run(gh.list_page(&page(PrStateFilter::Closed, PrFilter::All))).expect("closed");
+    assert_eq!(
+        closed_only.prs.iter().map(|p| p.number).collect::<Vec<_>>(),
+        [4]
+    );
+    assert_eq!(closed_only.prs[0].state, PrState::Closed);
+    assert!(closed_only.prs[0].draft);
+    // Combined with "Mine": only octocat's.
+    let mine = run(gh.list_page(&page(PrStateFilter::Closed, PrFilter::Mine))).expect("mine");
+    assert!(mine.prs.is_empty(), "octocat's closed PR was merged");
+    // The first page asks without `page=`; no Link header means the last page.
+    let all = run(gh.list_page(&PrQuery {
+        state: PrStateFilter::All,
+        ..PrQuery::default()
+    }))
+    .expect("all");
+    assert_eq!(all.prs.len(), 2);
+    assert_eq!(all.next_page, None);
+    assert!(all.status_skipped);
+}
+
+fn detail_12() -> PrDetail {
+    PrDetail {
+        pr: PullRequest {
+            number: 12,
+            head_sha: "1".repeat(40),
+            ..PullRequest::default()
+        },
+        ..PrDetail::default()
+    }
+}
+
+#[test]
+fn submits_a_batched_review_with_line_and_range_comments() {
+    let fx = Arc::new(Fixtures::new(BASE, "github").on(
+        "POST /repos/acme/widgets/pulls/12/reviews",
+        "review_created.json",
+    ));
+    let gh = forge(fx.clone(), Arc::default());
+    let review = NewReview {
+        event: ReviewEvent::RequestChanges,
+        body: "Two things to fix.".into(),
+        comments: vec![
+            NewLineComment {
+                path: "src/form.rs".into(),
+                new_line: Some(14),
+                body: "Off by one?".into(),
+                ..NewLineComment::default()
+            },
+            // A range on the new side.
+            NewLineComment {
+                path: "src/form.rs".into(),
+                old_line: Some(20),
+                new_line: Some(22),
+                start_old_line: Some(16),
+                start_new_line: Some(18),
+                body: "```suggestion\nlet x = 1;\n```".into(),
+            },
+            // A removed line (left side).
+            NewLineComment {
+                path: "src/old.rs".into(),
+                old_line: Some(3),
+                body: "Why remove this?".into(),
+                ..NewLineComment::default()
+            },
+        ],
+    };
+    run(gh.submit_review(&detail_12(), &review)).expect("submit");
+    let sent = fx.sent();
+    assert_eq!(sent.len(), 1, "one request for the whole review");
+    let body: serde_json::Value =
+        serde_json::from_str(sent[0].body.as_deref().expect("body")).expect("json");
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "commit_id": "1".repeat(40),
+            "event": "REQUEST_CHANGES",
+            "body": "Two things to fix.",
+            "comments": [
+                {"path": "src/form.rs", "line": 14, "side": "RIGHT", "body": "Off by one?"},
+                {"path": "src/form.rs", "line": 22, "side": "RIGHT", "start_line": 18,
+                 "start_side": "RIGHT", "body": "```suggestion\nlet x = 1;\n```"},
+                {"path": "src/old.rs", "line": 3, "side": "LEFT", "body": "Why remove this?"}
+            ]
+        })
+    );
+
+    // Request changes needs a summary; nothing is sent without one.
+    let err = run(gh.submit_review(
+        &detail_12(),
+        &NewReview {
+            body: String::new(),
+            ..review
+        },
+    ))
+    .expect_err("summary needed");
+    assert!(matches!(err, ForgeError::Invalid(_)));
+    assert_eq!(fx.sent().len(), 1);
 }

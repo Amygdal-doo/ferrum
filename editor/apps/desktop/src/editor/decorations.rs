@@ -126,7 +126,20 @@ impl EditorView {
                 );
             }
         }
+        // The other occurrences of the symbol at the caret (written ones
+        // stronger).
         let selection_color = ui(theme, "selection");
+        if !self.assist.highlights.is_empty() {
+            for (range, written) in self.assist.highlights.iter() {
+                let color = selection_color.opacity(if *written { 0.75 } else { 0.45 });
+                span_quads(
+                    &mut std::iter::once(range.clone()),
+                    color,
+                    &mut frame.backgrounds,
+                    false,
+                );
+            }
+        }
         span_quads(
             &mut selections
                 .iter()
@@ -138,6 +151,7 @@ impl EditorView {
         );
         if self.show_indent_guides {
             self.indent_guides(frame, theme);
+            self.bracket_guide(frame, theme);
         }
         let layout = &frame.layout;
         let x_of = |row: &RowLayout, offset: usize| {
@@ -298,7 +312,8 @@ impl EditorView {
                     .iter()
                     .take_while(|d| d.range.start <= end)
                     .map(|d| d.severity)
-                    .min();
+                    .min()
+                    .filter(|_| self.assist.bulb != Some(row.buffer_row));
                 if let Some(severity) =
                     worst.filter(|s| *s != ferrumeditor_core::lsp::Severity::Hint)
                 {
@@ -345,6 +360,29 @@ impl EditorView {
                         .corner_radii(px(2.)),
                 );
             }
+        }
+        // The lightbulb on the caret's line when code actions exist there:
+        // a bulb over a small base, in the left lane.
+        if let Some(row) = self.assist.bulb.and_then(|b| {
+            layout
+                .rows
+                .iter()
+                .find(|r| r.buffer_row == b && r.segment.start == 0)
+        }) {
+            let color = ui(theme, "warning");
+            let bulb = (layout.line_height * 0.42).clamp(px(6.), px(10.));
+            let x = layout.bounds.left() + px(3.);
+            let y = row.top + (layout.line_height - bulb * 1.45) / 2.;
+            frame.gutter_marks.push(
+                fill(Bounds::new(point(x, y), size(bulb, bulb)), color).corner_radii(bulb / 2.),
+            );
+            frame.gutter_marks.push(fill(
+                Bounds::new(
+                    point(x + bulb * 0.25, y + bulb * 1.05),
+                    size(bulb * 0.5, bulb * 0.35),
+                ),
+                color.opacity(0.8),
+            ));
         }
         let marks = &self.git_marks;
         let lane_x = layout.bounds.left() + px(3.);

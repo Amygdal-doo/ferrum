@@ -37,8 +37,21 @@ impl EditorView {
             self.minimap_scroll_to(event.position, cx);
             return;
         }
+        if let Some(index) = layout.sticky_line_at(event.position)
+            && self.click_sticky(index, cx)
+        {
+            self.drag = None;
+            return;
+        }
         let offset = layout.offset_at(event.position, &self.state, &self.display_map);
         let in_gutter = event.position.x < layout.bounds.left() + layout.gutter_width;
+        // The lightbulb (in the left lane) opens the code actions.
+        if in_gutter
+            && event.position.x < layout.bounds.left() + BREAKPOINT_LANE
+            && self.lightbulb_clicked(self.state.buffer().row_of(offset), cx)
+        {
+            return;
+        }
         // The gutter's left lane toggles breakpoints.
         if in_gutter
             && event.position.x < layout.bounds.left() + BREAKPOINT_LANE

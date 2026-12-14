@@ -14,6 +14,9 @@ path = "src/ferrum_ui.rs"
 anyhow.workspace = true
 # Settings › System: the app's shell command and Dock choice.
 ferrum-shell = { path = "../shell" }
+# Files and links each app opens, default apps, preferred terminal / editor.
+ferrum-defaults.workspace = true
+futures.workspace = true
 globset.workspace = true
 gpui.workspace = true
 # Same platform features as the IDE; without `font-kit` macOS renders no text.

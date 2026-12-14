@@ -6,6 +6,7 @@ use ferrum_ui::{AppInfo, Migration, PermissionKind};
 
 pub fn app_info() -> AppInfo {
     AppInfo::new("FerrumGIT", "ferrumgit")
+        .releases(crate::whats_new::RELEASES)
         .tagline("A fast Git client: graph, diffs, branches, pull requests and stashes.")
         .icon(IconName::GitBranch, 0xf05133)
         .key("Quick open", "cmd-p")
