@@ -20,6 +20,10 @@ pub const RELEASES: &[Release] = &[Release {
             "Activity in the terminal",
             "The terminal's Activity toggle shows the machine (CPU per core, memory, disks, network), what each terminal uses, and the tokens Claude Code, Codex, Gemini CLI and opencode used today, this week or this month.",
         ),
+        Highlight::new(
+            "AI Tab completions",
+            "Pause while typing and the ⌘K model suggests what comes next as dimmed text at the caret: Tab takes it, ⌘→ its next word, ⌥] and ⌥[ show alternatives. The sparkles in the status bar turn it off.",
+        ),
     ],
     fixed: &[],
 }];

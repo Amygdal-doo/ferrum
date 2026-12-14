@@ -3,7 +3,7 @@
 //! matches. Rendering lives in `element`, input in `input`, command
 //! dispatch in `commands`, background work in `background`, find support
 //! in `search`, code folding in `folding`, the minimap in `minimap`,
-//! ⌘K agent edits in `inline_edit`; language server features in `lsp`, `lsp_actions`,
+//! ⌘K agent edits in `inline_edit`, AI Tab completions in `ghost`; language server features in `lsp`, `lsp_actions`,
 //! `completion` and `popups`.
 
 mod background;
@@ -12,6 +12,7 @@ mod completion;
 mod decorations;
 mod element;
 mod folding;
+mod ghost;
 mod inline_edit;
 mod input;
 mod layout;
@@ -39,6 +40,9 @@ use gpui::{
     Pixels, Point, Render, SharedString, Subscription, Task, Window, div, prelude::*, px,
 };
 
+#[cfg(test)]
+pub use ghost::AiCompletionSource;
+pub use ghost::{ai_completions_enabled, toggle_ai_completions};
 #[cfg(test)]
 pub use inline_edit::InlineModels;
 pub use inline_edit::PaneAgent;
@@ -163,6 +167,8 @@ pub struct EditorView {
     completion_task: Option<Task<()>>,
     /// The ⌘K agent edit: its prompt, then its answer under review.
     inline: Option<inline_edit::InlineEdit>,
+    /// The AI Tab completion shown as ghost text, and its request.
+    ghost: ghost::Ghost,
     pub debug_marks: DebugMarks,
     _subscriptions: Vec<Subscription>,
 }
@@ -240,6 +246,7 @@ impl EditorView {
             completion: None,
             completion_task: None,
             inline: None,
+            ghost: ghost::Ghost::default(),
             debug_marks: DebugMarks::default(),
             _subscriptions: subscriptions,
         };

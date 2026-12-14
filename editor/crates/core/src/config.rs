@@ -41,6 +41,12 @@ pub struct Config {
     /// Suggest completions while typing (language server results plus
     /// words from open files). Ctrl+Space always asks.
     pub autocomplete: bool,
+    /// AI Tab completions (ghost text from the ⌘K model after a pause in
+    /// typing). Unset: on when that model has an API key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_completion: Option<bool>,
+    /// Pause in typing, in milliseconds, before asking for an AI completion.
+    pub ai_completion_delay_ms: u64,
     /// Format with the language server when saving (`core:save`): on by
     /// default for Rust, Go, TypeScript and JavaScript when the server can
     /// format; `false` turns it off everywhere, `[languages.<id>]
@@ -156,6 +162,8 @@ impl Default for Config {
             show_file_icons: true,
             terminal_shell: String::new(),
             autocomplete: true,
+            ai_completion: None,
+            ai_completion_delay_ms: crate::ai_complete::DEFAULT_DELAY_MS,
             format_on_save: true,
             languages: BTreeMap::new(),
             lsp: LspConfig::default(),
@@ -188,6 +196,8 @@ const KNOWN_KEYS: &[&str] = &[
     "show_file_icons",
     "terminal_shell",
     "autocomplete",
+    "ai_completion",
+    "ai_completion_delay_ms",
     "format_on_save",
     "languages",
     "lsp",
@@ -233,6 +243,13 @@ impl Config {
         if config.agent_idle_seconds == 0 {
             warnings.push("agent_idle_seconds must be at least 1".to_string());
             config.agent_idle_seconds = 1;
+        }
+        if !(50..=5_000).contains(&config.ai_completion_delay_ms) {
+            warnings.push(format!(
+                "ai_completion_delay_ms {} out of range 50–5000",
+                config.ai_completion_delay_ms
+            ));
+            config.ai_completion_delay_ms = config.ai_completion_delay_ms.clamp(50, 5_000);
         }
         if !(6.0..=72.0).contains(&config.font_size) {
             warnings.push(format!("font_size {} out of range 6–72", config.font_size));
@@ -310,6 +327,8 @@ icon_theme = "ferrum"        # built-in icons, or a folder in icon-themes/
 show_file_icons = true
 terminal_shell = ""          # empty: your login shell ($SHELL)
 autocomplete = true          # suggestions while typing; Ctrl+Space always works
+# ai_completion = true       # AI Tab completions; unset: on when the ⌘K model has a key
+ai_completion_delay_ms = 300 # pause in typing before an AI completion is asked for
 format_on_save = true        # Rust, Go, TS/JS by default (if the server formats); per language below
 
 tab_size = 4

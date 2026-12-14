@@ -43,6 +43,8 @@ pub struct Frame {
     pub(super) gutter_marks: Vec<PaintQuad>,
     /// The minimap strip (background, visible part, row blocks).
     pub(super) minimap: Vec<PaintQuad>,
+    /// AI completion ghost text at the caret.
+    ghost: Option<super::ghost::GhostPaint>,
     scrollbar: Option<PaintQuad>,
 }
 
@@ -168,6 +170,9 @@ impl Element for EditorElement {
                 }
                 for quad in frame.foreground.drain(..) {
                     window.paint_quad(quad);
+                }
+                if let Some(ghost) = frame.ghost.take() {
+                    ghost.paint(line_height, window, cx);
                 }
                 if focus_handle.is_focused(window) {
                     for quad in frame.cursors.drain(..) {
@@ -333,10 +338,12 @@ impl EditorView {
             numbers: Vec::new(),
             gutter_marks: Vec::new(),
             minimap: Vec::new(),
+            ghost: None,
             scrollbar: None,
             layout,
         };
         self.decorate(&mut frame, style, &theme);
+        frame.ghost = self.prepaint_ghost(&frame, style, &theme, window, cx);
         self.gutter(&mut frame, style, &theme, window);
         if self.show_minimap {
             let input = super::minimap::MinimapInput {

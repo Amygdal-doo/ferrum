@@ -199,6 +199,9 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("theme:use-light", |w, _, cx| {
         w.use_theme("ferrum-light", cx)
     });
+    r.register("editor:toggle-ai-completions", |w, _, cx| {
+        w.toggle_ai_completions(cx)
+    });
     r
 }
 

@@ -27,6 +27,8 @@ mod workspace;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_ai_complete;
+#[cfg(test)]
 mod tests_ci;
 #[cfg(test)]
 mod tests_debug;

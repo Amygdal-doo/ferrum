@@ -60,6 +60,9 @@ pub fn title_for(name: &str) -> String {
                 if w == "vscode" {
                     return "VS Code".to_string();
                 }
+                if w == "ai" {
+                    return "AI".to_string();
+                }
                 let mut chars = w.chars();
                 chars
                     .next()
@@ -258,6 +261,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:inline-edit", E, &[]),
     ("editor:accept-inline-edit", E, &[]),
     ("editor:reject-inline-edit", E, &[]),
+    // AI Tab completions: ghost text at the caret. Tab accepts it, ⌘→
+    // its next word, Escape dismisses (see the editor's `ghost`).
+    ("editor:toggle-ai-completions", W, &[]),
+    ("editor:next-ai-suggestion", E, &["alt-]"]),
+    ("editor:previous-ai-suggestion", E, &["alt-["]),
     ("editor:go-to-next-problem", E, &["f8"]),
     ("editor:go-to-previous-problem", E, &["shift-f8"]),
     // Motions
@@ -369,6 +377,10 @@ mod tests {
         assert_eq!(
             title_for("theme:import-vscode-theme"),
             "Theme: Import VS Code Theme"
+        );
+        assert_eq!(
+            title_for("editor:toggle-ai-completions"),
+            "Editor: Toggle AI Completions"
         );
     }
 

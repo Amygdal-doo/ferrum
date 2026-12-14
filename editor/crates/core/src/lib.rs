@@ -5,6 +5,7 @@
 //! snippets all live here and are unit-tested without GPUI.
 
 pub mod agents;
+pub mod ai_complete;
 pub mod buffer;
 pub mod cli;
 pub mod commands;
