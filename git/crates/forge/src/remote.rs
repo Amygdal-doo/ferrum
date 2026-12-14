@@ -1,8 +1,10 @@
 //! Remote URL → forge, host and project path.
 //!
 //! Handles scp-like SSH (`git@host:o/r.git`), `ssh://` (with ports), HTTPS
-//! (with credentials or ports), `git://`, nested GitLab groups, and the
-//! SSH-over-443 hosts (`ssh.github.com`, `altssh.gitlab.com`).
+//! (with credentials or ports), `git://`, nested GitLab groups, the
+//! SSH-over-443 hosts (`ssh.github.com`, `altssh.gitlab.com`), and SSH host
+//! aliases from `~/.ssh/config` (`git@work.github.com:o/r` with
+//! `HostName github.com`), resolved like git does, through `ssh -G`.
 
 use crate::error::{ForgeError, ForgeResult};
 use ferrumgit_domain::{ForgeKind, RepoForge};
@@ -16,6 +18,8 @@ pub struct RemoteUrl {
     pub path: String,
     /// `http` for plain-HTTP remotes, otherwise `https`.
     pub scheme: &'static str,
+    /// Reached over SSH, so `host` may be an alias from `~/.ssh/config`.
+    pub ssh: bool,
 }
 
 /// Parses a remote URL. Local paths and `file://` URLs give `None`.
@@ -38,7 +42,7 @@ pub fn parse_remote_url(url: &str) -> Option<RemoteUrl> {
         }
         let (hostpart, path) = (&u[..colon], &u[colon + 1..]);
         let host = hostpart.rsplit('@').next()?;
-        return build(host, path, "https");
+        return build(host, path, "https", true);
     };
     let (authority, path) = rest.split_once('/')?;
     let hostport = authority.rsplit('@').next()?;
@@ -47,16 +51,21 @@ pub fn parse_remote_url(url: &str) -> Option<RemoteUrl> {
     } else {
         hostport.split(':').next()?
     };
-    build(host, path, scheme)
+    build(host, path, scheme, !web_port)
 }
 
-fn build(host: &str, path: &str, scheme: &'static str) -> Option<RemoteUrl> {
+/// The web host for an SSH host name (`ssh.github.com` is github.com).
+fn web_host(host: &str) -> String {
     let host = host.trim().to_lowercase();
-    let host = match host.as_str() {
+    match host.as_str() {
         "ssh.github.com" => "github.com".to_owned(),
         "altssh.gitlab.com" => "gitlab.com".to_owned(),
         _ => host,
-    };
+    }
+}
+
+fn build(host: &str, path: &str, scheme: &'static str, ssh: bool) -> Option<RemoteUrl> {
+    let host = web_host(host);
     let path = path
         .trim()
         .trim_matches('/')
@@ -73,6 +82,43 @@ fn build(host: &str, path: &str, scheme: &'static str) -> Option<RemoteUrl> {
         host,
         path: path.to_owned(),
         scheme,
+        ssh,
+    })
+}
+
+/// The real host behind an SSH alias, from `ssh -G <alias>` (which applies
+/// `~/.ssh/config` with its `Include`s and `Match`es); `None` when ssh is
+/// missing or the alias names no other host. Remembered per alias.
+/// Blocks briefly: ssh only reads its config, it does not connect.
+#[must_use]
+pub fn ssh_config_host(alias: &str) -> Option<String> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static SEEN: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(Mutex::default);
+    if let Some(known) = seen.lock().ok().and_then(|m| m.get(alias).cloned()) {
+        return known;
+    }
+    let host = std::process::Command::new("ssh")
+        .args(["-G", "--", alias])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| ssh_g_hostname(&String::from_utf8_lossy(&o.stdout)))
+        .filter(|h| !h.eq_ignore_ascii_case(alias));
+    if let Ok(mut m) = seen.lock() {
+        m.insert(alias.to_owned(), host.clone());
+    }
+    host
+}
+
+/// The `hostname` line of `ssh -G` output.
+fn ssh_g_hostname(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let (key, value) = line.split_once(' ')?;
+        (key == "hostname" && !value.trim().is_empty()).then(|| value.trim().to_owned())
     })
 }
 
@@ -166,10 +212,27 @@ pub fn pick_remote<'a>(
         .or_else(|| remotes.first())
 }
 
-/// Resolves the forge project for a repository. `remotes` are `(name, url)` pairs.
+/// Resolves the forge project for a repository. `remotes` are `(name, url)`
+/// pairs; SSH host aliases are looked up in the user's ssh config.
 pub fn resolve(remotes: &[(String, String)], settings: &RepoForge) -> ForgeResult<ForgeRepo> {
+    resolve_with(remotes, settings, ssh_config_host)
+}
+
+/// [`resolve`] with `ssh_host` mapping an SSH alias to its real host.
+pub fn resolve_with(
+    remotes: &[(String, String)],
+    settings: &RepoForge,
+    ssh_host: impl Fn(&str) -> Option<String>,
+) -> ForgeResult<ForgeRepo> {
     let (remote, url) = pick_remote(remotes, &settings.remote).ok_or(ForgeError::NotDetected)?;
-    let parsed = parse_remote_url(url).ok_or(ForgeError::NotDetected)?;
+    let mut parsed = parse_remote_url(url).ok_or(ForgeError::NotDetected)?;
+    // Well-known hosts are never aliases worth a process.
+    if parsed.ssh
+        && !matches!(parsed.host.as_str(), "github.com" | "gitlab.com")
+        && let Some(real) = ssh_host(&parsed.host)
+    {
+        parsed.host = web_host(&real);
+    }
     let kind = settings
         .kind
         .or_else(|| detect_kind(&parsed.host))
@@ -340,6 +403,57 @@ mod tests {
         )
         .expect("ghe");
         assert_eq!(ghe.api_url, "https://github.acme.com/api/v3");
+    }
+
+    #[test]
+    fn ssh_aliases_resolve_to_the_real_host() {
+        let aliases = |alias: &str| match alias {
+            "amy.github.com" => Some("github.com".to_owned()),
+            "work-gl" => Some("gitlab.com".to_owned()),
+            "gh443" => Some("ssh.github.com".to_owned()),
+            _ => None,
+        };
+        let r = resolve_with(
+            &remotes(&[("origin", "git@amy.github.com:Amygdal-doo/ferrum.git")]),
+            &RepoForge::default(),
+            aliases,
+        )
+        .expect("alias");
+        assert_eq!(r.host, "github.com");
+        assert_eq!(r.api_url, "https://api.github.com");
+        assert_eq!(r.web_url, "https://github.com/Amygdal-doo/ferrum");
+        // An alias naming neither forge still detects from the real host.
+        let r = resolve_with(
+            &remotes(&[("origin", "ssh://git@work-gl/g/sub/p.git")]),
+            &RepoForge::default(),
+            aliases,
+        )
+        .expect("gitlab alias");
+        assert_eq!((r.kind, r.host.as_str()), (ForgeKind::GitLab, "gitlab.com"));
+        let r = resolve_with(
+            &remotes(&[("origin", "gh443:o/r")]),
+            &RepoForge::default(),
+            aliases,
+        )
+        .expect("ssh.github.com");
+        assert_eq!(r.host, "github.com");
+        // HTTPS hosts are never looked up.
+        let r = resolve_with(
+            &remotes(&[("origin", "https://amy.github.com/o/r")]),
+            &RepoForge::default(),
+            |_| panic!("not an ssh remote"),
+        )
+        .expect("https");
+        assert_eq!(r.host, "amy.github.com");
+    }
+
+    #[test]
+    fn reads_the_hostname_from_ssh_g() {
+        assert_eq!(
+            ssh_g_hostname("user git\nhostname github.com\nport 22\n").as_deref(),
+            Some("github.com")
+        );
+        assert_eq!(ssh_g_hostname("port 22\n"), None);
     }
 
     #[test]
