@@ -11,7 +11,6 @@ use ferrum_ui::prelude::*;
 use ferrumeditor_core::vscode_import::{self, Source};
 
 use super::{Dialog, Workspace};
-use crate::settings::Settings;
 
 /// Written to the user folder once the first-run offer has been shown.
 pub const OFFER_MARKER: &str = "vscode-import-offered";
@@ -52,7 +51,7 @@ impl Workspace {
     /// settings exist. Never again after it was shown.
     pub fn offer_vscode_import(&mut self, cx: &mut Context<Self>) {
         // The editor folder's, whichever profile is active.
-        let root = cx.global::<Settings>().root_files.clone();
+        let root = self.settings(cx).root_files.clone();
         let (Some(files), Some(home)) = (root, self.vscode_home()) else {
             return;
         };
@@ -97,7 +96,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(files) = cx.global::<Settings>().files.clone() else {
+        let Some(files) = self.settings(cx).files.clone() else {
             self.error("No home folder: settings live in memory only", cx);
             return;
         };

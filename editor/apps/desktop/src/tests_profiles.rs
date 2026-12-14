@@ -39,11 +39,11 @@ fn active_text(workspace: &Entity<Workspace>, cx: &mut VisualTestContext) -> Opt
 }
 
 fn profile(cx: &mut VisualTestContext) -> String {
-    cx.read(|cx| cx.global::<Settings>().profile.clone())
+    cx.read(|cx| crate::settings::current(cx).profile.clone())
 }
 
 fn theme_name(cx: &mut VisualTestContext) -> String {
-    cx.read(|cx| cx.global::<Settings>().theme_name())
+    cx.read(|cx| crate::settings::current(cx).theme_name())
 }
 
 #[gpui::test]
@@ -68,7 +68,7 @@ fn switching_reloads_theme_and_keymap(cx: &mut TestAppContext) {
     // The other files were written for it, and the watcher follows it.
     let work = root(home.path()).for_profile("Work");
     assert!(work.snippets.exists() && work.theme.exists());
-    let watched = cx.read(|cx| cx.global::<Settings>().watched_dirs());
+    let watched = cx.read(|cx| crate::settings::current(cx).watched_dirs());
     assert_eq!(watched[0].0, work.dir);
 
     // Back to Default through the palette: the dark theme returns.
@@ -95,7 +95,7 @@ fn profile_reads_default_files_it_does_not_have(cx: &mut TestAppContext) {
     workspace.update_in(cx, |w, window, cx| w.switch_profile("Work", window, cx));
     cx.run_until_parked();
     let (files, problems, watched) = cx.read(|cx| {
-        let s = cx.global::<Settings>();
+        let s = crate::settings::current(cx);
         (s.files.clone(), s.problems.clone(), s.watched_dirs())
     });
     let files = files.expect("files");

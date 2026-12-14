@@ -9,7 +9,6 @@ use ferrumeditor_core::whitespace::RenderWhitespace;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use crate::editor::EditorView;
-use crate::settings::Settings;
 use crate::tests::init_with_user_dir;
 use crate::workspace::Workspace;
 
@@ -72,7 +71,7 @@ fn project_settings_layer_over_the_config_and_reload_live(cx: &mut TestAppContex
         assert_eq!(e.render_whitespace, RenderWhitespace::None);
     });
     let font = cx.read(|cx| {
-        cx.global::<Settings>()
+        crate::settings::current(cx)
             .config_for(Some(&root.join("main.rs")))
             .font_size
     });
@@ -124,7 +123,7 @@ fn project_settings_layer_over_the_config_and_reload_live(cx: &mut TestAppContex
     let notice = workspace.read_with(cx, |w, _| w.notice_message().map(|m| m.to_string()));
     assert!(notice.is_some_and(|n| n.contains("`theme` is not a per-project setting")));
     assert_eq!(
-        cx.read(|cx| cx.global::<Settings>().theme_name()),
+        cx.read(|cx| crate::settings::current(cx).theme_name()),
         "ferrum-dark"
     );
 
@@ -177,7 +176,7 @@ fn open_project_config_creates_it_from_vscode_settings(cx: &mut TestAppContext) 
     let editor = open(&workspace, &root.join("main.rs"), cx);
     assert_eq!(tab_size(&editor, cx), 3);
     let source = cx.read(|cx| {
-        cx.global::<Settings>()
+        crate::settings::current(cx)
             .project(&root)
             .and_then(|p| p.layer.source.clone())
     });
@@ -259,7 +258,7 @@ fn import_from_vscode_applies_settings_and_opens_the_report(cx: &mut TestAppCont
         assert_eq!(e.render_whitespace, RenderWhitespace::Boundary);
     });
     cx.read(|cx| {
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::current(cx);
         assert_eq!(settings.theme_name(), "ferrum-light");
         assert!(settings.problems.is_empty(), "{:?}", settings.problems);
         let keys = settings.keymap.keys_for("editor:duplicate-lines");

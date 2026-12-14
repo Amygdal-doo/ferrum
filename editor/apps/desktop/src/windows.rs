@@ -4,12 +4,13 @@
 //! With, a drop on the Dock icon) to the window of their project, or to a
 //! new window. A window's project is all its root folders; a workspace file
 //! (`.ferrum-workspace`, `.code-workspace`) goes to the window that has it
-//! open, else to a new window.
+//! open, else to a new window. A new window takes the profile of the window
+//! it was opened from (see `crate::settings::WindowProfiles`).
 
 use std::path::{Path, PathBuf};
 
 use ferrumeditor_core::cli::OpenTarget;
-use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, WeakEntity, Window};
+use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Global, WeakEntity, Window, WindowId};
 
 use crate::workspace::Workspace;
 
@@ -82,9 +83,16 @@ pub fn build_workspace(
     workspace
 }
 
-/// Opens a new window with `targets`.
+/// Opens a new window with `targets`, on the profile of the window in
+/// front.
 pub fn open_window(targets: Vec<OpenTarget>, cx: &mut App) {
+    open_window_from(targets, None, cx);
+}
+
+/// [`open_window`] on the profile of the window `from`.
+pub fn open_window_from(targets: Vec<OpenTarget>, from: Option<WindowId>, cx: &mut App) {
     open_with(
+        from,
         move |window: &mut Window, cx: &mut App| build_workspace(targets, false, &[], window, cx),
         cx,
     );
@@ -95,9 +103,11 @@ pub(crate) fn open_remote_window(
     target: ferrumeditor_core::session::RemoteTarget,
     connected: crate::workspace::Connected,
     path: PathBuf,
+    from: Option<WindowId>,
     cx: &mut App,
 ) {
     open_with(
+        from,
         move |window: &mut Window, cx: &mut App| {
             let workspace = build_workspace(Vec::new(), false, &[], window, cx);
             workspace.update(cx, |w, cx| {
@@ -110,9 +120,15 @@ pub(crate) fn open_remote_window(
 }
 
 fn open_with(
+    from: Option<WindowId>,
     build: impl FnOnce(&mut Window, &mut App) -> Entity<Workspace> + 'static,
     cx: &mut App,
 ) {
+    let profile = crate::settings::in_window(from, cx).profile.clone();
+    let build = move |window: &mut Window, cx: &mut App| {
+        crate::settings::assign(crate::settings::window_id(window), &profile, cx);
+        build(window, cx)
+    };
     // Headless tests have no main window style (and no onboarding).
     let opened = if cfg!(test) {
         cx.open_window(gpui::WindowOptions::default(), build)

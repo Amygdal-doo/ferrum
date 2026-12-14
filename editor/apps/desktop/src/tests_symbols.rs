@@ -15,7 +15,6 @@ use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext
 use crate::editor::EditorView;
 use crate::lsp_store::{GlobalLsp, LspStore};
 use crate::picker::PickerKind;
-use crate::settings::Settings;
 use crate::tests::{init, primary};
 use crate::workspace::Workspace;
 
@@ -222,7 +221,7 @@ fn open_project<'a>(
 ) -> (Entity<Workspace>, &'a mut VisualTestContext) {
     if let Some(server) = server {
         cx.update(|cx| {
-            let settings = cx.global_mut::<Settings>();
+            let settings = crate::settings::current_mut(cx);
             settings.config.lsp.servers.insert(
                 "rust".into(),
                 LspServerConfig {
@@ -450,7 +449,7 @@ fn syntax_symbols_and_sticky_scroll_without_a_server(cx: &mut TestAppContext) {
         w.run_command("breadcrumbs:toggle", window, cx)
     });
     cx.run_until_parked();
-    assert!(!cx.update(|_, cx| cx.global::<Settings>().config.breadcrumbs));
+    assert!(!cx.update(|_, cx| crate::settings::current(cx).config.breadcrumbs));
     assert!(cx.debug_bounds("crumb-file").is_none());
 
     // ⌘T without a server lists the open files' symbols.

@@ -261,7 +261,7 @@ fn palette(cx: &App) -> Palette {
     Palette {
         text: colors.text,
         muted: colors.text_muted,
-        accent: crate::theme_apply::ui(&cx.global::<crate::settings::Settings>().theme, "accent"),
+        accent: crate::theme_apply::ui(&crate::settings::current(cx).theme, "accent"),
         border: colors.border,
         code_bg: colors.element_background,
     }

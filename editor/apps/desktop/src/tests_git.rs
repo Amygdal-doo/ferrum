@@ -156,9 +156,7 @@ fn inline_blame_follows_edits_and_the_setting(cx: &mut TestAppContext) {
 
     // `inline_blame = false` drops it.
     editor.update_in(cx, |e, _, cx| {
-        cx.global_mut::<crate::settings::Settings>()
-            .config
-            .inline_blame = false;
+        crate::settings::current_mut(cx).config.inline_blame = false;
         e.apply_settings(cx);
     });
     assert_eq!(blame(&editor, cx), None);

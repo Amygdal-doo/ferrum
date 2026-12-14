@@ -103,6 +103,8 @@ mod tests_view;
 #[cfg(test)]
 mod tests_viewer;
 #[cfg(test)]
+mod tests_window_profiles;
+#[cfg(test)]
 mod tests_windows;
 #[cfg(test)]
 mod tests_workbench;
@@ -189,7 +191,7 @@ fn main() {
         let theme = settings.theme.clone();
         let restore = settings.config.restore_session;
         problems.extend(actions::apply_keymap(&settings.keymap, cx));
-        cx.set_global(settings);
+        crate::settings::install(settings, cx);
         // Also holds task problems; servers only start if `[lsp] enabled`.
         let store = cx.new(lsp_store::LspStore::new);
         cx.set_global(lsp_store::GlobalLsp(store));

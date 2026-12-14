@@ -9,7 +9,6 @@ use ferrumeditor_core::side_diff::{RowKind, SideRow};
 use gpui::{Hsla, uniform_list};
 
 use super::DiffView;
-use crate::settings::Settings;
 use crate::theme_apply::ui;
 
 /// Width of a side's line-number column.
@@ -72,8 +71,8 @@ fn render_row(row: &SideRow, colors: RowColors) -> impl IntoElement {
 }
 
 impl Render for DiffView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let settings = cx.global::<Settings>();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let settings = crate::settings::of(window, cx);
         let theme = settings.theme.clone();
         let font = SharedString::from(settings.config.font_family.clone());
         let font_size = px(settings.font_size());

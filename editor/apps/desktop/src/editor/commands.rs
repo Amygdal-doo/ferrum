@@ -6,7 +6,6 @@ use gpui::{ClipboardItem, Context, Window};
 
 use super::{EditorEvent, EditorView};
 use crate::actions::RunCommand;
-use crate::settings::Settings;
 
 /// Clipboard metadata marking whole-line copies (pasted above the caret).
 const LINE_MODE: &str = "ferrum-editor-line";
@@ -118,7 +117,9 @@ impl EditorView {
             "editor:delete-to-line-end" => s.delete_to_line_end(),
             "editor:delete-line" => s.delete_lines(),
             "editor:tab" => {
-                let snippets = cx.global::<Settings>().snippets.for_language(s.language);
+                let snippets = crate::settings::of(window, cx)
+                    .snippets
+                    .for_language(s.language);
                 s.tab(&snippets);
             }
             "editor:shift-tab" => s.shift_tab(),

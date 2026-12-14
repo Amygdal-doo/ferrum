@@ -14,7 +14,6 @@ use gpui::{ScrollStrategy, relative};
 use super::Workspace;
 use super::symbols::badge;
 use crate::editor::EditorView;
-use crate::settings::Settings;
 
 /// Height of the breadcrumb bar.
 const BREADCRUMBS_HEIGHT: f32 = 24.;
@@ -34,7 +33,7 @@ impl Workspace {
         editor: &Entity<EditorView>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !cx.global::<Settings>().config.breadcrumbs {
+        if !self.settings(cx).config.breadcrumbs {
             return None;
         }
         let colors = cx.theme().colors().clone();

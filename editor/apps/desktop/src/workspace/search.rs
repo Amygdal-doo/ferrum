@@ -20,7 +20,6 @@ use ferrumeditor_core::project_search::{SearchLimits, search_roots_with};
 use ferrumeditor_core::workspace_file::WorkspaceRoot;
 
 use super::Workspace;
-use crate::settings::Settings;
 
 const MAC: bool = cfg!(target_os = "macos");
 /// Prefix of command ids, so they are told from file paths.
@@ -115,7 +114,7 @@ impl Workspace {
     }
 
     fn search_command_items(&self, cx: &App) -> Vec<SearchItem> {
-        let settings = cx.global::<Settings>();
+        let settings = self.settings(cx);
         settings
             .commands
             .iter()

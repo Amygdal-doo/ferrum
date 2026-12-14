@@ -13,7 +13,6 @@ use gpui::{
 
 use super::EditorView;
 use super::completion::MENU_ROWS;
-use crate::settings::Settings;
 use crate::theme_apply::ui;
 
 const MENU_WIDTH: Pixels = px(480.);
@@ -40,7 +39,7 @@ impl EditorView {
         let Some(layout) = self.last_layout.as_ref() else {
             return out;
         };
-        let settings = cx.global::<Settings>();
+        let settings = self.settings(cx);
         let theme = settings.theme.clone();
         let font = SharedString::from(settings.config.font_family.clone());
         let font_size = px(settings.font_size());
@@ -417,7 +416,7 @@ impl EditorView {
                     div()
                         .px_1()
                         .font_family(SharedString::from(
-                            cx.global::<Settings>().config.font_family.clone(),
+                            self.settings(cx).config.font_family.clone(),
                         ))
                         .text_size(font_size * 0.9)
                         .bg(removed.opacity(0.12))

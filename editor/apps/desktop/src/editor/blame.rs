@@ -16,7 +16,6 @@ use gpui::{
 
 use super::element::{Frame, FrameStyle};
 use super::{EditorView, LayoutSnapshot};
-use crate::settings::Settings;
 use crate::theme_apply::ui;
 
 /// Files larger than this are not blamed.
@@ -64,8 +63,8 @@ impl BlameState {
     }
 }
 
-fn enabled(cx: &Context<EditorView>) -> bool {
-    cx.global::<Settings>().config.inline_blame
+fn enabled(editor: &EditorView, cx: &Context<EditorView>) -> bool {
+    editor.settings(cx).config.inline_blame
 }
 
 fn now() -> i64 {
@@ -82,7 +81,10 @@ impl EditorView {
             self.git_ui.blame.clear();
             return;
         };
-        if !enabled(cx) || self.git_base.is_none() || self.state.buffer().len() > BLAME_SIZE_LIMIT {
+        if !enabled(self, cx)
+            || self.git_base.is_none()
+            || self.state.buffer().len() > BLAME_SIZE_LIMIT
+        {
             self.git_ui.blame.clear();
             return;
         }
@@ -118,9 +120,9 @@ impl EditorView {
     pub(super) fn sync_blame_setting(&mut self, cx: &mut Context<Self>) {
         let blame = &self.git_ui.blame;
         let loaded = blame.blame.is_some() || blame.task.is_some();
-        if enabled(cx) && !loaded {
+        if enabled(self, cx) && !loaded {
             self.load_blame(cx);
-        } else if !enabled(cx) && loaded {
+        } else if !enabled(self, cx) && loaded {
             self.git_ui.blame.clear();
             cx.notify();
         }
@@ -162,7 +164,7 @@ impl EditorView {
         cx: &Context<Self>,
     ) {
         self.git_ui.blame.bounds = None;
-        if !enabled(cx) || self.inline.is_some() || self.state.selections().len() > 1 {
+        if !enabled(self, cx) || self.inline.is_some() || self.state.selections().len() > 1 {
             return;
         }
         let row = self.cursor_point().row;

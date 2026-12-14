@@ -14,7 +14,6 @@ use ferrumeditor_core::dap::{BreakpointKind, BreakpointOptions};
 
 use super::Debugger;
 use crate::actions::run;
-use crate::settings::Settings;
 use crate::theme_apply::ui;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -328,7 +327,7 @@ impl DebugPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = cx.theme().colors().clone();
-        let theme = cx.global::<Settings>().theme.clone();
+        let theme = crate::settings::current(cx).theme.clone();
         let arrow = match (reference > 0, open) {
             (false, _) => " ",
             (true, true) => "▾",
@@ -418,7 +417,7 @@ impl DebugPanel {
 
     fn breakpoints(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let colors = cx.theme().colors().clone();
-        let theme = cx.global::<Settings>().theme.clone();
+        let theme = crate::settings::current(cx).theme.clone();
         let debugger = self.debugger.read(cx);
         let mut list: Vec<(PathBuf, usize, Option<bool>, BreakpointOptions)> = Vec::new();
         for (path, lines) in debugger.breakpoints.files() {
@@ -532,8 +531,8 @@ impl DebugPanel {
 
     fn console(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().colors().clone();
-        let theme = cx.global::<Settings>().theme.clone();
-        let font = SharedString::from(cx.global::<Settings>().config.font_family.clone());
+        let theme = crate::settings::current(cx).theme.clone();
+        let font = SharedString::from(crate::settings::current(cx).config.font_family.clone());
         let lines: Vec<AnyElement> = self
             .debugger
             .read(cx)

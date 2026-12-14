@@ -10,7 +10,6 @@ use ferrumeditor_core::cli::OpenTarget;
 use ferrumeditor_core::workspace_file;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
-use crate::settings::Settings;
 use crate::tests::{init, init_with_user_dir};
 use crate::workspace::{Root, Workspace};
 
@@ -223,7 +222,7 @@ fn settings_layer_user_then_workspace_file_then_root(cx: &mut TestAppContext) {
     // files outside every root keep the user's config.
     assert_eq!(tab_size(&workspace, &api.join("src/lib.rs"), cx), 5);
     assert_eq!(tab_size(&workspace, &web.join("app.js"), cx), 3);
-    let user = cx.read(|cx| cx.global::<Settings>().config.tab_size);
+    let user = cx.read(|cx| crate::settings::current(cx).config.tab_size);
     assert_eq!(tab_size(&workspace, &outside, cx), user);
     // A change to a root's settings file is picked up for that root.
     std::fs::create_dir_all(web.join(".ferrum")).expect("mkdir");
@@ -276,8 +275,7 @@ fn sessions_bring_back_the_roots_with_and_without_a_workspace_file(cx: &mut Test
         w.save_session(cx);
     });
     let session = cx.read(|cx| {
-        let path = cx
-            .global::<Settings>()
+        let path = crate::settings::current(cx)
             .files
             .as_ref()
             .expect("files")

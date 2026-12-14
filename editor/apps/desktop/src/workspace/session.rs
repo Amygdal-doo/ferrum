@@ -1,18 +1,18 @@
 //! Session save / restore: the open folder (or root folders and workspace
-//! file), pane layout, tabs, cursor and scroll positions
-//! (`~/.ferrum/editor/session.json`). Hot exit adds the
+//! file), the window's profile, pane layout, tabs, cursor and scroll
+//! positions (`~/.ferrum/editor/session.json`). Hot exit adds the
 //! unsaved buffers, as backup files the tabs refer to.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use ferrum_ui::prelude::*;
+use ferrumeditor_core::profiles::DEFAULT_PROFILE;
 use ferrumeditor_core::session::{self, PaneLayout, PaneSession, Session, TabSession};
 use gpui::EntityId;
 
 use super::{Pane, PaneItem, PaneNode, Workspace};
 use crate::editor::EditorView;
-use crate::settings::Settings;
 
 /// Unsaved buffers written while saving a hot-exit session, one backup
 /// per editor (an editor shown in two panes is written once).
@@ -44,26 +44,26 @@ impl Backups {
 
 impl Workspace {
     pub(super) fn session_path(cx: &App) -> Option<std::path::PathBuf> {
-        cx.global::<Settings>()
+        crate::settings::current(cx)
             .files
             .as_ref()
             .map(|f| f.session.clone())
     }
 
-    /// The active profile as the session keeps it (`None` for Default).
-    fn session_profile(cx: &App) -> Option<String> {
-        let settings = cx.global::<Settings>();
+    /// The window's profile as the session keeps it (`None` for Default).
+    fn session_profile(&self, cx: &App) -> Option<String> {
+        let settings = self.settings(cx);
         settings.in_profile().then(|| settings.profile.clone())
     }
 
-    /// Records the active profile in the session file at once, so a crash
-    /// or another window's session keeps it.
-    pub(super) fn save_session_profile(cx: &App) {
+    /// Records the window's profile in the session file at once, so a
+    /// crash keeps it.
+    pub(super) fn save_session_profile(&self, cx: &App) {
         let Some(path) = Self::session_path(cx) else {
             return;
         };
         let mut saved = session::load(&path);
-        saved.profile = Self::session_profile(cx);
+        saved.profile = self.session_profile(cx);
         if let Err(error) = session::save(&path, &saved) {
             eprintln!("ferrumeditor: could not save the session: {error}");
         }
@@ -80,7 +80,7 @@ impl Workspace {
     }
 
     fn backups_dir(cx: &App) -> Option<PathBuf> {
-        cx.global::<Settings>()
+        crate::settings::current(cx)
             .files
             .as_ref()
             .map(|f| f.backups_dir.clone())
@@ -111,7 +111,7 @@ impl Workspace {
     /// restore even when the window opens with files or without
     /// `restore_session`).
     pub fn unsaved_session_pending(cx: &App) -> bool {
-        cx.global::<Settings>().config.hot_exit
+        crate::settings::current(cx).config.hot_exit
             && Self::session_path(cx).is_some_and(|p| session::load(&p).has_backups())
     }
 
@@ -163,7 +163,7 @@ impl Workspace {
                 tools.extend(self.tool_layouts());
                 tools
             },
-            profile: Self::session_profile(cx),
+            profile: self.session_profile(cx),
             workspace_file: self.workspace_file.clone().filter(|_| local),
             // One folder is `folder` alone, as before multi-root.
             roots: if self.roots.len() > 1 && local {
@@ -217,6 +217,11 @@ impl Workspace {
             let mut rest = saved.clone();
             rest.drop_backups();
             session::save(&path, &rest).ok();
+        }
+        // The window it was saved from had this profile.
+        let profile = saved.profile.as_deref().unwrap_or(DEFAULT_PROFILE);
+        if !self.settings(cx).profile.eq_ignore_ascii_case(profile) {
+            self.switch_profile(profile, window, cx);
         }
         self.tools.saved = saved.tools.clone();
         self.load_tool_layout(cx);

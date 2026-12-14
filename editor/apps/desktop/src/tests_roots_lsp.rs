@@ -11,7 +11,6 @@ use ferrumeditor_core::config::LspServerConfig;
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 use crate::lsp_store::{GlobalLsp, LspStore};
-use crate::settings::Settings;
 use crate::tests::init;
 use crate::tests_lsp::{has_python, wait_until};
 use crate::workspace::{Root, Workspace};
@@ -86,7 +85,7 @@ fn setup(cx: &mut TestAppContext, follows: bool) -> Setup {
     let log = base.join("lsp.log");
     let mode = if follows { "yes" } else { "no" };
     cx.update(|cx| {
-        cx.global_mut::<Settings>().config.lsp.servers.insert(
+        crate::settings::current_mut(cx).config.lsp.servers.insert(
             "rust".into(),
             LspServerConfig {
                 command: Some(server.to_string_lossy().to_string()),

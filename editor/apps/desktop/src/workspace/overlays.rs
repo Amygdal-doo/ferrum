@@ -17,7 +17,7 @@ use crate::find_bar::FindBarEvent;
 use crate::markdown_preview::MarkdownPreview;
 use crate::picker::{Picker, PickerEvent, PickerItem, PickerKind};
 use crate::project_find::ProjectFindEvent;
-use crate::settings::{MAC, Settings};
+use crate::settings::MAC;
 
 /// Most files listed by the fuzzy finder.
 const FILE_LIMIT: usize = 100_000;
@@ -175,7 +175,7 @@ impl Workspace {
     }
 
     fn command_items(&self, cx: &App) -> Vec<PickerItem> {
-        let settings = cx.global::<Settings>();
+        let settings = self.settings(cx);
         let mut items: Vec<PickerItem> = settings
             .commands
             .iter()

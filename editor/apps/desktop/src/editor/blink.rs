@@ -8,7 +8,6 @@ use std::time::Duration;
 use gpui::Context;
 
 use super::EditorView;
-use crate::settings::Settings;
 
 /// How long the caret stays on (and off) per blink, and the pause after a
 /// keystroke before it starts blinking again.
@@ -46,8 +45,8 @@ impl EditorView {
         self.blink.visible = true;
         self.blink.epoch += 1;
         self.blink.task = None;
-        let enabled = cx
-            .global::<Settings>()
+        let enabled = self
+            .settings(cx)
             .config_for(self.path.as_deref())
             .cursor_blink;
         if !enabled || !self.blink.focused || !self.blink.window_active {

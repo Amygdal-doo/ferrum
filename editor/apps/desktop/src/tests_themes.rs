@@ -6,16 +6,15 @@ use std::path::Path;
 
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
-use crate::settings::Settings;
 use crate::tests::{init_with_user_dir, primary};
 use crate::workspace::Workspace;
 
 fn theme_name(cx: &mut VisualTestContext) -> String {
-    cx.read(|cx| cx.global::<Settings>().theme_name())
+    cx.read(|cx| crate::settings::current(cx).theme_name())
 }
 
 fn icon_theme_name(cx: &mut VisualTestContext) -> String {
-    cx.read(|cx| cx.global::<Settings>().icon_theme_name())
+    cx.read(|cx| crate::settings::current(cx).icon_theme_name())
 }
 
 fn config_text(home: &Path) -> String {
@@ -67,7 +66,7 @@ fn theme_selector_previews_reverts_and_applies(cx: &mut TestAppContext) {
     assert_eq!(theme_name(cx), "Paper");
     cx.simulate_keystrokes("enter");
     assert_eq!(theme_name(cx), "Paper");
-    let light = cx.read(|cx| !cx.global::<Settings>().theme.dark);
+    let light = cx.read(|cx| !crate::settings::current(cx).theme.dark);
     assert!(light);
     assert!(config_text(home.path()).contains("theme = \"Paper\""));
     let (config, _) =
@@ -77,7 +76,7 @@ fn theme_selector_previews_reverts_and_applies(cx: &mut TestAppContext) {
     // A broken theme file is a notice, not a crash; the rest still load.
     std::fs::write(themes.join("broken.json"), "{ nope").expect("write");
     workspace.update(cx, |w, cx| w.reload_settings(cx));
-    let problems = cx.read(|cx| cx.global::<Settings>().problems.clone());
+    let problems = cx.read(|cx| crate::settings::current(cx).problems.clone());
     assert!(problems.iter().any(|p| p.starts_with("themes/broken.json")));
     assert_eq!(theme_name(cx), "Paper");
 
@@ -159,14 +158,14 @@ fn tree_view_rows_resolve_file_icons(cx: &mut TestAppContext) {
     // A user icon theme: its own mappings and default win; what it lacks
     // (folders) comes from the built-in set.
     cx.update(|_, cx| {
-        assert!(cx.global_mut::<Settings>().set_icon_theme("mono"));
+        assert!(crate::settings::current_mut(cx).set_icon_theme("mono"));
     });
     assert_eq!(icon("main.rs", cx).as_deref(), Some("r.svg"));
     assert_eq!(icon("Cargo.toml", cx).as_deref(), Some("f.svg"));
     assert_eq!(icon("src", cx).as_deref(), Some("folder-open"));
 
     // Icons can be turned off.
-    cx.update(|_, cx| cx.global_mut::<Settings>().config.show_file_icons = false);
+    cx.update(|_, cx| crate::settings::current_mut(cx).config.show_file_icons = false);
     assert_eq!(icon("main.rs", cx), None);
 }
 
@@ -210,7 +209,7 @@ fn material_themes_and_vscode_import(cx: &mut TestAppContext) {
     assert!(home.path().join("editor/themes/fixture.toml").is_file());
     assert!(config_text(home.path()).contains("theme = \"Fixture\""));
     cx.read(|cx| {
-        let theme = &cx.global::<Settings>().theme;
+        let theme = &crate::settings::current(cx).theme;
         assert!(!theme.dark);
         assert_eq!(theme.ui("editor").to_hex(), "#fcfcfc");
         assert_eq!(theme.ui("background").to_hex(), "#e8e8e8");
@@ -238,7 +237,7 @@ fn every_bundled_theme_keeps_text_readable(cx: &mut TestAppContext) {
     let registry = ThemeRegistry::builtins();
     let mut failures = Vec::new();
     for entry in registry.entries() {
-        let theme = registry.get(&entry.name).expect("listed theme");
+        let theme = std::sync::Arc::new(registry.get(&entry.name).expect("listed theme"));
         cx.update(|cx| {
             crate::theme_apply::apply(&theme, cx);
             let ui = cx.theme().clone();

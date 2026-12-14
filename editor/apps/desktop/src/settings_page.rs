@@ -11,8 +11,6 @@ use ferrum_ui::settings::widgets::{Row, Section, Switch};
 use ferrumeditor_core::config::{Config, set_bool_value};
 use gpui::{AnyElement, App, Hsla, IntoElement, ParentElement, Styled, Window};
 
-use crate::settings::Settings;
-
 /// A boolean `config.toml` key shown as a switch.
 struct Toggle {
     key: &'static str,
@@ -140,7 +138,7 @@ pub fn set_bool(key: &str, on: bool, cx: &mut App) -> Result<(), String> {
         .chain(EDITING)
         .find(|t| t.key == key)
         .ok_or_else(|| format!("unknown setting `{key}`"))?;
-    let settings = cx.global_mut::<Settings>();
+    let settings = crate::settings::current_mut(cx);
     (toggle.set)(&mut settings.config, on);
     let Some(path) = settings.files.as_ref().map(|f| f.config.clone()) else {
         return Ok(());
@@ -204,8 +202,8 @@ impl SettingsPage for EditorPage {
             "history",
         ]
     }
-    fn render(&self, _: &mut Window, cx: &mut App) -> AnyElement {
-        let config = cx.global::<Settings>().config.clone();
+    fn render(&self, window: &mut Window, cx: &mut App) -> AnyElement {
+        let config = crate::settings::of(window, cx).config.clone();
         gpui::div()
             .flex()
             .flex_col()

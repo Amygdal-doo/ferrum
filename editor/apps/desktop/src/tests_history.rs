@@ -9,7 +9,6 @@ use ferrumeditor_core::config::AutoSave;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use crate::editor::{EditorView, local_history};
-use crate::settings::Settings;
 use crate::tests::init_with_user_dir;
 use crate::workspace::Workspace;
 
@@ -133,7 +132,7 @@ fn local_history_off_keeps_nothing(cx: &mut TestAppContext) {
     let project = tempfile::tempdir().expect("tempdir");
     let file = canonical(&project).join("a.txt");
     let (workspace, editor, cx) = workspace_with_file(home.path(), &file, "a", cx);
-    cx.update(|_, cx| cx.global_mut::<Settings>().config.local_history = false);
+    cx.update(|_, cx| crate::settings::current_mut(cx).config.local_history = false);
     set_text(&editor, "b", cx);
     save(&workspace, &editor, cx);
     assert!(!home.path().join("editor/history").exists());
@@ -150,7 +149,7 @@ fn auto_save_after_delay_skips_untitled(cx: &mut TestAppContext) {
     let file = canonical(&project).join("a.txt");
     let (workspace, editor, cx) = workspace_with_file(home.path(), &file, "a", cx);
     cx.update(|_, cx| {
-        let config = &mut cx.global_mut::<Settings>().config;
+        let config = &mut crate::settings::current_mut(cx).config;
         config.auto_save = AutoSave::AfterDelay;
         config.auto_save_delay_ms = 500;
     });
@@ -187,7 +186,7 @@ fn auto_save_on_focus_and_window_change(cx: &mut TestAppContext) {
     let (a, b) = (root.join("a.txt"), root.join("b.txt"));
     std::fs::write(&b, "b").expect("write");
     let (workspace, editor, cx) = workspace_with_file(home.path(), &a, "a", cx);
-    cx.update(|_, cx| cx.global_mut::<Settings>().config.auto_save = AutoSave::OnFocusChange);
+    cx.update(|_, cx| crate::settings::current_mut(cx).config.auto_save = AutoSave::OnFocusChange);
     // Focus events need an active window.
     cx.update(|window, _| window.activate_window());
     editor.update_in(cx, |e, window, cx| e.focus(window, cx));
@@ -202,7 +201,7 @@ fn auto_save_on_focus_and_window_change(cx: &mut TestAppContext) {
     assert_eq!(std::fs::read_to_string(&a).expect("read"), "1a");
 
     // on_window_change: leaving the window saves; focus changes don't.
-    cx.update(|_, cx| cx.global_mut::<Settings>().config.auto_save = AutoSave::OnWindowChange);
+    cx.update(|_, cx| crate::settings::current_mut(cx).config.auto_save = AutoSave::OnWindowChange);
     other.update_in(cx, |e, window, cx| e.focus(window, cx));
     draw(cx);
     cx.simulate_input("2");
@@ -263,7 +262,7 @@ fn without_hot_exit_quitting_still_asks(cx: &mut TestAppContext) {
     let project = tempfile::tempdir().expect("tempdir");
     let file = canonical(&project).join("a.txt");
     let (workspace, editor, cx) = workspace_with_file(home.path(), &file, "a", cx);
-    cx.update(|_, cx| cx.global_mut::<Settings>().config.hot_exit = false);
+    cx.update(|_, cx| crate::settings::current_mut(cx).config.hot_exit = false);
     set_text(&editor, "b", cx);
     workspace.update_in(cx, |w, window, cx| w.quit(window, cx));
     cx.run_until_parked();

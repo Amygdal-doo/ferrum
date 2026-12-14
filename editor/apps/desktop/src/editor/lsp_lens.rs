@@ -23,7 +23,6 @@ use serde_json::json;
 
 use super::element::FrameStyle;
 use super::{EditorEvent, EditorView};
-use crate::settings::Settings;
 
 /// Pause after edits before asking for lenses and links again.
 const LENS_LINKS_DEBOUNCE: Duration = Duration::from_millis(400);
@@ -92,7 +91,7 @@ impl EditorView {
     /// A server became ready or asked for a refresh: fetch what was not
     /// fetched yet (or everything when `force`).
     pub(super) fn lens_links_status(&mut self, force: bool, cx: &mut Context<Self>) {
-        self.lens_links.enabled = cx.global::<Settings>().config.code_lens;
+        self.lens_links.enabled = self.settings(cx).config.code_lens;
         let ready = self.lsp.doc.as_ref().is_some_and(|d| d.client.is_ready());
         if ready && (force || !self.lens_links.requested) {
             self.lens_links.requested = true;
@@ -121,7 +120,7 @@ impl EditorView {
         self.lens_links.requested = true;
         let caps = doc.client.capabilities().unwrap_or_default();
         let want_lenses =
-            cx.global::<Settings>().config.code_lens && has_capability(&caps, "codeLensProvider");
+            self.settings(cx).config.code_lens && has_capability(&caps, "codeLensProvider");
         let want_links = has_capability(&caps, "documentLinkProvider");
         if !want_lenses && !self.lens_links.lenses.is_empty() {
             self.lens_links.lenses.clear();

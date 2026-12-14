@@ -81,6 +81,9 @@ use ferrumeditor_core::tool_layout::{Dock, ToolKind};
 
 pub struct Workspace {
     focus_handle: FocusHandle,
+    /// The window it fills (its profile's settings are this window's,
+    /// see `crate::settings::of`).
+    window_id: gpui::WindowId,
     /// The first of `roots`: the folder single-folder features use.
     pub root: Option<PathBuf>,
     /// Every root folder of the window (see `roots.rs`).
@@ -176,6 +179,9 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // The window takes the profile of the one it was opened from.
+        let window_id = crate::settings::window_id(window);
+        crate::settings::register(window_id, cx);
         let find_bar = cx.new(|cx| FindBar::new(window, cx));
         let project_find = cx.new(|cx| ProjectFind::new(window, cx));
         // Find in files sees unsaved edits of open files.
@@ -198,6 +204,7 @@ impl Workspace {
             // Files may change while the window is in the background.
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
+                    this.on_window_focused(cx);
                     this.check_disk_changes(window, cx);
                     // With several windows, servers start for the project
                     // of the window in front.
@@ -242,6 +249,7 @@ impl Workspace {
         }
         let mut this = Self {
             focus_handle: cx.focus_handle(),
+            window_id,
             root: None,
             roots: Vec::new(),
             workspace_file: None,
@@ -434,29 +442,21 @@ impl Workspace {
             return;
         }
         // Extension code (a package's handler).
-        let package = cx
-            .global::<crate::settings::Settings>()
-            .extension_registry
-            .get(name);
+        let package = self.settings(cx).extension_registry.get(name);
         if let Some(handler) = package {
             handler(self, window, cx);
             return;
         }
         // An extension's command runs built-in ones (never another
         // extension's, so this cannot loop).
-        let run = cx
-            .global::<crate::settings::Settings>()
+        let run = self
+            .settings(cx)
             .extension_commands
             .get(name)
             .map(|c| c.run.clone());
         if let Some(run) = run {
             for target in run {
-                if cx
-                    .global::<crate::settings::Settings>()
-                    .extension_commands
-                    .get(&target)
-                    .is_none()
-                {
+                if self.settings(cx).extension_commands.get(&target).is_none() {
                     self.run_command(&target, window, cx);
                 }
             }
@@ -593,6 +593,8 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // This window's profile (theme) for everything drawn in it.
+        crate::theme_apply::for_window(self.window_id, cx);
         self.update_window_title(window, cx);
         self.sync_chat_visibility(cx);
         self.follow_outline(cx);

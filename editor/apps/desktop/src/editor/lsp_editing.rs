@@ -19,7 +19,6 @@ use serde_json::{Value, json};
 
 use super::lsp::identifier_at;
 use super::{EditorEvent, EditorView, HIGHLIGHT_LIMIT};
-use crate::settings::Settings;
 
 /// Pause after the caret moves before asking for linked editing ranges.
 const LINKED_DELAY: Duration = Duration::from_millis(60);
@@ -197,7 +196,7 @@ impl EditorView {
         }
         let single = selections.len() == 1 && selections[0].is_empty();
         if !single
-            || !cx.global::<Settings>().config.linked_editing
+            || !self.settings(cx).config.linked_editing
             || !self.server_offers("linkedEditingRangeProvider")
         {
             // Not remembered: a server that becomes ready asks next frame.

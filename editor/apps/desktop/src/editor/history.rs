@@ -13,7 +13,6 @@ use ferrumeditor_core::local_history::{Limits, LocalHistory};
 use gpui::{AnyElement, App, Context, Window};
 
 use super::{EditorEvent, EditorView};
-use crate::settings::Settings;
 
 /// What a read-only snapshot view shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,7 +27,7 @@ pub struct SnapshotOf {
 
 /// The local history store, when there is a user folder and it is on.
 pub fn local_history(cx: &App) -> Option<LocalHistory> {
-    let settings = cx.global::<Settings>();
+    let settings = crate::settings::current(cx);
     if !settings.config.local_history {
         return None;
     }
@@ -162,13 +161,13 @@ impl EditorView {
         }
     }
 
-    fn auto_save_mode(cx: &App) -> AutoSave {
-        cx.global::<Settings>().config.auto_save
+    fn auto_save_mode(&self, cx: &App) -> AutoSave {
+        self.settings(cx).config.auto_save
     }
 
     /// After an edit: with `after_delay`, (re)starts the save timer.
     pub(super) fn schedule_auto_save(&mut self, cx: &mut Context<Self>) {
-        if Self::auto_save_mode(cx) != AutoSave::AfterDelay
+        if self.auto_save_mode(cx) != AutoSave::AfterDelay
             || self.path.is_none()
             || self.read_only()
             || !self.is_dirty()
@@ -176,7 +175,7 @@ impl EditorView {
             self.auto_save_task = None;
             return;
         }
-        let delay = Duration::from_millis(cx.global::<Settings>().config.auto_save_delay_ms);
+        let delay = Duration::from_millis(self.settings(cx).config.auto_save_delay_ms);
         self.auto_save_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
             this.update(cx, |this, cx| this.auto_save(cx)).ok();
@@ -185,7 +184,7 @@ impl EditorView {
 
     /// The editor lost focus.
     pub(super) fn on_focus_out(&mut self, cx: &mut Context<Self>) {
-        if Self::auto_save_mode(cx) == AutoSave::OnFocusChange {
+        if self.auto_save_mode(cx) == AutoSave::OnFocusChange {
             self.auto_save(cx);
         }
     }
@@ -193,7 +192,7 @@ impl EditorView {
     /// The window lost focus.
     pub fn on_window_deactivated(&mut self, cx: &mut Context<Self>) {
         if matches!(
-            Self::auto_save_mode(cx),
+            self.auto_save_mode(cx),
             AutoSave::OnFocusChange | AutoSave::OnWindowChange
         ) {
             self.auto_save(cx);

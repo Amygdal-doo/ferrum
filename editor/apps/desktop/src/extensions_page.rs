@@ -14,8 +14,6 @@ use ferrumeditor_core::extensions::install::{self, Staged};
 use ferrumeditor_core::extensions::store::{ExtensionStore, Installed, Status};
 use gpui::ScrollHandle;
 
-use crate::settings::Settings;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtensionsTab {
     Installed,
@@ -69,12 +67,12 @@ pub struct ExtensionsPage {
 impl EventEmitter<ExtensionsPageEvent> for ExtensionsPage {}
 
 fn store(cx: &App) -> &ExtensionStore {
-    &cx.global::<Settings>().extensions
+    &crate::settings::current(cx).extensions
 }
 
 /// The registry clone (empty without a home folder).
 fn load_index(cx: &App) -> Index {
-    if cx.global::<Settings>().files.is_none() {
+    if crate::settings::current(cx).files.is_none() {
         return Index::default();
     }
     Index::load(&store(cx).dirs.index)
@@ -90,7 +88,7 @@ impl ExtensionsPage {
                     cx.notify();
                 }
             }),
-            cx.observe_global::<Settings>(|_, cx| cx.notify()),
+            cx.observe_global::<crate::settings::WindowProfiles>(|_, cx| cx.notify()),
         ];
         let index = load_index(cx);
         Self {
@@ -149,7 +147,7 @@ impl ExtensionsPage {
     }
 
     fn has_home(&mut self, cx: &mut Context<Self>) -> bool {
-        let ok = cx.global::<Settings>().files.is_some();
+        let ok = crate::settings::current(cx).files.is_some();
         if !ok {
             self.error = Some("No home folder: extensions cannot be installed".into());
             cx.notify();
@@ -243,7 +241,7 @@ impl ExtensionsPage {
 
     fn commit(&mut self, staged: Staged, grant: Capabilities, cx: &mut Context<Self>) {
         let name = format!("{} {}", staged.manifest.name, staged.manifest.version);
-        let result = staged.commit(&mut cx.global_mut::<Settings>().extensions, grant);
+        let result = staged.commit(&mut crate::settings::current_mut(cx).extensions, grant);
         self.finish(result.map(|_| format!("Installed {name}")), cx);
     }
 
@@ -274,8 +272,7 @@ impl ExtensionsPage {
         match dialog.kind {
             GrantKind::Install(staged) => self.commit(*staged, dialog.grant, cx),
             GrantKind::Widen => {
-                let result = cx
-                    .global_mut::<Settings>()
+                let result = crate::settings::current_mut(cx)
                     .extensions
                     .grant(&dialog.id, dialog.grant)
                     .map(|_| format!("{} is active", dialog.title))
@@ -292,8 +289,7 @@ impl ExtensionsPage {
     }
 
     pub fn set_enabled(&mut self, id: &str, enabled: bool, cx: &mut Context<Self>) {
-        let result = cx
-            .global_mut::<Settings>()
+        let result = crate::settings::current_mut(cx)
             .extensions
             .set_enabled(id, enabled)
             .map(|_| String::new())
@@ -302,8 +298,7 @@ impl ExtensionsPage {
     }
 
     pub fn uninstall(&mut self, id: &str, cx: &mut Context<Self>) {
-        let result = cx
-            .global_mut::<Settings>()
+        let result = crate::settings::current_mut(cx)
             .extensions
             .uninstall(id)
             .map(|_| format!("Uninstalled {id}"));
@@ -313,7 +308,7 @@ impl ExtensionsPage {
     /// Adds a dev folder; asks for its capabilities when it has any.
     pub fn install_dev(&mut self, dir: &std::path::Path, cx: &mut Context<Self>) {
         self.tab = ExtensionsTab::Dev;
-        let result = cx.global_mut::<Settings>().extensions.add_dev(dir);
+        let result = crate::settings::current_mut(cx).extensions.add_dev(dir);
         match result {
             Ok(manifest) => {
                 self.finish(

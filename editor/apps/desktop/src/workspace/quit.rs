@@ -96,7 +96,7 @@ impl Workspace {
         let notebooks = self.dirty_notebook_count(cx);
         // Hot exit: unsaved buffers come back next launch, no questions.
         if notebooks == 0
-            && cx.global::<crate::settings::Settings>().config.hot_exit
+            && self.settings(cx).config.hot_exit
             && self.save_session_hot(&elsewhere, cx)
         {
             cx.quit();

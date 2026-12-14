@@ -204,9 +204,8 @@ fn zoom_keys_and_reloading_from_disk(cx: &mut TestAppContext) {
     draw(cx);
 
     // ⌘= / ⌘- step the zoom; ⌘0 fits again. The editor font is untouched.
-    let font = |cx: &mut VisualTestContext| {
-        cx.read(|cx| cx.global::<crate::settings::Settings>().font_size_delta)
-    };
+    let font =
+        |cx: &mut VisualTestContext| cx.read(|cx| crate::settings::current(cx).font_size_delta);
     let before = font(cx);
     let fitted = viewer.read_with(cx, |v, _| v.scale());
     cx.simulate_keystrokes(&primary("cmd-="));

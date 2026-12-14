@@ -20,7 +20,6 @@ use gpui::{Context, Task};
 use serde_json::{Value, json};
 
 use super::{EditorEvent, EditorView};
-use crate::settings::Settings;
 
 /// Pause after the caret settles before the lightbulb and the highlights
 /// are asked for.
@@ -262,7 +261,7 @@ impl EditorView {
     /// After typing (or Enter): the server formats around the caret when
     /// `typed` ends with one of its trigger characters.
     pub(super) fn format_on_type(&mut self, typed: &str, cx: &mut Context<Self>) {
-        if !cx.global::<Settings>().config.format_on_type || self.state.selections().len() != 1 {
+        if !self.settings(cx).config.format_on_type || self.state.selections().len() != 1 {
             return;
         }
         let Some(last) = typed.chars().next_back() else {

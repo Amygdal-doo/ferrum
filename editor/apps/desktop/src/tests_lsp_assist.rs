@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 
 use crate::editor::EditorView;
 use crate::lsp_store::{GlobalLsp, LspStore};
-use crate::settings::Settings;
 use crate::tests::{init, primary};
 use crate::tests_lsp::{active, has_python, line, wait_until};
 use crate::workspace::Workspace;
@@ -176,7 +175,7 @@ fn open_with_assist_server<'a>(
         std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     }
     cx.update(|cx| {
-        let settings = cx.global_mut::<Settings>();
+        let settings = crate::settings::current_mut(cx);
         settings.config.lsp.servers.insert(
             "rust".into(),
             LspServerConfig {
@@ -397,7 +396,7 @@ fn incremental_sync_hints_tokens_highlights_lightbulb_and_formatting(cx: &mut Te
     });
 
     // Format on type, once turned on: `;` tidies the line.
-    cx.update(|_, cx| cx.global_mut::<Settings>().config.format_on_type = true);
+    cx.update(|_, cx| crate::settings::current_mut(cx).config.format_on_type = true);
     assert_eq!(line(&editor, 5, cx), "    // fixme");
     type_at(&editor, 5, 12, "\n", cx);
     cx.simulate_input("    let  c  =  3");

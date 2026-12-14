@@ -17,7 +17,7 @@ use ferrumeditor_core::keymap_edit::{
 };
 use gpui::{Keystroke, ScrollHandle};
 
-use crate::settings::{MAC, Settings};
+use crate::settings::MAC;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeymapPageEvent {
@@ -57,7 +57,7 @@ pub struct KeymapPage {
 impl EventEmitter<KeymapPageEvent> for KeymapPage {}
 
 fn read_keymap(cx: &App) -> Result<String, String> {
-    let settings = cx.global::<Settings>();
+    let settings = crate::settings::current(cx);
     let Some(files) = &settings.files else {
         return Err("No home folder: key bindings live in memory only".into());
     };
@@ -86,7 +86,7 @@ impl KeymapPage {
                 }
             }),
             // The settings reloaded (this page, or the file edited by hand).
-            cx.observe_global::<Settings>(|this, cx| {
+            cx.observe_global::<crate::settings::WindowProfiles>(|this, cx| {
                 this.reload_user(cx);
                 cx.notify();
             }),
@@ -149,7 +149,7 @@ impl KeymapPage {
 
     /// The table's rows matching the search.
     pub fn rows(&self, cx: &App) -> Vec<ShortcutRow> {
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::current(cx);
         shortcut_rows(&settings.commands, &self.user, MAC)
             .into_iter()
             .filter(|row| row.matches(&self.query, MAC))
@@ -221,7 +221,7 @@ impl KeymapPage {
             return;
         }
         let keys = recording.keys();
-        let commands = cx.global::<Settings>().commands.clone();
+        let commands = crate::settings::current(cx).commands.clone();
         self.edit(cx, |source| {
             rebind(
                 source,
@@ -235,12 +235,12 @@ impl KeymapPage {
     }
 
     pub fn remove_binding(&mut self, command: &str, keys: &str, cx: &mut Context<Self>) {
-        let commands = cx.global::<Settings>().commands.clone();
+        let commands = crate::settings::current(cx).commands.clone();
         self.edit(cx, |source| unbind(source, &commands, MAC, command, keys));
     }
 
     pub fn reset_command(&mut self, command: &str, cx: &mut Context<Self>) {
-        let commands = cx.global::<Settings>().commands.clone();
+        let commands = crate::settings::current(cx).commands.clone();
         self.edit(cx, |source| reset(source, &commands, MAC, command));
     }
 
@@ -252,8 +252,7 @@ impl KeymapPage {
     ) {
         let result = read_keymap(cx).and_then(|source| {
             let next = change(&source)?;
-            let path = cx
-                .global::<Settings>()
+            let path = crate::settings::current(cx)
                 .files
                 .as_ref()
                 .map(|f| f.keymap.clone())
@@ -273,15 +272,14 @@ impl KeymapPage {
     }
 
     fn keymap(cx: &App) -> &Keymap {
-        &cx.global::<Settings>().keymap
+        &crate::settings::current(cx).keymap
     }
 
     fn recording_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let recording = self.recording.as_ref()?;
         let colors = cx.theme().colors().clone();
         let keys = recording.keys();
-        let scope = cx
-            .global::<Settings>()
+        let scope = crate::settings::current(cx)
             .commands
             .iter()
             .find(|c| c.name == recording.command)

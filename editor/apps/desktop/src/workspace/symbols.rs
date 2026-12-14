@@ -20,7 +20,6 @@ use crate::editor::EditorView;
 use crate::lsp_store::LspStore;
 use crate::picker::{PickerItem, PickerKind};
 use crate::registry::CommandRegistry;
-use crate::settings::Settings;
 
 /// Pause after typing before the language servers are asked.
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(120);
@@ -75,7 +74,7 @@ pub(super) fn register(r: &mut CommandRegistry) {
         cx.notify();
     });
     r.register("breadcrumbs:toggle", |w, _, cx| {
-        let on = !cx.global::<Settings>().config.breadcrumbs;
+        let on = !w.settings(cx).config.breadcrumbs;
         if let Err(error) = crate::settings_page::set_bool("breadcrumbs", on, cx) {
             w.error(error, cx);
         }
@@ -86,7 +85,7 @@ pub(super) fn register(r: &mut CommandRegistry) {
 /// The badge letter and its colour for a symbol kind.
 pub(super) fn badge(kind: u32, cx: &App) -> (&'static str, Hsla) {
     let (letter, token) = kind_badge(kind);
-    let theme = &cx.global::<Settings>().theme;
+    let theme = &crate::settings::current(cx).theme;
     let color = theme
         .syntax(token)
         .unwrap_or_else(|| theme.ui("text_muted"));

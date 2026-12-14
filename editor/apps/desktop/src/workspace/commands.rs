@@ -8,7 +8,6 @@ use ferrumeditor_core::session::SplitAxis;
 use super::Workspace;
 use crate::picker::PickerKind;
 use crate::registry::CommandRegistry;
-use crate::settings::Settings;
 
 pub(super) fn builtin_registry() -> CommandRegistry {
     let mut r = CommandRegistry::default();
@@ -21,8 +20,8 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("application:open-folder", |w, window, cx| {
         w.open_folder_dialog(window, cx)
     });
-    r.register("application:new-window", |_, _, cx| {
-        crate::windows::open_window(Vec::new(), cx)
+    r.register("application:new-window", |w, _, cx| {
+        crate::windows::open_window_from(Vec::new(), Some(w.window_id), cx)
     });
     r.register("application:open-settings", |_, _, cx| {
         ferrum_ui::open_settings(None, cx)
@@ -205,13 +204,15 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("navigation:forward", |w, window, cx| {
         w.go_back(false, window, cx)
     });
-    r.register("window:increase-font-size", |_, _, cx| {
-        adjust_font(cx, Some(1.0))
+    r.register("window:increase-font-size", |_, window, cx| {
+        adjust_font(window, cx, Some(1.0))
     });
-    r.register("window:decrease-font-size", |_, _, cx| {
-        adjust_font(cx, Some(-1.0))
+    r.register("window:decrease-font-size", |_, window, cx| {
+        adjust_font(window, cx, Some(-1.0))
     });
-    r.register("window:reset-font-size", |_, _, cx| adjust_font(cx, None));
+    r.register("window:reset-font-size", |_, window, cx| {
+        adjust_font(window, cx, None)
+    });
     r.register("theme:select", |w, window, cx| {
         w.toggle_picker(PickerKind::Theme, window, cx)
     });
@@ -308,11 +309,15 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     });
     // Remote folders over SSH and in dev containers (see `remote/`)
     super::remote::register(&mut r);
+    // Per-window profiles: switch every window at once
+    r.register("profiles:switch-all-windows", |w, window, cx| {
+        w.run_profile_command("profiles:switch-all-windows", window, cx)
+    });
     r
 }
 
-fn adjust_font(cx: &mut Context<Workspace>, delta: Option<f32>) {
-    let settings = cx.global_mut::<Settings>();
+fn adjust_font(window: &Window, cx: &mut Context<Workspace>, delta: Option<f32>) {
+    let settings = crate::settings::of_mut(window, cx);
     settings.font_size_delta = match delta {
         Some(d) => (settings.font_size_delta + d).clamp(-6.0, 40.0),
         None => 0.0,
@@ -335,7 +340,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(files) = cx.global::<Settings>().files.clone() else {
+        let Some(files) = self.settings(cx).files.clone() else {
             self.error("No home folder: settings live in memory only", cx);
             return;
         };
@@ -349,7 +354,7 @@ impl Workspace {
     }
 
     fn use_theme(&mut self, name: &str, cx: &mut Context<Self>) {
-        let settings = cx.global_mut::<Settings>();
+        let settings = self.settings_mut(cx);
         settings.set_theme(name);
         let theme = settings.theme.clone();
         crate::theme_apply::apply(&theme, cx);

@@ -66,8 +66,7 @@ impl TreeView {
         range: std::ops::Range<usize>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let accent =
-            crate::theme_apply::ui(&cx.global::<crate::settings::Settings>().theme, "accent");
+        let accent = crate::theme_apply::ui(&crate::settings::current(cx).theme, "accent");
         range
             .filter_map(|index| self.entries.get(index).cloned().map(|e| (index, e)))
             .map(|(index, entry)| {

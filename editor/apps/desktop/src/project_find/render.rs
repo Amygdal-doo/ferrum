@@ -9,7 +9,6 @@ use ferrumeditor_core::project_replace::ReplaceTarget;
 use gpui::{HighlightStyle, StrikethroughStyle, StyledText};
 
 use super::{ProjectFind, ProjectFindEvent, Row};
-use crate::settings::Settings;
 
 /// `text` from its first non-blank char, with `highlights` moved along.
 fn trimmed(
@@ -108,7 +107,7 @@ impl ProjectFind {
                 let (shown, highlights) = match &preview {
                     // The old match struck through, the new text after it.
                     Some((after, new_range)) => {
-                        let theme = &cx.global::<Settings>().theme;
+                        let theme = &crate::settings::current(cx).theme;
                         let removed = crate::theme_apply::ui(theme, "git_deleted").opacity(0.3);
                         let added = crate::theme_apply::ui(theme, "git_added").opacity(0.3);
                         let range = range.start.min(text.len())..range.end.min(text.len());

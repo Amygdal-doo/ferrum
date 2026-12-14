@@ -1,13 +1,25 @@
 //! Bridges the editor's token theme to the GPUI/`ui` theme so the window
 //! chrome (panels, tabs, buttons, inputs, terminal) follows the active
-//! theme and the user's overrides.
+//! theme and the user's overrides. The `ui` theme is app-wide while each
+//! window has its own profile: a window puts its profile's in place as it
+//! starts drawing ([`for_window`]), from a cache of the converted themes.
 
 use std::sync::Arc;
 
-use ferrum_ui::appearance::AppearancePrefs;
+use ferrum_ui::appearance::{AppearancePrefs, Backdrop};
 use ferrum_ui::theme::{ActiveTheme, Appearance, GlobalTheme};
 use ferrumeditor_core::theme::{Color, Theme};
-use gpui::{App, Hsla, Rgba};
+use gpui::{App, Global, Hsla, Rgba, WindowId};
+
+/// A window chrome theme.
+type UiTheme = Arc<ferrum_ui::theme::Theme>;
+
+/// The `ui` themes made from the editor themes in use (with the backdrop
+/// their interface style set), by editor theme.
+#[derive(Default)]
+struct Converted(Vec<(Arc<Theme>, UiTheme, Backdrop)>);
+
+impl Global for Converted {}
 
 pub fn hsla(color: Color) -> Hsla {
     Rgba {
@@ -24,7 +36,49 @@ pub fn ui(theme: &Theme, token: &str) -> Hsla {
     hsla(theme.ui(token))
 }
 
-pub fn apply(theme: &Theme, cx: &mut App) {
+/// Makes `theme` the window chrome's theme and repaints every window.
+pub fn apply(theme: &Arc<Theme>, cx: &mut App) {
+    let (ui, backdrop) = convert(theme, cx);
+    remember(theme, &ui, backdrop, cx);
+    cx.set_global(backdrop);
+    GlobalTheme::update_theme(cx, ui);
+    cx.refresh_windows();
+}
+
+/// Window `id` starts drawing: its profile's theme becomes the chrome's
+/// (no repaint: the window is drawing already).
+pub fn for_window(id: WindowId, cx: &mut App) {
+    crate::settings::begin_draw(id, cx);
+    let theme = crate::settings::in_window(Some(id), cx).theme.clone();
+    let known = cx.try_global::<Converted>().and_then(|c| {
+        c.0.iter()
+            .find(|(t, ..)| Arc::ptr_eq(t, &theme))
+            .map(|(_, ui, backdrop)| (ui.clone(), *backdrop))
+    });
+    let (ui, backdrop) = match known {
+        Some(known) => known,
+        None => {
+            let (ui, backdrop) = convert(&theme, cx);
+            remember(&theme, &ui, backdrop, cx);
+            (ui, backdrop)
+        }
+    };
+    if !Arc::ptr_eq(cx.theme(), &ui) {
+        cx.set_global(backdrop);
+        GlobalTheme::update_theme(cx, ui);
+    }
+}
+
+/// Keeps `ui` for `theme`, forgetting themes nothing else holds.
+fn remember(theme: &Arc<Theme>, ui: &UiTheme, backdrop: Backdrop, cx: &mut App) {
+    let list = &mut cx.default_global::<Converted>().0;
+    list.retain(|(t, ..)| !Arc::ptr_eq(t, theme) && Arc::strong_count(t) > 1);
+    list.push((theme.clone(), ui.clone(), backdrop));
+}
+
+/// The `ui` theme for `theme` (on the current one's fonts and sizes) and
+/// the backdrop of the interface style.
+fn convert(theme: &Theme, cx: &mut App) -> (UiTheme, Backdrop) {
     let mut base = (**cx.theme()).clone();
     let t = |token: &str| ui(theme, token);
     base.appearance = if theme.dark {
@@ -110,37 +164,44 @@ pub fn apply(theme: &Theme, cx: &mut App) {
     // Keep text readable whatever the token theme says, and rebuild the
     // status tints for this theme's background.
     base.make_legible();
-    // Solid / Gradient / Glass from Settings › Interface.
+    // Solid / Gradient / Glass from Settings › Interface (it sets the
+    // backdrop).
     ferrum_ui::appearance::stylize(&mut base, cx);
-    GlobalTheme::update_theme(cx, Arc::new(base));
-    cx.refresh_windows();
+    let backdrop = ferrum_ui::appearance::backdrop(cx);
+    (Arc::new(base), backdrop)
 }
 
 /// Follows the suite's appearance (Settings › Interface / Themes) unless
 /// the user configured another editor theme: Ferrum Dark / Light map to the
 /// editor's own built-ins, any other built-in theme is converted into an
 /// editor theme so the buffer, tree and tabs match the rest of the suite.
+/// Every loaded profile with a default editor theme follows.
 pub fn follow_appearance(prefs: &AppearancePrefs, appearance: Appearance, cx: &mut App) {
-    let settings = cx.global_mut::<crate::settings::Settings>();
-    if !matches!(
-        settings.config.theme.as_str(),
-        "ferrum-dark" | "ferrum-light"
-    ) {
-        return;
-    }
     let preset = prefs.preset(appearance);
     let builtin = if appearance.is_light() {
         "ferrum-light"
     } else {
         "ferrum-dark"
     };
-    if preset.id == builtin {
-        settings.set_theme(builtin);
-    } else {
-        settings.theme = Arc::new(editor_theme_from(&preset.theme()));
+    let mut followed = false;
+    for settings in crate::settings::all_mut(cx) {
+        if !matches!(
+            settings.config.theme.as_str(),
+            "ferrum-dark" | "ferrum-light"
+        ) {
+            continue;
+        }
+        if preset.id == builtin {
+            settings.set_theme(builtin);
+        } else {
+            settings.theme = Arc::new(editor_theme_from(&preset.theme()));
+        }
+        followed = true;
     }
-    let theme = settings.theme.clone();
-    apply(&theme, cx);
+    if followed {
+        let theme = crate::settings::current(cx).theme.clone();
+        apply(&theme, cx);
+    }
 }
 
 fn color(c: Hsla) -> Color {

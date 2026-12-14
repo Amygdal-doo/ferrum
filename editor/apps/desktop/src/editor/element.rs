@@ -12,7 +12,6 @@ use gpui::{
 
 use super::EditorView;
 use super::layout::{LayoutSnapshot, RowLayout, RunInput, build_runs, splice_inlay_runs};
-use crate::settings::Settings;
 use crate::theme_apply::ui;
 
 const SCROLLBAR_WIDTH: Pixels = px(10.);
@@ -127,7 +126,7 @@ impl Element for EditorElement {
         window: &mut Window,
         cx: &mut App,
     ) -> Frame {
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::of(window, cx);
         let font = gpui::font(SharedString::from(settings.config.font_family.clone()));
         let font_size = px(settings.font_size());
         let line_height = (font_size * settings.config.line_height).round();
@@ -298,7 +297,7 @@ impl EditorView {
         cx: &mut gpui::Context<Self>,
     ) -> Frame {
         self.track_linked_editing(cx);
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::of(window, cx);
         let theme = settings.theme.clone();
         let line_height = style.line_height;
         let char_width = style.char_width;

@@ -11,7 +11,6 @@ use ferrumeditor_core::language::Language;
 use gpui::TestAppContext;
 
 use crate::extensions_page::ExtensionsTab;
-use crate::settings::Settings;
 use crate::tests::{init_with_user_dir, primary};
 use crate::workspace::Workspace;
 
@@ -56,7 +55,7 @@ fn extension_contributions_load_and_commands_run(cx: &mut TestAppContext) {
     write_ocean(home.path());
     init_with_user_dir(cx, home.path());
     cx.read(|cx| {
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::current(cx);
         assert!(settings.problems.is_empty(), "{:?}", settings.problems);
         assert!(settings.themes.get("Ocean Deep").is_some());
         assert!(settings.commands.iter().any(|c| c.name == "ocean:triple"));
@@ -169,7 +168,7 @@ fn extensions_page_installs_grants_disables_and_uninstalls(cx: &mut TestAppConte
     cx.run_until_parked();
     assert!(installed.join("sky/extension.toml").exists());
     cx.read(|cx| {
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::current(cx);
         assert!(settings.themes.get("Sky").is_some());
         assert_eq!(
             settings.extensions.get("sky").map(|i| i.status()),
@@ -192,7 +191,7 @@ fn extensions_page_installs_grants_disables_and_uninstalls(cx: &mut TestAppConte
     cx.run_until_parked();
     cx.read(|cx| {
         assert_eq!(
-            cx.global::<Settings>()
+            crate::settings::current(cx)
                 .extensions
                 .get("needy")
                 .map(|i| i.status()),
@@ -204,7 +203,7 @@ fn extensions_page_installs_grants_disables_and_uninstalls(cx: &mut TestAppConte
     page.update(cx, |p, cx| p.set_enabled("ocean", false, cx));
     cx.run_until_parked();
     cx.read(|cx| {
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::current(cx);
         assert!(!settings.commands.iter().any(|c| c.name == "ocean:triple"));
     });
     page.update(cx, |p, cx| p.uninstall("ocean", cx));

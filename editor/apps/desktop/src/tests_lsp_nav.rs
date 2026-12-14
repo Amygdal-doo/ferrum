@@ -13,7 +13,6 @@ use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 use crate::editor::EditorView;
 use crate::lsp_store::{GlobalLsp, LspStore};
-use crate::settings::Settings;
 use crate::tests::{init, primary};
 use crate::workspace::Workspace;
 
@@ -186,7 +185,7 @@ fn peek_implementation_and_call_hierarchy(cx: &mut TestAppContext) {
     let file = root.join("main.rs");
     std::fs::write(&file, SOURCE).expect("write");
     cx.update(|cx| {
-        let settings = cx.global_mut::<Settings>();
+        let settings = crate::settings::current_mut(cx);
         settings.config.lsp.servers.insert(
             "rust".into(),
             LspServerConfig {

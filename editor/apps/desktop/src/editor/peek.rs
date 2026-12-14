@@ -13,7 +13,6 @@ use gpui::{
 
 use super::popups::popup;
 use super::{EditorView, LayoutSnapshot};
-use crate::settings::Settings;
 use crate::theme_apply::ui;
 
 const LIST_WIDTH: Pixels = px(280.);
@@ -32,7 +31,7 @@ impl EditorView {
         let origin = layout.point_for_offset(peek.anchor)?;
         let entry = peek.list.current()?;
         let line_height = layout.line_height;
-        let font = SharedString::from(cx.global::<Settings>().config.font_family.clone());
+        let font = SharedString::from(self.settings(cx).config.font_family.clone());
         let surface = ui(theme, "surface");
         let border = ui(theme, "border");
         let text = ui(theme, "text");

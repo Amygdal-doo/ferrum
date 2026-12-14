@@ -50,7 +50,7 @@ pub(crate) fn init(cx: &mut TestAppContext) {
         let settings = Settings::load(None, Settings::default_commands());
         assert!(actions::apply_keymap(&settings.keymap, cx).is_empty());
         let theme = settings.theme.clone();
-        cx.set_global(settings);
+        crate::settings::install(settings, cx);
         crate::theme_apply::apply(&theme, cx);
     });
 }
@@ -283,7 +283,7 @@ pub(crate) fn init_with_user_dir(cx: &mut TestAppContext, dir: &Path) {
     cx.update(|cx| {
         let settings = Settings::load(Some(files), Settings::default_commands());
         actions::apply_keymap(&settings.keymap, cx);
-        cx.set_global(settings);
+        crate::settings::install(settings, cx);
     });
 }
 

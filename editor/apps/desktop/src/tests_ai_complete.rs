@@ -15,7 +15,6 @@ use futures::future::BoxFuture;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use crate::editor::{AiCompletionSource, EditorView, ai_completions_enabled};
-use crate::settings::Settings;
 use crate::tests::{init, primary};
 
 const TEXT: &str = "fn main() {\n    let x\n}\n";
@@ -87,7 +86,7 @@ fn setup(
     let source = fake.clone();
     cx.update(|cx| {
         cx.set_global(AiCompletionSource(source));
-        cx.global_mut::<Settings>().config.ai_completion = setting;
+        crate::settings::current_mut(cx).config.ai_completion = setting;
     });
     let (editor, cx) = cx.add_window_view(|window, cx| {
         EditorView::new(TEXT, Some(PathBuf::from("/nowhere/main.rs")), window, cx)
@@ -237,7 +236,7 @@ fn never_asked_while_something_else_is_going_on(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
 
     // Turned off.
-    cx.update(|_, cx| cx.global_mut::<Settings>().config.ai_completion = Some(false));
+    cx.update(|_, cx| crate::settings::current_mut(cx).config.ai_completion = Some(false));
     cx.simulate_input(" x");
     pause(cx);
     assert_eq!(fake.count(), 0);

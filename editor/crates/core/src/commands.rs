@@ -441,6 +441,8 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("remote:close-connection", W, &[]),
     ("remote:show-log", W, &[]),
     ("remote:forward-port", W, &[]),
+    // Per-window profiles: switch every window at once
+    ("profiles:switch-all-windows", W, &[]),
 ];
 
 pub struct Builtins;

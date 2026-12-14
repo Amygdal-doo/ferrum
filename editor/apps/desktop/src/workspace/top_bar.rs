@@ -15,7 +15,7 @@ use ferrumeditor_core::tool_layout::ToolKind;
 
 use super::Workspace;
 use super::tools::{external_app, tool_icon};
-use crate::settings::{MAC, Settings};
+use crate::settings::MAC;
 
 /// The top-bar tools, with the command whose shortcut toggles each.
 pub const TOP_BAR_TOOLS: [(ToolKind, &str); 3] = [
@@ -26,7 +26,7 @@ pub const TOP_BAR_TOOLS: [(ToolKind, &str); 3] = [
 
 /// "⌘⇧P": the first shortcut bound to `command`.
 fn keys(command: &str, cx: &App) -> Option<String> {
-    cx.global::<Settings>()
+    crate::settings::current(cx)
         .keymap
         .keys_for(command)
         .first()

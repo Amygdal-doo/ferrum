@@ -23,8 +23,8 @@ pub struct Session {
     /// Tool pane layout (Git, Agent, Term… docks) per project folder, keyed
     /// by [`tools_key`].
     pub tools: BTreeMap<String, ToolLayout>,
-    /// The active profile; `None` (or one that no longer exists) is
-    /// Default. Profiles are app-wide, so every window writes the same.
+    /// The profile of the window the session was saved from; `None` (or
+    /// one that no longer exists) is Default.
     pub profile: Option<String>,
     /// The multi-root workspace file the window had open, if any.
     pub workspace_file: Option<PathBuf>,

@@ -257,6 +257,8 @@ pub struct EditorView {
     /// The machine the file lives on: it is read, saved, stamped and run
     /// through git there.
     pub(crate) host: Arc<dyn Host>,
+    /// The window it was opened in: its profile's settings apply.
+    window_id: gpui::WindowId,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -317,7 +319,7 @@ impl EditorView {
         let language = path
             .as_deref()
             .map_or(Language::PlainText, |p| Language::detect(p, first_line));
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::of(window, cx);
         let config = settings.config_for(path.as_deref());
         let state = EditorState::new(text, language, config.edit_settings(language));
         // On the UI thread, as always: a few `exists` calls up the folders.
@@ -384,6 +386,7 @@ impl EditorView {
             auto_save_task: None,
             embedded: false,
             host,
+            window_id: crate::settings::window_id(window),
             _subscriptions: subscriptions,
         };
         this.refresh_disk_stamp();
@@ -422,6 +425,11 @@ impl EditorView {
         self.state.language
     }
 
+    /// The settings of the editor's window (its profile's).
+    pub(crate) fn settings<'a>(&self, cx: &'a App) -> &'a Settings {
+        crate::settings::in_window(Some(self.window_id), cx)
+    }
+
     pub fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
         let changed = self.state.language != language;
         self.state.language = language;
@@ -436,7 +444,7 @@ impl EditorView {
     /// Re-reads per-language settings after config.toml (or the project's
     /// settings) changed.
     pub fn apply_settings(&mut self, cx: &mut Context<Self>) {
-        let settings = cx.global::<Settings>();
+        let settings = self.settings(cx);
         self.state.settings = settings.config.edit_settings(self.state.language);
         self.soft_wrap = settings.config.soft_wrap_for(self.state.language);
         self.show_line_numbers = settings.config.show_line_numbers;
@@ -444,7 +452,7 @@ impl EditorView {
         self.show_minimap = settings.config.minimap;
         // Code lenses on or off.
         self.lens_links_status(true, cx);
-        let config = cx.global::<Settings>().config_for(self.path.as_deref());
+        let config = self.settings(cx).config_for(self.path.as_deref());
         let language = self.state.language;
         self.state.settings = config.edit_settings(language);
         self.soft_wrap = config.soft_wrap_for(language);
@@ -490,7 +498,7 @@ impl EditorView {
     }
 
     pub fn save_options(&self, cx: &App) -> SaveOptions {
-        let config = cx.global::<Settings>().config_for(self.path.as_deref());
+        let config = self.settings(cx).config_for(self.path.as_deref());
         let language = self.state.language;
         SaveOptions {
             line_ending: self.line_ending,
@@ -666,7 +674,7 @@ impl EditorView {
 
     /// Line height for the current settings (as prepaint computes it).
     pub fn line_height(cx: &App) -> Pixels {
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::current(cx);
         (px(settings.font_size()) * settings.config.line_height).round()
     }
 

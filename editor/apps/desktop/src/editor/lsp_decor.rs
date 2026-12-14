@@ -17,7 +17,6 @@ use ferrumeditor_core::lsp::{Client, PositionEncoding};
 use gpui::{Context, Task};
 
 use super::EditorView;
-use crate::settings::Settings;
 
 /// Pause after typing before hints are asked again.
 const INLAY_DEBOUNCE: Duration = Duration::from_millis(300);
@@ -226,7 +225,7 @@ impl EditorView {
 
     /// Re-reads `inlay_hints` after config.toml changed.
     pub(super) fn apply_inlay_setting(&mut self, cx: &mut Context<Self>) {
-        let enabled = cx.global::<Settings>().config.inlay_hints;
+        let enabled = self.settings(cx).config.inlay_hints;
         self.set_inlay_hints(enabled, cx);
     }
 }

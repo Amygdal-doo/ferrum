@@ -12,7 +12,6 @@ use gpui::{AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext
 
 use crate::lsp_store::{GlobalLsp, LspStore};
 use crate::problems_panel::ProblemFilter;
-use crate::settings::Settings;
 use crate::tests::{init, init_with_user_dir, primary};
 use crate::workspace::Workspace;
 
@@ -228,7 +227,9 @@ fn zen_mode_hides_the_chrome_and_two_escapes_leave(cx: &mut TestAppContext) {
 
     // Line numbers stay when the setting says so; the command toggles too.
     cx.update(|_, cx| {
-        cx.global_mut::<Settings>().config.zen_hide_line_numbers = false;
+        crate::settings::current_mut(cx)
+            .config
+            .zen_hide_line_numbers = false;
     });
     workspace.update_in(cx, |w, window, cx| {
         w.run_command("zen-mode:toggle", window, cx)
@@ -253,7 +254,7 @@ fn keyboard_shortcuts_record_remove_and_reset(cx: &mut TestAppContext) {
     let (workspace, cx) = workspace(&root, cx);
     let keys = |command: &str, cx: &mut VisualTestContext| -> Vec<String> {
         cx.update(|_, cx| {
-            cx.global::<Settings>()
+            crate::settings::current(cx)
                 .keymap
                 .keys_for(command)
                 .into_iter()

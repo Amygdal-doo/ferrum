@@ -35,7 +35,7 @@ pub const RELEASES: &[Release] = &[
             ),
             Highlight::new(
                 "Profiles",
-                "Keep separate settings, key bindings, snippets and theme overrides for work, teaching or streaming. Profiles: Switch… changes them in every window and the status bar names the active one; make profiles empty or from the current one, export and import them as .ferrum-profile files, or bring your VS Code profiles over.",
+                "Keep separate settings, key bindings, snippets and theme overrides for work, teaching or streaming. Each window has its own profile: Profiles: Switch… changes this window's (new windows take it too), Profiles: Switch All Windows… every window's, and the status bar names it; make profiles empty or from the current one, export and import them as .ferrum-profile files, or bring your VS Code profiles over.",
             ),
             Highlight::new(
                 "Extensions",

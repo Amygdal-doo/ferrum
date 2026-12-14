@@ -9,7 +9,6 @@ use ferrumeditor_core::tool_layout::ToolKind;
 use super::Workspace;
 use crate::picker::{PickerItem, PickerKind};
 use crate::registry::CommandRegistry;
-use crate::settings::Settings;
 
 pub(super) fn register(r: &mut CommandRegistry) {
     r.register("agents:toggle-panel", |w, window, cx| {
@@ -21,7 +20,7 @@ pub(super) fn register(r: &mut CommandRegistry) {
 }
 
 fn agents(cx: &App) -> Vec<AgentDef> {
-    core_agents::all_agents(&cx.global::<Settings>().config.agents)
+    core_agents::all_agents(&crate::settings::current(cx).config.agents)
 }
 
 fn path_env() -> String {

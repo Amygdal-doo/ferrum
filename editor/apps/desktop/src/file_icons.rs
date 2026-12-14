@@ -42,7 +42,7 @@ pub fn file_kind(is_dir: bool, expanded: bool) -> EntryKind {
 /// The icon element for `path`, tinted by the icon theme (or the theme's
 /// muted text colour); `None` when icons are hidden.
 pub fn icon_element(path: &Path, kind: EntryKind, cx: &App) -> Option<AnyElement> {
-    let settings = cx.global::<Settings>();
+    let settings = crate::settings::current(cx);
     let icon = icon_for(path, kind, settings)?;
     let color = icon
         .color

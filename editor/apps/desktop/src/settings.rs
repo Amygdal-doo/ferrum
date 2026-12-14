@@ -1,11 +1,12 @@
-//! The user's settings as a GPUI global: config, themes, icon themes,
+//! The user's settings of one profile: config, themes, icon themes,
 //! keymap, snippets and the command catalogue. Reloaded whenever a file in
 //! `~/.ferrum/editor/` (or its `themes/` / `icon-themes/` folders) changes.
 //! Each open project's `.ferrum/editor.toml` (or `.vscode/settings.json`)
 //! is laid over the config for that project's files, on top of the
 //! settings of the multi-root workspace file it was opened with (user →
-//! workspace file → root, the innermost winning). The files come from
-//! the active profile (see `ferrumeditor_core::profiles`), app-wide.
+//! workspace file → root, the innermost winning). The files come from a
+//! profile (see `ferrumeditor_core::profiles`): each window has its own,
+//! kept with the others in [`WindowProfiles`] and read with [`of`].
 //! Active extensions add themes, icon themes, snippets, commands (some run
 //! by their code, see `extension_runtime`) and languages.
 
@@ -25,10 +26,17 @@ use ferrumeditor_core::project_config::ProjectLayer;
 use ferrumeditor_core::snippets::SnippetSet;
 use ferrumeditor_core::theme::registry::ThemeRegistry;
 use ferrumeditor_core::theme::{Theme, ThemeOverrides};
-use gpui::Global;
 
 use crate::extension_runtime::WasmPackage;
 use crate::registry::{CommandRegistry, Package};
+
+mod windows;
+
+pub use windows::{
+    WindowProfiles, all_mut, assign, assign_loaded, begin_draw, current, current_mut, focus,
+    in_window, in_window_mut, install, is_focused, keymap_installed, loaded, loaded_names, of,
+    of_mut, register, window_id, windows_on,
+};
 
 pub const MAC: bool = cfg!(target_os = "macos");
 
@@ -81,8 +89,6 @@ pub struct Settings {
     /// Runtime icon theme choice (preview), until config.toml changes.
     pub icon_theme_override: Option<String>,
 }
-
-impl Global for Settings {}
 
 fn read(path: Option<&std::path::Path>) -> String {
     path.and_then(|p| std::fs::read_to_string(p).ok())

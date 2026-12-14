@@ -563,11 +563,7 @@ impl Workspace {
             if current.is_none() || current == stamp {
                 continue;
             }
-            let ask = dirty
-                && cx
-                    .global::<crate::settings::Settings>()
-                    .config
-                    .confirm_reload_dirty;
+            let ask = dirty && self.settings(cx).config.confirm_reload_dirty;
             if !ask {
                 if let Err(error) = editor.update(cx, |e, cx| e.reload_from_disk(cx)) {
                     self.error(format!("Reload failed: {error}"), cx);

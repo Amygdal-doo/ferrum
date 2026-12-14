@@ -25,7 +25,6 @@ use serde_json::{Value, json};
 
 use crate::editor::BreakpointMark;
 use crate::lsp_store::LspStore;
-use crate::settings::Settings;
 
 pub use panel::{DebugPanel, DebugPanelEvent};
 
@@ -102,7 +101,7 @@ const CONSOLE_LIMIT: usize = 5_000;
 
 impl Debugger {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let files = cx.global::<Settings>().files.clone();
+        let files = crate::settings::current(cx).files.clone();
         Self {
             breakpoints: Breakpoints::default(),
             store: files.as_ref().map(|f| f.breakpoints.clone()),

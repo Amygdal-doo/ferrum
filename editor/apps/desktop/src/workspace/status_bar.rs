@@ -98,7 +98,7 @@ impl Workspace {
         if let Some(remote) = self.render_remote_status(cx) {
             left = h_flex().gap_3().min_w_0().child(remote).child(left);
         }
-        if let Some(profile) = super::profiles::status_label(cx) {
+        if let Some(profile) = super::profiles::status_label(self.settings(cx)) {
             right = right.child(
                 Label::new(profile)
                     .size(LabelSize::Small)

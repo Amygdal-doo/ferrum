@@ -14,7 +14,6 @@ use gpui::{Context, Task};
 use serde_json::json;
 
 use super::EditorView;
-use crate::settings::Settings;
 
 /// Pause after typing before tokens are asked again.
 const SEMANTIC_DEBOUNCE: Duration = Duration::from_millis(400);
@@ -90,7 +89,7 @@ impl EditorView {
     /// Asks for the tokens when the buffer changed since the last answer
     /// (debounced after typing).
     pub(super) fn schedule_semantic_tokens(&mut self, cx: &mut Context<Self>) {
-        let enabled = cx.global::<Settings>().config.semantic_highlighting;
+        let enabled = self.settings(cx).config.semantic_highlighting;
         if !enabled {
             if !self.semantic.spans.is_empty() {
                 self.clear_semantic_tokens();

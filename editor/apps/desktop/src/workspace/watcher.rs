@@ -1,6 +1,7 @@
 //! File watching: every root folder (tree refresh, reload changed files
-//! and images, git branch), the folders of the active profile's settings
-//! files plus `themes/` and `icon-themes/` (applied live), and the roots'
+//! and images, git branch), the folders of the window's profile's settings
+//! files plus `themes/` and `icon-themes/` (applied live to every window
+//! on a profile whose files changed), and the roots'
 //! `.ferrum/editor.toml` / `.vscode/settings.json`. The roots are watched
 //! through the workspace's host (`Fs::watch`); events are collected on a
 //! channel and drained on a timer.
@@ -13,7 +14,6 @@ use ferrum_ui::prelude::*;
 use ferrumeditor_core::host::{Fs, Host, LocalFs, Watch, WatchCallback};
 
 use super::Workspace;
-use crate::settings::Settings;
 
 const POLL: Duration = Duration::from_millis(300);
 
@@ -48,7 +48,7 @@ impl Workspace {
         let settings_dirs = if cfg!(test) {
             Vec::new()
         } else {
-            cx.global::<Settings>().watched_dirs()
+            self.settings(cx).watched_dirs()
         };
         let host = self.host.clone();
         let (sender, receiver) = channel::<Vec<PathBuf>>();
@@ -81,13 +81,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let settings_changed = cx.global::<Settings>().files.as_ref().is_some_and(|files| {
-            paths
-                .iter()
-                .any(|p| files.is_settings_file(p) || files.is_theme_path(p))
-        });
-        if settings_changed {
-            self.reload_settings(cx);
+        // Every loaded profile reading a changed file reloads.
+        let changed: Vec<String> = crate::settings::loaded_names(cx)
+            .into_iter()
+            .filter(|name| {
+                crate::settings::loaded(name, cx)
+                    .and_then(|s| s.files.as_ref())
+                    .is_some_and(|files| {
+                        paths
+                            .iter()
+                            .any(|p| files.is_settings_file(p) || files.is_theme_path(p))
+                    })
+            })
+            .collect();
+        if !changed.is_empty() {
+            self.reload_profiles(&changed, cx);
         } else if paths.iter().any(|p| self.is_project_settings_path(p)) {
             self.load_project_settings(cx);
         }
@@ -138,44 +146,29 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Re-reads every settings file and applies it to the running app.
+    /// Re-reads this window's profile's settings files and applies them
+    /// to every window on it.
     pub fn reload_settings(&mut self, cx: &mut Context<Self>) {
-        let next = cx.global::<Settings>().reload();
-        self.apply_new_settings(next, "Settings reloaded", cx);
+        let name = self.settings(cx).profile.clone();
+        self.reload_profiles(&[name], cx);
     }
 
-    /// Makes `next` the app's settings and applies them to this window,
-    /// with a notice of their problems (else `done`).
-    pub(super) fn apply_new_settings(
-        &mut self,
-        next: Settings,
-        done: &str,
-        cx: &mut Context<Self>,
-    ) {
-        let mut problems = next.problems.clone();
-        problems.extend(crate::actions::apply_keymap(&next.keymap, cx));
-        let theme = next.theme.clone();
-        cx.set_global(next);
-        crate::theme_apply::apply(&theme, cx);
-        // A default editor theme follows the suite's choice again.
-        ferrum_ui::appearance::reapply(cx);
-        crate::actions::set_menus(cx);
-        for editor in self.all_editors() {
-            editor.update(cx, |e, cx| e.apply_settings(cx));
+    /// Re-reads the loaded profiles `names` and applies them to their
+    /// windows (this one with a notice).
+    pub(crate) fn reload_profiles(&mut self, names: &[String], cx: &mut Context<Self>) {
+        let mut windows = Vec::new();
+        for name in names {
+            let Some(next) = crate::settings::loaded(name, cx).map(|s| s.reload()) else {
+                continue;
+            };
+            let ids = crate::settings::windows_on(name, cx);
+            crate::settings::assign_loaded(&ids, next, cx);
+            windows.extend(ids);
         }
-        self.refresh_trust(cx);
-        match problems.first() {
-            Some(first) => {
-                let more = problems.len() - 1;
-                let suffix = if more > 0 {
-                    format!(" (+{more} more)")
-                } else {
-                    String::new()
-                };
-                self.error(format!("{first}{suffix}"), cx);
-            }
-            None => self.info(done.to_string(), cx),
+        if windows.contains(&self.window_id) {
+            self.apply_settings_here("Settings reloaded", cx);
         }
+        self.refresh_other_windows(windows, cx);
     }
 }
 

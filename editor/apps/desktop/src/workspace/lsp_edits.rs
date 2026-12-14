@@ -19,7 +19,6 @@ use super::Workspace;
 use crate::editor::EditorView;
 use crate::lsp_store::LspStore;
 use crate::picker::{PickerItem, PickerKind};
-use crate::settings::Settings;
 
 /// What a workspace edit changed.
 #[derive(Debug, Default)]
@@ -313,8 +312,8 @@ impl Workspace {
         let wanted = {
             let e = editor.read(cx);
             e.path.is_some()
-                && cx
-                    .global::<Settings>()
+                && self
+                    .settings(cx)
                     .config_for(e.path.as_deref())
                     .format_on_save_for(e.language())
         };

@@ -103,7 +103,7 @@ impl EditorView {
 impl EditorView {
     /// (bracket, depth) of every bracket coloured on screen now.
     pub fn coloured_brackets(&self, cx: &gpui::App) -> Vec<(char, usize)> {
-        let theme = &cx.global::<crate::settings::Settings>().theme;
+        let theme = &self.settings(cx).theme;
         let buffer = self.state.buffer();
         let depth_of = |offset: usize| {
             self.brackets

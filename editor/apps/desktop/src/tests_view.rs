@@ -123,11 +123,11 @@ fn editor_settings_page_writes_config(cx: &mut TestAppContext) {
     )
     .expect("write");
     cx.update(|cx| {
-        cx.global_mut::<crate::settings::Settings>().files = Some(files.clone());
+        crate::settings::current_mut(cx).files = Some(files.clone());
         crate::settings_page::set_bool("soft_wrap", true, cx).expect("soft wrap");
         crate::settings_page::set_bool("minimap", false, cx).expect("minimap");
         assert!(crate::settings_page::set_bool("nope", true, cx).is_err());
-        let config = &cx.global::<crate::settings::Settings>().config;
+        let config = &crate::settings::current(cx).config;
         assert!(config.soft_wrap && !config.minimap);
     });
     let written = std::fs::read_to_string(&files.config).expect("read");
@@ -177,7 +177,7 @@ fn bracket_pairs_are_coloured_by_depth_and_follow_the_caret(cx: &mut TestAppCont
 
     // bracket_pair_colorization = false turns both off.
     cx.update(|_, cx| {
-        cx.global_mut::<crate::settings::Settings>()
+        crate::settings::current_mut(cx)
             .config
             .bracket_pair_colorization = false
     });
@@ -229,9 +229,7 @@ fn the_caret_blinks_pauses_while_typing_and_stops_in_the_background(cx: &mut Tes
 
     // cursor_blink = false: always on.
     cx.update(|window, cx| {
-        cx.global_mut::<crate::settings::Settings>()
-            .config
-            .cursor_blink = false;
+        crate::settings::current_mut(cx).config.cursor_blink = false;
         window.activate_window();
     });
     editor.update(cx, |e, cx| e.apply_settings(cx));

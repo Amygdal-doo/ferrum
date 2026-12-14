@@ -13,7 +13,6 @@ use gpui::PathPromptOptions;
 
 use super::Workspace;
 use crate::picker::{PickerItem, PickerKind};
-use crate::settings::Settings;
 
 /// Paths whose icons illustrate an icon theme in its selector row.
 const SAMPLES: &[(&str, EntryKind)] = &[
@@ -29,7 +28,7 @@ const SAMPLES: &[(&str, EntryKind)] = &[
 impl Workspace {
     /// Items and placeholder for the theme / icon theme selectors.
     pub(super) fn theme_items(kind: PickerKind, cx: &App) -> (Vec<PickerItem>, &'static str) {
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::current(cx);
         if kind == PickerKind::Theme {
             let items = settings
                 .themes
@@ -82,7 +81,7 @@ impl Workspace {
 
     /// Remembers what to restore if the selector is dismissed.
     pub(super) fn begin_theme_preview(&mut self, kind: PickerKind, cx: &App) -> String {
-        let settings = cx.global::<Settings>();
+        let settings = self.settings(cx);
         let current = if kind == PickerKind::Theme {
             settings.theme_name()
         } else {
@@ -94,7 +93,7 @@ impl Workspace {
 
     /// Applies a theme or icon theme without saving it.
     pub(super) fn preview_theme(&mut self, kind: PickerKind, name: &str, cx: &mut Context<Self>) {
-        let settings = cx.global_mut::<Settings>();
+        let settings = self.settings_mut(cx);
         match kind {
             PickerKind::Theme if settings.set_theme(name) => {
                 let theme = settings.theme.clone();
@@ -122,7 +121,7 @@ impl Workspace {
         } else {
             "icon_theme"
         };
-        let settings = cx.global_mut::<Settings>();
+        let settings = self.settings_mut(cx);
         let name = if kind == PickerKind::Theme {
             settings.theme_name()
         } else {
@@ -143,7 +142,7 @@ impl Workspace {
     }
 
     fn user_dir(&mut self, icons: bool, cx: &mut Context<Self>) -> Option<PathBuf> {
-        let Some(files) = cx.global::<Settings>().files.clone() else {
+        let Some(files) = self.settings(cx).files.clone() else {
             self.error("No home folder: settings live in memory only", cx);
             return None;
         };
@@ -215,15 +214,15 @@ impl Workspace {
             Ok((installed, name)) => {
                 self.reload_settings(cx);
                 // The registry renames a theme whose name is taken.
-                let name = cx
-                    .global::<Settings>()
+                let name = self
+                    .settings(cx)
                     .themes
                     .entries()
                     .into_iter()
                     .find(|e| e.source == ThemeSource::File(installed.clone()))
                     .map_or(name, |e| e.name.clone());
                 self.confirm_theme(PickerKind::Theme, &name, cx);
-                let applied = cx.global::<Settings>().theme_name();
+                let applied = self.settings(cx).theme_name();
                 self.info(format!("Installed theme “{applied}”"), cx);
             }
             Err(error) => self.error(format!("Not a usable theme: {error}"), cx),
@@ -249,7 +248,7 @@ impl Workspace {
         let names: Vec<String> = installed
             .iter()
             .map(|theme| {
-                cx.global::<Settings>()
+                self.settings(cx)
                     .themes
                     .entries()
                     .into_iter()

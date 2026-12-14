@@ -10,7 +10,6 @@ use ferrum_ui::prelude::*;
 use ferrumeditor_core::project_config::{PROJECT_FILE, ProjectSource, VSCODE_FILE, template};
 
 use super::Workspace;
-use crate::settings::Settings;
 
 impl Workspace {
     /// Re-reads the roots' settings and applies them to open editors.
@@ -22,7 +21,7 @@ impl Workspace {
         let fs = super::host_fs(self.host.clone());
         let mut warnings = Vec::new();
         for root in self.root_paths() {
-            let settings = cx.global_mut::<Settings>();
+            let settings = self.settings_mut(cx);
             warnings.extend(settings.load_project_with(
                 fs.clone(),
                 &root,
@@ -70,8 +69,8 @@ impl Workspace {
         let path = root.join(PROJECT_FILE);
         let host = self.host.clone();
         if !host.fs().exists(&path) {
-            let from_vscode = cx
-                .global::<Settings>()
+            let from_vscode = self
+                .settings(cx)
                 .project(&root)
                 .filter(|p| matches!(p.layer.source, Some(ProjectSource::VsCode(_))))
                 .map(|p| p.layer.table.clone())

@@ -329,10 +329,7 @@ impl Picker {
             .icon
             .as_ref()
             .and_then(|path| crate::file_icons::icon_element(path, EntryKind::File, cx));
-        let muted = cx
-            .global::<crate::settings::Settings>()
-            .theme
-            .ui("text_muted");
+        let muted = crate::settings::current(cx).theme.ui("text_muted");
         let samples: Vec<AnyElement> = item
             .samples
             .iter()

@@ -244,7 +244,8 @@ impl Workspace {
         if self.is_empty_window() {
             self.adopt_remote(target, connected, path, window, cx);
         } else {
-            crate::windows::open_remote_window(target, connected, path, cx);
+            let from = Some(self.window_id);
+            crate::windows::open_remote_window(target, connected, path, from, cx);
         }
     }
 

@@ -14,7 +14,6 @@ use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 use crate::editor::EditorView;
 use crate::lsp_store::{GlobalLsp, LspStore};
-use crate::settings::Settings;
 use crate::tests::init;
 use crate::workspace::Workspace;
 
@@ -236,7 +235,7 @@ fn language_server_problems_completion_and_definition(cx: &mut TestAppContext) {
     let file = root.join("main.rs");
     std::fs::write(&file, "fn helper() {}\nfn main() {\n    bad;\n    hel\n}\n").expect("write");
     cx.update(|cx| {
-        let settings = cx.global_mut::<Settings>();
+        let settings = crate::settings::current_mut(cx);
         settings.config.lsp.servers.insert(
             "rust".into(),
             LspServerConfig {
@@ -523,7 +522,7 @@ fn open_with_server<'a>(
 ) -> (Entity<Workspace>, &'a mut VisualTestContext) {
     let server = write_server(root);
     cx.update(|cx| {
-        let settings = cx.global_mut::<Settings>();
+        let settings = crate::settings::current_mut(cx);
         settings.config.lsp.servers.insert(
             "rust".into(),
             LspServerConfig {

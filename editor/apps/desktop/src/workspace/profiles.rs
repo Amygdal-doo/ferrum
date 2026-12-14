@@ -1,8 +1,9 @@
-//! *Profiles:* commands: switch the app-wide profile (config, keymap,
-//! snippets and theme files, see `ferrumeditor_core::profiles`), make,
-//! rename, delete, export and import them, and bring VS Code's profiles
-//! over. The active profile is kept in the session; every window follows
-//! a switch.
+//! *Profiles:* commands: switch the window's profile (config, keymap,
+//! snippets and theme files, see `ferrumeditor_core::profiles`) or every
+//! window's, make, rename, delete, export and import them, and bring VS
+//! Code's profiles over. Each window has its own profile (see
+//! `crate::settings::WindowProfiles`); the session keeps the one of the
+//! window it was saved from.
 
 use ferrum_ui::prelude::*;
 use ferrum_ui::{TextInput, TextInputEvent};
@@ -46,6 +47,7 @@ impl ProfileDialog {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Switch,
+    SwitchAll,
     Rename,
     Delete,
     Export,
@@ -56,6 +58,7 @@ impl Action {
     fn id(self) -> &'static str {
         match self {
             Self::Switch => "switch",
+            Self::SwitchAll => "switch-all",
             Self::Rename => "rename",
             Self::Delete => "delete",
             Self::Export => "export",
@@ -66,6 +69,7 @@ impl Action {
     fn from_id(id: &str) -> Option<Self> {
         [
             Self::Switch,
+            Self::SwitchAll,
             Self::Rename,
             Self::Delete,
             Self::Export,
@@ -78,6 +82,7 @@ impl Action {
     fn placeholder(self) -> &'static str {
         match self {
             Self::Switch => "Switch to profile…",
+            Self::SwitchAll => "Switch every window to profile…",
             Self::Rename => "Rename profile…",
             Self::Delete => "Delete profile…",
             Self::Export => "Export profile…",
@@ -89,45 +94,138 @@ impl Action {
 impl Workspace {
     /// The editor folder's files, or a notice that there is none.
     fn profile_root(&mut self, cx: &mut Context<Self>) -> Option<UserFiles> {
-        let root = cx.global::<Settings>().root_files.clone();
+        let root = self.settings(cx).root_files.clone();
         if root.is_none() {
             self.error("No home folder: profiles need ~/.ferrum/editor", cx);
         }
         root
     }
 
-    /// Makes `name` the app's profile: reloads its settings (writing any
-    /// missing file), applies them in every window, watches its folders
-    /// and records it in the session.
+    /// This window's settings (its profile's).
+    pub(crate) fn settings<'a>(&self, cx: &'a App) -> &'a Settings {
+        crate::settings::in_window(Some(self.window_id), cx)
+    }
+
+    /// [`Self::settings`], to change (every window on the profile sees it).
+    pub(crate) fn settings_mut<'a>(&self, cx: &'a mut App) -> &'a mut Settings {
+        crate::settings::in_window_mut(Some(self.window_id), cx)
+    }
+
+    /// Makes `name` this window's profile: its settings (loaded, writing
+    /// any missing file, unless another window uses it already) apply
+    /// here, its folders are watched and the session records it. Other
+    /// windows keep theirs.
     pub fn switch_profile(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let next = cx.global::<Settings>().with_profile(name);
-        let done = format!("Profile: {}", next.profile);
-        self.apply_new_settings(next, &done, cx);
+        if !crate::settings::assign(self.window_id, name, cx) {
+            let next = self.settings(cx).with_profile(name);
+            crate::settings::assign_loaded(&[self.window_id], next, cx);
+        }
+        self.load_project_settings(cx);
+        let done = format!("Profile: {}", self.settings(cx).profile);
+        self.apply_settings_here(&done, cx);
         self.start_watcher(window, cx);
-        Self::save_session_profile(cx);
-        let me = cx.entity_id();
+        self.save_session_profile(cx);
+    }
+
+    /// Makes `name` the profile of every window (as switching did before
+    /// profiles were per window).
+    pub fn switch_all_windows(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.settings(cx).with_profile(name);
+        let mut ids: Vec<gpui::WindowId> = crate::windows::all(cx)
+            .iter()
+            .map(|(handle, _)| handle.window_id())
+            .collect();
+        if !ids.contains(&self.window_id) {
+            ids.push(self.window_id);
+        }
+        crate::settings::assign_loaded(&ids, next, cx);
+        self.load_project_settings(cx);
+        let done = format!("Profile: {} (every window)", self.settings(cx).profile);
+        self.apply_settings_here(&done, cx);
+        self.start_watcher(window, cx);
+        self.save_session_profile(cx);
+        self.refresh_other_windows(ids, cx);
+    }
+
+    /// Applies the settings of their profile again in the windows `ids`
+    /// other than this one (their profile switched or reloaded).
+    pub(super) fn refresh_other_windows(&self, ids: Vec<gpui::WindowId>, cx: &mut Context<Self>) {
+        let me = self.window_id;
         cx.defer(move |cx| {
             for (handle, workspace) in crate::windows::all(cx) {
-                if workspace.entity_id() == me {
+                if handle.window_id() == me || !ids.contains(&handle.window_id()) {
                     continue;
                 }
                 handle
                     .update(cx, |_, window, cx| {
-                        workspace.update(cx, |w, cx| w.follow_profile_switch(window, cx))
+                        workspace.update(cx, |w, cx| w.follow_settings_change(window, cx))
                     })
                     .ok();
             }
         });
     }
 
-    /// Another window switched profiles: apply the new settings here.
-    fn follow_profile_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// This window's profile switched or reloaded from another window:
+    /// apply its settings here.
+    fn follow_settings_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.load_project_settings(cx);
         for editor in self.all_editors() {
             editor.update(cx, |e, cx| e.apply_settings(cx));
         }
         self.refresh_trust(cx);
         self.start_watcher(window, cx);
         cx.notify();
+    }
+
+    /// The window came to the front: GPUI's key bindings and menus are
+    /// app-wide, so they become this window's profile's.
+    pub(super) fn on_window_focused(&mut self, cx: &mut Context<Self>) {
+        if crate::settings::focus(self.window_id, cx) {
+            self.install_keymap(cx);
+        }
+    }
+
+    /// Installs this window's key bindings and menus; returns the
+    /// bindings GPUI could not parse.
+    fn install_keymap(&self, cx: &mut Context<Self>) -> Vec<String> {
+        let settings = self.settings(cx);
+        let name = settings.profile.clone();
+        let keymap = settings.keymap.clone();
+        let problems = crate::actions::apply_keymap(&keymap, cx);
+        crate::actions::set_menus(cx);
+        crate::settings::keymap_installed(&name, cx);
+        problems
+    }
+
+    /// Applies this window's settings (after they changed): the theme,
+    /// the key bindings (when the window is in front), the open editors
+    /// and trust, with a notice of their problems (else `done`).
+    pub(super) fn apply_settings_here(&mut self, done: &str, cx: &mut Context<Self>) {
+        let settings = self.settings(cx);
+        let mut problems = settings.problems.clone();
+        let theme = settings.theme.clone();
+        if crate::settings::is_focused(self.window_id, cx) {
+            problems.extend(self.install_keymap(cx));
+        }
+        crate::theme_apply::apply(&theme, cx);
+        // A default editor theme follows the suite's choice again.
+        ferrum_ui::appearance::reapply(cx);
+        for editor in self.all_editors() {
+            editor.update(cx, |e, cx| e.apply_settings(cx));
+        }
+        self.refresh_trust(cx);
+        match problems.first() {
+            Some(first) => {
+                let more = problems.len() - 1;
+                let suffix = if more > 0 {
+                    format!(" (+{more} more)")
+                } else {
+                    String::new()
+                };
+                self.error(format!("{first}{suffix}"), cx);
+            }
+            None => self.info(done.to_string(), cx),
+        }
     }
 
     /// Opens the profile picker for one of the actions.
@@ -147,8 +245,8 @@ impl Workspace {
         let Some(root) = self.profile_root(cx) else {
             return Vec::new();
         };
-        let active = cx.global::<Settings>().profile.clone();
-        let with_default = matches!(action, Action::Switch | Action::Export);
+        let active = self.settings(cx).profile.clone();
+        let with_default = matches!(action, Action::Switch | Action::SwitchAll | Action::Export);
         let mut names: Vec<String> = with_default
             .then(|| DEFAULT_PROFILE.to_string())
             .into_iter()
@@ -220,6 +318,7 @@ impl Workspace {
         };
         match action {
             Action::Switch => self.switch_profile(&name, window, cx),
+            Action::SwitchAll => self.switch_all_windows(&name, window, cx),
             Action::Rename => {
                 if self.refuse_active(&name, "renaming", cx) {
                     return;
@@ -237,17 +336,26 @@ impl Workspace {
         }
     }
 
-    /// The active profile can't be renamed or deleted: switch first.
+    /// A profile a window uses can't be renamed or deleted: switch first.
     fn refuse_active(&mut self, name: &str, doing: &str, cx: &mut Context<Self>) -> bool {
-        let active = cx.global::<Settings>().profile.clone();
-        let refuse = active.eq_ignore_ascii_case(name);
-        if refuse {
+        let active = self.settings(cx).profile.clone();
+        if active.eq_ignore_ascii_case(name) {
             self.error(
                 format!("“{active}” is the active profile: switch to another before {doing} it"),
                 cx,
             );
+            return true;
         }
-        refuse
+        let elsewhere = crate::settings::loaded_names(cx)
+            .into_iter()
+            .find(|loaded| loaded.eq_ignore_ascii_case(name));
+        if let Some(other) = &elsewhere {
+            self.error(
+                format!("Another window uses “{other}”: switch it to another before {doing} it"),
+                cx,
+            );
+        }
+        elsewhere.is_some()
     }
 
     fn open_profile_dialog(
@@ -291,8 +399,8 @@ impl Workspace {
         let Some(root) = self.profile_root(cx) else {
             return true;
         };
-        let commands = cx.global::<Settings>().commands.clone();
-        let current = cx.global::<Settings>().files.clone();
+        let commands = self.settings(cx).commands.clone();
+        let current = self.settings(cx).files.clone();
         let result = match kind {
             ProfileDialog::NewEmpty => profiles::create_empty(&root, name, &commands, MAC),
             ProfileDialog::NewFromCurrent => {
@@ -460,6 +568,7 @@ impl Workspace {
     ) {
         match name {
             "profiles:switch" => self.profile_picker(Action::Switch, window, cx),
+            "profiles:switch-all-windows" => self.profile_picker(Action::SwitchAll, window, cx),
             "profiles:new-empty" => self.open_profile_dialog(ProfileDialog::NewEmpty, window, cx),
             "profiles:new-from-current" => {
                 self.open_profile_dialog(ProfileDialog::NewFromCurrent, window, cx)
@@ -474,9 +583,8 @@ impl Workspace {
     }
 }
 
-/// The status bar's profile label: the active profile unless Default.
-pub(super) fn status_label(cx: &App) -> Option<String> {
-    let settings = cx.global::<Settings>();
+/// The status bar's profile label: the window's profile unless Default.
+pub(super) fn status_label(settings: &Settings) -> Option<String> {
     settings
         .in_profile()
         .then(|| format!("Profile: {}", settings.profile))

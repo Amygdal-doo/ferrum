@@ -10,7 +10,6 @@ use ferrum_ui::prelude::*;
 use ferrumeditor_core::trust::{self, TrustStore};
 
 use super::Workspace;
-use crate::settings::Settings;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TrustState {
@@ -22,7 +21,7 @@ pub struct TrustState {
 
 impl Workspace {
     fn trust_store_path(cx: &App) -> Option<PathBuf> {
-        cx.global::<Settings>()
+        crate::settings::current(cx)
             .files
             .as_ref()
             .map(|f| f.trusted.clone())
@@ -32,7 +31,7 @@ impl Workspace {
     /// list or `workspace_trust` changed).
     pub(super) fn refresh_trust(&mut self, cx: &mut Context<Self>) {
         let store = Self::trust_store_path(cx);
-        let enabled = cx.global::<Settings>().config.workspace_trust;
+        let enabled = self.settings(cx).config.workspace_trust;
         let untrusted = !trust::allowed(enabled, store.as_deref(), self.root.as_deref());
         self.trust = TrustState {
             untrusted,

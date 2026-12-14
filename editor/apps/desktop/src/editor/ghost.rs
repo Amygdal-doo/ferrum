@@ -25,7 +25,6 @@ use gpui::{
 
 use super::element::{Frame, FrameStyle};
 use super::{EditorEvent, EditorView};
-use crate::settings::Settings;
 use crate::theme_apply::ui;
 
 /// Where suggestions come from instead of the ⌘K model (tests install a
@@ -83,13 +82,16 @@ pub fn ai_completions_enabled(cx: &App) -> bool {
         .try_global::<AiConfigured>()
         .and_then(|c| c.configured)
         .unwrap_or(false);
-    ai_complete::enabled(cx.global::<Settings>().config.ai_completion, configured)
+    ai_complete::enabled(
+        crate::settings::current(cx).config.ai_completion,
+        configured,
+    )
 }
 
 /// Checks in the background whether the model has a key, when the
 /// setting is unset and the last answer is missing or old.
 fn refresh_configured(cx: &mut App) {
-    if cx.global::<Settings>().config.ai_completion.is_some() {
+    if crate::settings::current(cx).config.ai_completion.is_some() {
         return;
     }
     let state = cx.default_global::<AiConfigured>();
@@ -119,7 +121,7 @@ fn refresh_configured(cx: &mut App) {
 /// setting and writes it to `config.toml`. Returns the new state.
 pub fn toggle_ai_completions(cx: &mut App) -> Result<bool, String> {
     let on = !ai_completions_enabled(cx);
-    let settings = cx.global_mut::<Settings>();
+    let settings = crate::settings::current_mut(cx);
     settings.config.ai_completion = Some(on);
     let path = settings.files.as_ref().map(|f| f.config.clone());
     cx.refresh_windows();
@@ -205,7 +207,7 @@ impl EditorView {
         self.dismiss_ghost();
         refresh_configured(cx);
         // Unset and not checked yet: the check ends during the pause.
-        let unknown = cx.global::<Settings>().config.ai_completion.is_none()
+        let unknown = self.settings(cx).config.ai_completion.is_none()
             && cx
                 .try_global::<AiConfigured>()
                 .is_none_or(|c| c.configured.is_none());
@@ -216,7 +218,7 @@ impl EditorView {
             return;
         };
         let wait = Duration::from_millis(if delay {
-            cx.global::<Settings>().config.ai_completion_delay_ms
+            self.settings(cx).config.ai_completion_delay_ms
         } else {
             0
         });

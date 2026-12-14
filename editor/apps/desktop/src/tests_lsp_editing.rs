@@ -12,7 +12,6 @@ use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 use crate::editor::{EditorEvent, EditorView};
 use crate::lsp_store::{GlobalLsp, LspStore};
-use crate::settings::Settings;
 use crate::tests::init;
 use crate::workspace::Workspace;
 
@@ -255,7 +254,7 @@ fn server_selection_links_linked_editing_and_code_lenses(cx: &mut TestAppContext
     let html = root.join("page.html");
     std::fs::write(&html, "<p>\n<div>hi</div>\n</p>\n").expect("write");
     cx.update(|cx| {
-        let settings = cx.global_mut::<Settings>();
+        let settings = crate::settings::current_mut(cx);
         for id in ["rust", "html"] {
             settings.config.lsp.servers.insert(
                 id.into(),

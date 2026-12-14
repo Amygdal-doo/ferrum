@@ -11,7 +11,6 @@ use ferrumeditor_core::tool_layout::ToolKind;
 use gpui::KeystrokeEvent;
 
 use super::Workspace;
-use crate::settings::Settings;
 
 /// Escape twice within this time leaves Zen mode.
 const DOUBLE_ESCAPE: Duration = Duration::from_millis(600);
@@ -123,7 +122,7 @@ impl Workspace {
         let zen = self
             .zen
             .is_some()
-            .then(|| cx.global::<Settings>().config.zen_hide_line_numbers);
+            .then(|| self.settings(cx).config.zen_hide_line_numbers);
         for editor in self.all_editors() {
             if editor.read(cx).zen != zen {
                 editor.update(cx, |e, cx| {
@@ -137,7 +136,7 @@ impl Workspace {
     /// The editor area in Zen mode: centred in a column when the setting
     /// says so.
     pub(super) fn zen_center(&self, content: AnyElement, cx: &App) -> AnyElement {
-        if !cx.global::<Settings>().config.zen_center_layout {
+        if !self.settings(cx).config.zen_center_layout {
             return content;
         }
         h_flex()

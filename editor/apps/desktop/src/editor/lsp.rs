@@ -19,7 +19,6 @@ use serde_json::{Value, json};
 
 use super::{EditorEvent, EditorView};
 use crate::lsp_store::{Attachment, LspEvent, LspStore, ServerStatus};
-use crate::settings::Settings;
 
 /// Edits are sent to the server after this pause (and before requests).
 const SYNC_DEBOUNCE: Duration = Duration::from_millis(120);
@@ -324,7 +323,7 @@ impl EditorView {
     /// Why go to definition / completion can't ask a server, for a notice.
     pub(super) fn no_server_message(&self, cx: &Context<Self>) -> String {
         let language = self.state.language;
-        let config = &cx.global::<Settings>().config_for(self.path.as_deref()).lsp;
+        let config = &self.settings(cx).config_for(self.path.as_deref()).lsp;
         if !config.enabled {
             return "Language servers are turned off ([lsp] enabled = false in config.toml)"
                 .to_string();

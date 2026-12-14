@@ -29,8 +29,6 @@ use futures::{FutureExt, StreamExt};
 use gpui::{App, Context, Entity, EntityId, EventEmitter, Global, Task};
 use serde_json::Value;
 
-use crate::settings::Settings;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LspEvent {
     /// Diagnostics for this file changed.
@@ -145,8 +143,7 @@ impl LspStore {
         let path_env = cx
             .background_executor()
             .spawn(async { servers::search_path(servers::login_shell_path().as_deref()) });
-        let servers_dir = cx
-            .global::<Settings>()
+        let servers_dir = crate::settings::current(cx)
             .files
             .as_ref()
             .map(|f| f.servers_dir.clone());
@@ -399,7 +396,10 @@ impl LspStore {
                 client: server.client.clone(),
             });
         }
-        let config = cx.global::<Settings>().config_for(Some(path)).lsp.clone();
+        let config = crate::settings::current(cx)
+            .config_for(Some(path))
+            .lsp
+            .clone();
         if !host_id.is_local() {
             return self.start_remote(def, host, root, &config, path_env, cx);
         }
@@ -577,7 +577,7 @@ impl LspStore {
                 server.progress.clear();
                 cx.emit(LspEvent::Status);
                 if unknown_binary
-                    && cx.global::<Settings>().config.lsp.auto_install
+                    && crate::settings::current(cx).config.lsp.auto_install
                     && self.may_auto_install(def, cx)
                 {
                     self.install(def, false, cx);
@@ -624,7 +624,7 @@ impl LspStore {
     /// Automatic installs wait until the project folder is trusted
     /// (`workspace_trust`); "Language Server: Install" still works.
     fn may_auto_install(&mut self, def: &'static ServerDef, cx: &mut Context<Self>) -> bool {
-        let settings = cx.global::<Settings>();
+        let settings = crate::settings::current(cx);
         let trusted = ferrumeditor_core::trust::allowed(
             settings.config.workspace_trust,
             settings.files.as_ref().map(|f| f.trusted.as_path()),

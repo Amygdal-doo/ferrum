@@ -452,7 +452,7 @@ impl TreeView {
 impl TreeView {
     /// (file name, icon id) of every visible entry, as the rows render them.
     pub fn visible_icon_ids(&self, cx: &App) -> Vec<(String, Option<String>)> {
-        let settings = cx.global::<crate::settings::Settings>();
+        let settings = crate::settings::current(cx);
         self.entries
             .iter()
             .map(|e| {

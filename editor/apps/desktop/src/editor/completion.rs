@@ -19,7 +19,6 @@ use gpui::Context;
 use serde_json::json;
 
 use super::{EditorEvent, EditorView};
-use crate::settings::Settings;
 
 /// Typing waits this long before asking, so fast typing sends one request.
 const REQUEST_DEBOUNCE: Duration = Duration::from_millis(40);
@@ -162,7 +161,7 @@ impl EditorView {
     pub(super) fn after_typing(&mut self, typed: &str, cx: &mut Context<Self>) {
         self.signature_after_typing(typed, cx);
         self.format_on_type(typed, cx);
-        let auto = cx.global::<Settings>().config.autocomplete;
+        let auto = self.settings(cx).config.autocomplete;
         let mut chars = typed.chars();
         let (Some(last), None) = (chars.next_back(), chars.next_back()) else {
             self.completion = None;
