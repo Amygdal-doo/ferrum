@@ -31,7 +31,7 @@ const MAX_LINES: usize = 10;
 /// padding.
 const CHROME_ROWS: f32 = 3.1;
 const PLACEHOLDER: &str = "Type a command…";
-const HINTS: &str = "⏎ run   ⇧⏎ new line   ⇥ complete   ↑ history   ⌃C clear";
+const HINTS: &str = "⏎ run   ⇧⏎ new line   ⇥ complete   ↑ history   ⌃C clear   ⌘K ask";
 
 actions!(
     ferrum_term_input,
@@ -78,7 +78,7 @@ pub(crate) struct InputEditors {
     /// Panes typing in the shell's own line (handed over by Tab / ⌃R), and
     /// whether text was seen there since (cleared, the editor returns).
     in_shell: HashMap<BlockId, bool>,
-    history: crate::history::History,
+    pub(super) history: crate::history::History,
     /// The Tab completions, while listed (see `completion_menu`).
     pub(crate) completion: Option<super::completion_menu::OpenCompletion>,
     /// Typing narrows the completions.
@@ -86,6 +86,8 @@ pub(crate) struct InputEditors {
     /// Terminal rows each shown editor takes (from the last render), for
     /// painting the rows above it.
     pub(crate) heights: HashMap<BlockId, u16>,
+    /// The ⌘K prompt (words → a command), while open.
+    pub(super) ask: Option<super::ask_command::AskCommand>,
 }
 
 impl InputEditors {
@@ -215,11 +217,14 @@ impl TermView {
                         e.line_height().map_or(cell_height, f32::from),
                     )
                 };
-                let chrome = if crate::settings::get().input_hints {
+                let mut chrome = if crate::settings::get().input_hints {
                     CHROME_ROWS
                 } else {
                     CHROME_ROWS - 1.
                 };
+                if self.asking(block) {
+                    chrome += super::ask_command::ASK_ROWS;
+                }
                 let rows = ((lines as f32 * line_height) / cell_height + chrome).ceil();
                 let pane_rows = (h / cell_height).round();
                 if pane_rows < rows + 1. {
@@ -273,6 +278,10 @@ impl TermView {
                         .click(f32::from(event.position.x), f32::from(event.position.y));
                 }),
             )
+            // ⌘K: a command from words (see `ask_command`).
+            .on_key_down(cx.listener(move |view, event, window, cx| {
+                view.ask_key(block, event, window, cx);
+            }))
             .child(
                 h_flex().child(
                     h_flex()
@@ -301,6 +310,7 @@ impl TermView {
                         .child(Label::new(cwd).size(LabelSize::XSmall).color(Color::Muted)),
                 ),
             )
+            .children(self.ask_row(block, cx))
             .child(
                 div()
                     .flex_1()

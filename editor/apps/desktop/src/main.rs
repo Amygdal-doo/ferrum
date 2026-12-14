@@ -30,6 +30,8 @@ mod workspace;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_agent_context;
+#[cfg(test)]
 mod tests_ai_complete;
 #[cfg(test)]
 mod tests_ci;

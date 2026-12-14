@@ -17,6 +17,10 @@ Release {
             "ferrumterm -e",
             "ferrumterm -e <command> runs a command in a new tab, so FerrumTerm works as the terminal of xdg-terminal-exec on Linux.",
         ),
+        Highlight::new(
+            "⌘K: a command from words",
+            "In the command editor ⌘K opens a prompt: describe what you want and the model of Models and API keys writes the command into the editor. Read it, change it, then press ⏎ — it never runs on its own.",
+        ),
     ],
     fixed: &[],
 },

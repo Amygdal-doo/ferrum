@@ -97,6 +97,10 @@ pub const RELEASES: &[Release] = &[
                 "Git in the editor",
                 "Who last changed the caret line shows dimmed after it (hover for the commit). Click a change marker in the gutter to see what HEAD had and revert or stage that hunk; ⌥F5 / ⇧⌥F5 step through changes; Compare with HEAD opens a side-by-side diff.",
             ),
+            Highlight::new(
+                "More context for the agent",
+                "In the Agent pane @#name attaches a function or type's definition, and @docs:name a documentation page you list with Agents: Manage Docs. ⌘. on a problem offers Fix with Agent and Add to Chat. An opt-in web_search tool asks before it searches.",
+            ),
         ],
         fixed: &[],
     },

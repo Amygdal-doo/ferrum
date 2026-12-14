@@ -251,6 +251,10 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("git:compare-selected-files", |w, window, cx| {
         w.compare_selected_files(window, cx)
     });
+    // Agent context (@docs:<name>)
+    r.register("agents:manage-docs", |w, window, cx| {
+        w.manage_docs(window, cx)
+    });
     r
 }
 

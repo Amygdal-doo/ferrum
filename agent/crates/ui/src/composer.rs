@@ -13,7 +13,7 @@ use ferrumagent_core::session::AgentChoice;
 use gpui::{Anchor, Context, Entity, Window};
 
 use crate::actions::*;
-use crate::attach::{DICTATION_HINT, mic_glyph};
+use crate::attach::{DICTATION_HINT, SYMBOL_ROWS, mic_glyph, symbol_query};
 use crate::menus::{approval_icon, mode_icon};
 use crate::view::{ChatView, Picker};
 
@@ -56,10 +56,29 @@ impl ChatView {
         };
         let root = self.project.clone();
         let search = query.clone();
+        let symbols = match (symbol_query(&query), self.symbol_search.clone()) {
+            (Some(name), Some(find)) => Some(find(name.to_string(), cx)),
+            (Some(_), None) => Some(Box::pin(async { Vec::new() }) as _),
+            (None, _) => None,
+        };
         let task = cx.spawn(async move |this, cx| {
-            let items = cx
-                .background_spawn(async move { context::suggest(&root, &search, 8) })
-                .await;
+            let items = match symbols {
+                Some(hits) => {
+                    let name = search.trim_start_matches('#').to_string();
+                    let hits = hits.await;
+                    cx.background_spawn(async move {
+                        context::rank_symbols(hits, &name, SYMBOL_ROWS)
+                            .iter()
+                            .map(context::SymbolHit::suggestion)
+                            .collect()
+                    })
+                    .await
+                }
+                None => {
+                    cx.background_spawn(async move { context::suggest(&root, &search, 8) })
+                        .await
+                }
+            };
             this.update(cx, |this, cx| {
                 this.picker = Some(Picker {
                     start,
@@ -567,6 +586,8 @@ fn mention_icon(mention: &Mention) -> IconName {
         Mention::Terminal { .. } => IconName::Terminal,
         Mention::Selection { .. } => IconName::CursorIBeam,
         Mention::File { .. } => IconName::File,
+        Mention::Symbol { .. } => IconName::Braces,
+        Mention::Docs { .. } => IconName::BookOpen,
     }
 }
 
