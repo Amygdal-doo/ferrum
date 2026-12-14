@@ -246,15 +246,17 @@ impl NotebookView {
                         )
                     })
                     .children(blocks)
-                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                        let Some(index) = this.index_of(key) else {
-                            return;
-                        };
-                        this.select(index, window, cx);
-                        if event.click_count() >= 2 {
-                            this.edit_cell(index, window, cx);
-                        }
-                    }))
+                    .on_click(
+                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                            let Some(index) = this.index_of(key) else {
+                                return;
+                            };
+                            this.select(index, window, cx);
+                            if event.click_count() >= 2 {
+                                this.edit_cell(index, window, cx);
+                            }
+                        }),
+                    )
                     .into_any_element()
             }
         };

@@ -20,8 +20,8 @@ use ferrumeditor_core::language::Language;
 use ferrumeditor_notebook::{CellType, Notebook};
 use gpui::{ListAlignment, ListState, list};
 
-pub use cell::RunState;
 use cell::CellState;
+pub use cell::RunState;
 use kernel::KernelSession;
 #[cfg(test)]
 pub use kernel::{Kernel, KernelChoice, KernelProvider, KernelStatus, Kernels};

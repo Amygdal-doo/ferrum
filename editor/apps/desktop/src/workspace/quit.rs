@@ -112,7 +112,11 @@ impl Workspace {
             &format!(
                 "You have unsaved changes in {} file{}.",
                 dirty.len() + notebooks,
-                if dirty.len() + notebooks == 1 { "" } else { "s" }
+                if dirty.len() + notebooks == 1 {
+                    ""
+                } else {
+                    "s"
+                }
             ),
             Some(if own == dirty.len() {
                 "Save them before quitting?"

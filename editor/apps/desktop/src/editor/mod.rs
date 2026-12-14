@@ -751,7 +751,13 @@ impl Render for EditorView {
             .id("editor")
             .key_context("FerrumEditor")
             .track_focus(&self.focus_handle)
-            .map(|this| if self.embedded { this.w_full() } else { this.size_full() })
+            .map(|this| {
+                if self.embedded {
+                    this.w_full()
+                } else {
+                    this.size_full()
+                }
+            })
             .min_w_0()
             .min_h_0()
             .bg(cx.theme().colors().editor_background)

@@ -18,7 +18,10 @@ const MAX_LINES: usize = 5_000;
 /// One output, ready to draw.
 #[derive(Clone)]
 pub enum Shown {
-    Text { text: String, error: bool },
+    Text {
+        text: String,
+        error: bool,
+    },
     Image {
         image: Arc<gpui::Image>,
         width: u32,
@@ -188,7 +191,10 @@ mod tests {
     #[test]
     fn prepares_text_images_and_errors() {
         let shown = prepare(&[
-            output("stream", serde_json::json!({"name": "stdout", "text": "hi\n"})),
+            output(
+                "stream",
+                serde_json::json!({"name": "stdout", "text": "hi\n"}),
+            ),
             output(
                 "display_data",
                 serde_json::json!({"data": {"image/png": PNG_BASE64, "text/plain": "<Image>"}}),
@@ -197,7 +203,11 @@ mod tests {
                 "display_data",
                 serde_json::json!({"data": {"text/html": "<b>bold</b>", "text/plain": "x"}}),
             ),
-            Output::error("ValueError", "bad", vec!["\u{1b}[31mValueError\u{1b}[0m: bad".into()]),
+            Output::error(
+                "ValueError",
+                "bad",
+                vec!["\u{1b}[31mValueError\u{1b}[0m: bad".into()],
+            ),
         ]);
         assert!(matches!(&shown[0], Shown::Text { text, error: false } if text == "hi\n"));
         assert!(matches!(

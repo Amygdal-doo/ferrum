@@ -91,7 +91,11 @@ fn opening_and_saving_keeps_every_byte(cx: &mut TestAppContext) {
         // Saving an unchanged notebook (with live cell editors) writes the
         // same bytes.
         notebook.update(cx, |n, cx| n.save(cx)).expect("save");
-        assert_eq!(std::fs::read_to_string(&path).expect("read"), *text, "{name}");
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("read"),
+            *text,
+            "{name}"
+        );
     }
     let titles = workspace.read_with(cx, |w, cx| w.tab_titles(cx));
     assert_eq!(titles[0].0.len(), FIXTURES.len());
@@ -209,10 +213,7 @@ fn add_delete_move_and_retype_cells(cx: &mut TestAppContext) {
     );
     command(&workspace, "notebook:select-next-cell", cx);
     command(&workspace, "notebook:delete-cell", cx);
-    assert_eq!(
-        notebook.read_with(cx, |n, cx| n.cell_texts(cx)),
-        ["c", "b"]
-    );
+    assert_eq!(notebook.read_with(cx, |n, cx| n.cell_texts(cx)), ["c", "b"]);
 
     // Saved, the file has the new cells; reopened, they are the same.
     cx.simulate_keystrokes(&primary("cmd-s"));

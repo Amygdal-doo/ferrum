@@ -341,8 +341,7 @@ impl NotebookView {
                 if choices.is_empty() {
                     this.stop_queue();
                     cx.emit(NotebookEvent::Notice(
-                        "No Jupyter kernels found: install one with `pip install ipykernel`"
-                            .into(),
+                        "No Jupyter kernels found: install one with `pip install ipykernel`".into(),
                     ));
                 } else {
                     this.kernel.picker = Some(choices);
@@ -363,7 +362,9 @@ impl NotebookView {
         spec.insert("language", Json::from(choice.language.as_str()));
         spec.insert("name", Json::from(choice.name.as_str()));
         if self.notebook.metadata.get("kernelspec") != Some(&Json::Object(spec.clone())) {
-            self.notebook.metadata.insert("kernelspec", Json::Object(spec));
+            self.notebook
+                .metadata
+                .insert("kernelspec", Json::Object(spec));
             self.changed(cx);
         }
         if let Some(handle) = self.kernel.handle.take() {

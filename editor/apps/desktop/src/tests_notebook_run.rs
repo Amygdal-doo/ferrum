@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use ferrumeditor_jupyter::fake::FakeKernel;
 use ferrumeditor_jupyter::KernelClient;
+use ferrumeditor_jupyter::fake::FakeKernel;
 use ferrumeditor_notebook::json::{Json, Object};
 use ferrumeditor_notebook::{Notebook, OutputKind};
 use gpui::{Entity, TestAppContext, VisualTestContext};
