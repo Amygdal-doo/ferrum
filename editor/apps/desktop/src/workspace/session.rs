@@ -43,7 +43,7 @@ impl Backups {
 }
 
 impl Workspace {
-    fn session_path(cx: &App) -> Option<std::path::PathBuf> {
+    pub(super) fn session_path(cx: &App) -> Option<std::path::PathBuf> {
         cx.global::<Settings>()
             .files
             .as_ref()
@@ -138,8 +138,18 @@ impl Workspace {
                 }
             }
         }
+        // A remote folder is kept apart: its paths are not this machine's.
+        let remote = self
+            .remote_target()
+            .zip(self.root.clone())
+            .map(|(target, path)| session::RemoteFolder {
+                target: target.clone(),
+                path,
+            });
+        let local = remote.is_none();
+        let saved = session::load(&path);
         let session = Session {
-            folder: self.root.clone(),
+            folder: self.root.clone().filter(|_| local),
             layout,
             active_pane: order
                 .iter()
@@ -149,18 +159,20 @@ impl Workspace {
             tree_width: f32::from(self.tree_width),
             // Other windows' / earlier runs' projects keep their layouts.
             tools: {
-                let mut tools = session::load(&path).tools;
+                let mut tools = saved.tools;
                 tools.extend(self.tool_layouts());
                 tools
             },
             profile: Self::session_profile(cx),
-            workspace_file: self.workspace_file.clone(),
+            workspace_file: self.workspace_file.clone().filter(|_| local),
             // One folder is `folder` alone, as before multi-root.
-            roots: if self.roots.len() > 1 {
+            roots: if self.roots.len() > 1 && local {
                 self.root_paths()
             } else {
                 Vec::new()
             },
+            remote,
+            recent_remote: saved.recent_remote,
         };
         if let Err(error) = session::save(&path, &session) {
             eprintln!("ferrumeditor: could not save the session: {error}");
@@ -208,7 +220,24 @@ impl Workspace {
         }
         self.tools.saved = saved.tools.clone();
         self.load_tool_layout(cx);
+        // A remote folder: connect first, then the tabs (see `remote`).
+        if let Some(remote) = saved.remote.clone() {
+            let then = super::remote::AfterConnect::Restore(remote.path, Box::new(saved));
+            self.connect_remote(remote.target, then, window, cx);
+            return true;
+        }
         self.restore_roots(&saved, window, cx);
+        self.restore_layout(&saved, window, cx);
+        true
+    }
+
+    /// The saved panes, tabs and tree of `saved` (after its folders).
+    pub(super) fn restore_layout(
+        &mut self,
+        saved: &Session,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.tree_visible = saved.tree_visible;
         self.tree_width = px(saved.tree_width.clamp(140., 600.));
         self.panes.clear();
@@ -227,7 +256,6 @@ impl Workspace {
         self.sync_tool_views(window, cx);
         self.focus_active(window, cx);
         cx.notify();
-        true
     }
 
     /// The session's folders: its workspace file (with the folders the

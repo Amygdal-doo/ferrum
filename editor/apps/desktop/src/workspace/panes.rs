@@ -306,9 +306,7 @@ impl Workspace {
             Some(PaneItem::Preview(preview, _)) => window.focus(&preview.focus_handle(cx), cx),
             Some(PaneItem::Viewer(viewer)) => window.focus(&viewer.focus_handle(cx), cx),
             Some(PaneItem::Diff(diff)) => window.focus(&diff.focus_handle(cx), cx),
-            Some(PaneItem::Notebook(notebook)) => {
-                notebook.update(cx, |n, cx| n.focus(window, cx))
-            }
+            Some(PaneItem::Notebook(notebook)) => notebook.update(cx, |n, cx| n.focus(window, cx)),
             None => window.focus(&self.focus_handle, cx),
         }
         self.sync_tree_selection(cx);
@@ -641,11 +639,21 @@ impl Workspace {
             Some(PaneItem::Viewer(viewer)) => viewer.clone().into_any_element(),
             Some(PaneItem::Diff(diff)) => diff.clone().into_any_element(),
             Some(PaneItem::Notebook(notebook)) => notebook.clone().into_any_element(),
-            None => empty_state(
-                "No open files",
-                "⌘P to find a file · ⌘⇧P for commands · ⌘N for a new file",
-            )
-            .into_any_element(),
+            None => {
+                let empty = empty_state(
+                    "No open files",
+                    "⌘P to find a file · ⌘⇧P for commands · ⌘N for a new file",
+                )
+                .into_any_element();
+                match self.render_recent_remote(cx) {
+                    Some(recent) => v_flex()
+                        .size_full()
+                        .child(div().flex_1().min_h_0().child(empty))
+                        .child(div().pb_6().child(recent))
+                        .into_any_element(),
+                    None => empty,
+                }
+            }
         };
         v_flex()
             .size_full()

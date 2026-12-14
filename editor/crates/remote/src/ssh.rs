@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ferrumeditor_host::HostId;
-use ferrumterm_net::ssh_config::ConfigHost;
+pub use ferrumterm_net::ssh_config::ConfigHost;
 use ferrumterm_net::{Host, HostSource, SavedHost};
 
 use crate::askpass::{Askpass, AskpassSession as Session};
@@ -60,6 +60,12 @@ impl SshTarget {
     pub fn host_id(&self) -> HostId {
         HostId::Ssh(self.host.name.clone())
     }
+}
+
+/// The hosts of the user's `~/.ssh/config` (patterns left out), for a
+/// host picker.
+pub fn config_hosts() -> Vec<ConfigHost> {
+    ferrumterm_net::ssh_config::load_user()
 }
 
 /// Options every ssh run gets. Without askpass, `BatchMode` keeps ssh from

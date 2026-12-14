@@ -31,6 +31,59 @@ pub struct Session {
     /// Every root folder of the window (`folder` is the first), so a
     /// multi-root window without a workspace file comes back whole.
     pub roots: Vec<PathBuf>,
+    /// The window's folder was on another machine: restoring connects
+    /// again and opens it there (`folder` and `roots` are then empty).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteFolder>,
+    /// Remote folders opened lately, newest first (the welcome list and
+    /// the host picker offer them).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_remote: Vec<RemoteFolder>,
+}
+
+/// The machine a remote folder is on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RemoteTarget {
+    /// An `~/.ssh/config` alias or `user@host`.
+    Ssh { host: String },
+    /// The dev container of a local folder (its devcontainer.json).
+    Container { local_folder: PathBuf },
+}
+
+impl RemoteTarget {
+    /// "SSH: box", "Container: api".
+    pub fn label(&self) -> String {
+        match self {
+            Self::Ssh { host } => format!("SSH: {host}"),
+            Self::Container { local_folder } => format!(
+                "Container: {}",
+                local_folder.file_name().map_or_else(
+                    || local_folder.display().to_string(),
+                    |n| { n.to_string_lossy().to_string() }
+                )
+            ),
+        }
+    }
+}
+
+/// A folder on another machine.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct RemoteFolder {
+    pub target: RemoteTarget,
+    /// The folder's path on that machine.
+    pub path: PathBuf,
+}
+
+/// How many remote folders [`Session::recent_remote`] keeps.
+pub const RECENT_REMOTE: usize = 10;
+
+/// Puts `folder` first in `recent` (once), keeping at most
+/// [`RECENT_REMOTE`].
+pub fn push_recent_remote(recent: &mut Vec<RemoteFolder>, folder: RemoteFolder) {
+    recent.retain(|f| *f != folder);
+    recent.insert(0, folder);
+    recent.truncate(RECENT_REMOTE);
 }
 
 /// The [`Session::tools`] key of a project folder (`""` without one).
@@ -74,6 +127,8 @@ impl Default for Session {
             profile: None,
             workspace_file: None,
             roots: Vec::new(),
+            remote: None,
+            recent_remote: Vec::new(),
         }
     }
 }
@@ -273,7 +328,50 @@ mod tests {
             profile: Some("Work".into()),
             workspace_file: Some(PathBuf::from("/project/app.ferrum-workspace")),
             roots: vec![PathBuf::from("/project"), PathBuf::from("/shared")],
+            remote: None,
+            recent_remote: vec![RemoteFolder {
+                target: RemoteTarget::Ssh { host: "box".into() },
+                path: PathBuf::from("/home/me/api"),
+            }],
         }
+    }
+
+    #[test]
+    fn remote_folders_round_trip_and_stay_recent() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("session.json");
+        let folder = |host: &str, path: &str| RemoteFolder {
+            target: RemoteTarget::Ssh { host: host.into() },
+            path: PathBuf::from(path),
+        };
+        let container = RemoteFolder {
+            target: RemoteTarget::Container {
+                local_folder: PathBuf::from("/code/api"),
+            },
+            path: PathBuf::from("/workspaces/api"),
+        };
+        let mut session = Session {
+            remote: Some(container.clone()),
+            ..Session::default()
+        };
+        for i in 0..12 {
+            push_recent_remote(&mut session.recent_remote, folder("box", &format!("/p{i}")));
+        }
+        push_recent_remote(&mut session.recent_remote, folder("box", "/p5"));
+        assert_eq!(session.recent_remote.len(), RECENT_REMOTE);
+        assert_eq!(session.recent_remote[0], folder("box", "/p5"));
+        assert_eq!(
+            session
+                .recent_remote
+                .iter()
+                .filter(|f| f.path == Path::new("/p5"))
+                .count(),
+            1
+        );
+        save(&path, &session).expect("save");
+        assert_eq!(load(&path), session);
+        assert_eq!(container.target.label(), "Container: api");
+        assert_eq!(folder("me@box", "/").target.label(), "SSH: me@box");
     }
 
     #[test]

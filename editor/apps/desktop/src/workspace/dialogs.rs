@@ -19,6 +19,8 @@ pub enum DialogKind {
     Rename(PathBuf),
     /// A profile's name (see `profiles`).
     Profile(super::profiles::ProfileDialog),
+    /// The folder to open on a connected remote host (see `remote`).
+    RemoteFolder,
 }
 
 pub enum Dialog {
@@ -37,6 +39,8 @@ pub enum Dialog {
         sources: Vec<ferrumeditor_core::vscode_import::Source>,
         first_run: bool,
     },
+    /// An ssh prompt (host key, password, passphrase; see `remote`).
+    Askpass(Box<super::remote::AskpassDialog>),
 }
 
 impl Workspace {
@@ -76,7 +80,7 @@ impl Workspace {
         }
     }
 
-    fn open_input_dialog(
+    pub(super) fn open_input_dialog(
         &mut self,
         kind: DialogKind,
         path: &Path,
@@ -84,7 +88,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let initial = match &kind {
-            DialogKind::Rename(_) => path.to_string_lossy().to_string(),
+            DialogKind::Rename(_) | DialogKind::RemoteFolder => path.to_string_lossy().to_string(),
             _ => format!("{}/", path.to_string_lossy().trim_end_matches('/')),
         };
         let input = cx.new(|cx| TextInput::new(window, cx).with_text(initial.clone()));
@@ -120,6 +124,17 @@ impl Workspace {
     }
 
     fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(
+            self.dialog,
+            Some(Dialog::Input {
+                kind: DialogKind::RemoteFolder,
+                ..
+            })
+        ) {
+            self.drop_pending_remote();
+        }
+        // An ssh prompt closed without an answer refuses it (its reply
+        // channel is dropped with it).
         self.dialog = None;
         self.focus_active(window, cx);
         cx.notify();
@@ -129,6 +144,12 @@ impl Workspace {
         let Some(Dialog::Input { kind, input, .. }) = &self.dialog else {
             return;
         };
+        if matches!(kind, DialogKind::RemoteFolder) {
+            let path = input.read(cx).text().to_string();
+            self.submit_remote_folder(&path, window, cx);
+            cx.notify();
+            return;
+        }
         if matches!(kind, DialogKind::Profile(_)) {
             let name = input.read(cx).text().trim().to_string();
             // Taken out while it runs; put back when the name is refused.
@@ -164,7 +185,7 @@ impl Workspace {
                     None
                 })
             }
-            DialogKind::Profile(_) => return,
+            DialogKind::Profile(_) | DialogKind::RemoteFolder => return,
         };
         match result {
             Ok(open) => {
@@ -264,6 +285,7 @@ impl Workspace {
                     DialogKind::NewFolder => ("New Folder", "Create"),
                     DialogKind::Rename(_) => ("Rename", "Rename"),
                     DialogKind::Profile(profile) => (profile.title(), profile.action()),
+                    DialogKind::RemoteFolder => ("Open Remote Folder", "Open"),
                 };
                 Some(
                     Modal::new(title)
@@ -280,6 +302,7 @@ impl Workspace {
                 )
             }
             Dialog::EditPreview(preview) => Some(self.render_edit_preview(preview, cx)),
+            Dialog::Askpass(dialog) => Some(self.render_askpass(dialog, cx)),
             Dialog::Breakpoint(editor) => Some(self.render_breakpoint_editor(editor, cx)),
             Dialog::ImportVsCode { sources, first_run } => {
                 Some(self.render_import_dialog(sources, *first_run, cx))

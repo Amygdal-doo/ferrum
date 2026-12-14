@@ -51,7 +51,20 @@ pub trait CommandSource {
     fn commands(&self) -> Vec<CommandInfo>;
 }
 
+/// Commands whose title is not just their name spelled out.
+const TITLES: &[(&str, &str)] = &[
+    (
+        "remote:open-ssh-folder",
+        "Remote: Open Remote Folder (SSH)…",
+    ),
+    ("remote:reopen-in-container", "Remote: Reopen in Container"),
+    ("remote:close-connection", "Remote: Close Remote Connection"),
+];
+
 pub fn title_for(name: &str) -> String {
+    if let Some((_, title)) = TITLES.iter().find(|(n, _)| *n == name) {
+        return (*title).to_string();
+    }
     let words = |s: &str| {
         s.split(['-', '_'])
             .filter(|w| !w.is_empty())
@@ -420,6 +433,12 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("workspace:save-workspace-as", W, &[]),
     ("workspace:add-folder", W, &[]),
     ("workspace:remove-folder", W, &[]),
+    // Remote: folders over SSH and in dev containers
+    ("remote:open-ssh-folder", W, &[]),
+    ("remote:reopen-in-container", W, &[]),
+    ("remote:reconnect", W, &[]),
+    ("remote:close-connection", W, &[]),
+    ("remote:show-log", W, &[]),
 ];
 
 pub struct Builtins;
@@ -488,6 +507,10 @@ mod tests {
         assert_eq!(
             title_for("application:import-from-vscode"),
             "Application: Import from VS Code"
+        );
+        assert_eq!(
+            title_for("remote:open-ssh-folder"),
+            "Remote: Open Remote Folder (SSH)…"
         );
     }
 

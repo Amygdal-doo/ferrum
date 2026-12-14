@@ -32,6 +32,11 @@ mod panes;
 mod profiles;
 mod project_settings;
 mod quit;
+mod remote;
+pub(crate) use remote::Connected;
+pub(crate) use remote::init_askpass;
+#[cfg(test)]
+pub(crate) use remote::{RemoteConnector, askpass_handler};
 mod replace;
 mod roots;
 mod search;
@@ -117,6 +122,8 @@ pub struct Workspace {
     watcher: Option<watcher::Watcher>,
     /// The machine the project lives on (see `host.rs`).
     pub(crate) host: std::sync::Arc<dyn ferrumeditor_core::host::Host>,
+    /// The connection when the folder is on another machine (`remote`).
+    remote: remote::Remote,
     /// Every root's files, for the file finder and Search Everywhere.
     file_list: Option<std::sync::Arc<Vec<overlays::ListedFile>>>,
     file_list_task: Option<Task<()>>,
@@ -265,6 +272,7 @@ impl Workspace {
             notice_task: None,
             watcher: None,
             host: std::sync::Arc::new(ferrumeditor_core::host::LocalHost),
+            remote: remote::Remote::default(),
             file_list: None,
             file_list_task: None,
             window_title: String::new(),

@@ -84,7 +84,8 @@ impl Workspace {
     /// most recent project of every Ferrum app (`~/.ferrum/projects.json`).
     /// Tests skip the recording so they never touch the user's list.
     pub(super) fn sync_project_bar(&mut self, cx: &mut Context<Self>) {
-        if cfg!(test) {
+        // Nor is a remote folder a project of this machine.
+        if cfg!(test) || !self.host.id().is_local() {
             return;
         }
         let root = self.root.clone();

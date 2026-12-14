@@ -45,6 +45,8 @@ ferrumeditor-notebook.workspace = true
 ferrumeditor-jupyter.workspace = true
 # Kernels behind a trait (the real one, or FakeKernel in tests).
 async-trait.workspace = true
+# Remote folders: RemoteHost over SSH or docker exec (ferrum-remote-server).
+ferrumeditor-remote.workspace = true
 
 
 [dev-dependencies]
@@ -59,7 +61,6 @@ image = { workspace = true, features = ["png", "jpeg"] }
 # Tokens for the CI tests' fake forge.
 ferrumgit-domain.workspace = true
 # A project opened through RemoteHost over the in-process loopback.
-ferrumeditor-remote.workspace = true
 ferrumeditor-remote-server.workspace = true
 
 [lints]

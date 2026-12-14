@@ -65,13 +65,19 @@ mod tests_lsp_editing;
 #[cfg(test)]
 mod tests_lsp_nav;
 #[cfg(test)]
+mod tests_notebook;
+#[cfg(test)]
+mod tests_notebook_run;
+#[cfg(test)]
 mod tests_profiles;
 #[cfg(test)]
 mod tests_project;
 #[cfg(test)]
-mod tests_replace;
-#[cfg(test)]
 mod tests_remote;
+#[cfg(test)]
+mod tests_remote_open;
+#[cfg(test)]
+mod tests_replace;
 #[cfg(test)]
 mod tests_roots;
 #[cfg(test)]
@@ -80,10 +86,6 @@ mod tests_roots_features;
 mod tests_roots_lsp;
 #[cfg(test)]
 mod tests_symbols;
-#[cfg(test)]
-mod tests_notebook;
-#[cfg(test)]
-mod tests_notebook_run;
 #[cfg(test)]
 mod tests_tabs;
 #[cfg(test)]
@@ -125,8 +127,12 @@ pub const VERSION: &str = match option_env!("FERRUM_VERSION") {
 };
 
 fn main() {
-    // SSH passphrase prompts of the Git pane re-run this binary as
-    // SSH_ASKPASS: answer and exit before anything else starts.
+    // SSH passphrase prompts of the Git pane and of remote folders re-run
+    // this binary as SSH_ASKPASS: answer and exit before anything else
+    // starts.
+    if let Some(code) = ferrumeditor_remote::askpass_main() {
+        std::process::exit(code);
+    }
     if let Some(code) = ferrumgit_ui::askpass_main() {
         std::process::exit(code);
     }
@@ -197,6 +203,8 @@ fn main() {
             cx,
         );
         actions::set_menus(cx);
+        // Remote folders' ssh prompts open a dialog in the front window.
+        workspace::init_askpass(cx);
         // Paths from later launches and from the platform.
         cx.spawn(async move |cx| {
             while let Some(targets) = incoming.next().await {

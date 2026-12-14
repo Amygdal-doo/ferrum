@@ -306,6 +306,8 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("workspace:remove-folder", |w, window, cx| {
         w.remove_folder_picker(window, cx)
     });
+    // Remote folders over SSH and in dev containers (see `remote/`)
+    super::remote::register(&mut r);
     r
 }
 

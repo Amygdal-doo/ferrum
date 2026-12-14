@@ -49,6 +49,8 @@ pub enum PickerKind {
     Profiles,
     /// Root folders of a multi-root workspace (to remove one).
     Roots,
+    /// SSH hosts and recent remote folders (typed text is a host too).
+    RemoteHosts,
 }
 
 #[derive(Debug, Clone)]
@@ -278,6 +280,9 @@ impl Picker {
     fn confirm(&mut self, cx: &mut Context<Self>) {
         let payload = if self.kind == PickerKind::GoToLine {
             Some(self.input.read(cx).text().to_string())
+        } else if self.kind == PickerKind::RemoteHosts && self.matches.is_empty() {
+            // A host that is in no list: `user@host`, an IP address.
+            Some(self.input.read(cx).text().trim().to_string()).filter(|t| !t.is_empty())
         } else {
             self.selected_payload()
         };

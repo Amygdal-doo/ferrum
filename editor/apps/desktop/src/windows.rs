@@ -84,8 +84,35 @@ pub fn build_workspace(
 
 /// Opens a new window with `targets`.
 pub fn open_window(targets: Vec<OpenTarget>, cx: &mut App) {
-    let build =
-        move |window: &mut Window, cx: &mut App| build_workspace(targets, false, &[], window, cx);
+    open_with(
+        move |window: &mut Window, cx: &mut App| build_workspace(targets, false, &[], window, cx),
+        cx,
+    );
+}
+
+/// Opens a new window on a remote folder, over a connection made already.
+pub(crate) fn open_remote_window(
+    target: ferrumeditor_core::session::RemoteTarget,
+    connected: crate::workspace::Connected,
+    path: PathBuf,
+    cx: &mut App,
+) {
+    open_with(
+        move |window: &mut Window, cx: &mut App| {
+            let workspace = build_workspace(Vec::new(), false, &[], window, cx);
+            workspace.update(cx, |w, cx| {
+                w.adopt_remote(target, connected, path, window, cx)
+            });
+            workspace
+        },
+        cx,
+    );
+}
+
+fn open_with(
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<Workspace> + 'static,
+    cx: &mut App,
+) {
     // Headless tests have no main window style (and no onboarding).
     let opened = if cfg!(test) {
         cx.open_window(gpui::WindowOptions::default(), build)
@@ -205,6 +232,8 @@ pub fn route(targets: Vec<OpenTarget>, cx: &mut App) {
         }
         return;
     }
+    // Paths of this machine never go to a remote folder's window.
+    windows.retain(|(_, workspace)| workspace.read(cx).host.id().is_local());
     // Project roots are canonical; so are the paths compared with them.
     let targets: Vec<OpenTarget> = targets
         .into_iter()
