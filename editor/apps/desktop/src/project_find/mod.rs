@@ -18,8 +18,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ferrum_ui::prelude::*;
 use ferrum_ui::{TextInput, TextInputEvent};
 use ferrumeditor_core::find::{CompiledQuery, SearchQuery};
+use ferrumeditor_core::host::{Host, LocalHost};
 use ferrumeditor_core::project_replace::{ReplaceTarget, preview_line};
-use ferrumeditor_core::project_search::{ProjectSearchResult, SearchLimits, search_roots};
+use ferrumeditor_core::project_search::{ProjectSearchResult, SearchLimits, search_roots_with};
 use ferrumeditor_core::workspace_file::{self, WorkspaceRoot};
 
 /// Texts of open files with unsaved edits (path → text), searched instead
@@ -68,6 +69,8 @@ pub struct ProjectFind {
     replace_open: bool,
     /// The folders searched (the workspace's roots).
     roots: Vec<WorkspaceRoot>,
+    /// The machine they are on.
+    host: Arc<dyn Host>,
     case_sensitive: bool,
     whole_word: bool,
     regex: bool,
@@ -113,6 +116,7 @@ impl ProjectFind {
             replace,
             replace_open: false,
             roots: Vec::new(),
+            host: Arc::new(LocalHost),
             case_sensitive: false,
             whole_word: false,
             regex: false,
@@ -130,7 +134,13 @@ impl ProjectFind {
         self.open_buffers = Some(open_buffers);
     }
 
-    pub fn set_roots(&mut self, roots: Vec<WorkspaceRoot>, cx: &mut Context<Self>) {
+    pub fn set_roots(
+        &mut self,
+        host: Arc<dyn Host>,
+        roots: Vec<WorkspaceRoot>,
+        cx: &mut Context<Self>,
+    ) {
+        self.host = host;
         self.roots = roots;
         cx.notify();
     }
@@ -182,6 +192,7 @@ impl ProjectFind {
             return;
         }
         let roots = self.roots.clone();
+        let host = self.host.clone();
         let query = self.query(cx);
         self.cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -203,7 +214,8 @@ impl ProjectFind {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    search_roots(
+                    search_roots_with(
+                        host.fs(),
                         &roots,
                         &query,
                         &SearchLimits::default(),

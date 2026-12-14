@@ -39,7 +39,7 @@ impl Workspace {
             return;
         };
         let target = to_dir.join(&name);
-        if !target.exists() {
+        if !self.host.fs().exists(&target) {
             self.finish_move(&from, &target, window, cx);
             return;
         }
@@ -60,11 +60,7 @@ impl Workspace {
                 return;
             }
             this.update_in(cx, |this, window, cx| {
-                let removed = if target.is_dir() {
-                    std::fs::remove_dir_all(&target)
-                } else {
-                    std::fs::remove_file(&target)
-                };
+                let removed = super::remove_path(&*this.host, &target, true);
                 if let Err(error) = removed {
                     this.error(format!("{}: {error}", target.display()), cx);
                     return;
@@ -85,7 +81,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Err(error) = ferrumeditor_core::file_tree::rename(from, target) {
+        if let Err(error) = ferrumeditor_core::file_tree::rename_with(self.host.fs(), from, target)
+        {
             self.error(format!("Could not move {}: {error}", from.display()), cx);
             return;
         }

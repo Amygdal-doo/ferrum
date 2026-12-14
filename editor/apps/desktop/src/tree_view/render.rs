@@ -182,7 +182,7 @@ impl TreeView {
     /// renaming, trashing or comparing it.
     pub(super) fn menu_items(&self, path: &Path) -> Vec<(&'static str, &'static str, TreeEvent)> {
         let path = path.to_path_buf();
-        let dir = if path.is_dir() {
+        let dir = if self.is_dir(&path) {
             path.clone()
         } else {
             path.parent()

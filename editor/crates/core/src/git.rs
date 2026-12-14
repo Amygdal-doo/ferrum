@@ -172,11 +172,12 @@ pub fn head_contents_with(host: &dyn Host, repo_root: &Path, file: &Path) -> Opt
 }
 
 /// `file` relative to `repo_root` with `/` separators.
+#[cfg(test)]
 pub(crate) fn relative_path(repo_root: &Path, file: &Path) -> Option<String> {
     relative_path_with(&LocalFs, repo_root, file)
 }
 
-fn relative_path_with(fs: &dyn Fs, repo_root: &Path, file: &Path) -> Option<String> {
+pub(crate) fn relative_path_with(fs: &dyn Fs, repo_root: &Path, file: &Path) -> Option<String> {
     let relative = match file.strip_prefix(repo_root) {
         Ok(relative) => relative.to_path_buf(),
         Err(_) => {

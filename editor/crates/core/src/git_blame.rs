@@ -3,13 +3,14 @@
 //! shown after the caret line, and mapping blamed lines onto a buffer
 //! edited since.
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::Path;
-use std::process::{Command, Stdio};
+
+use ferrumeditor_host::{Host, LocalHost, ProcessSpec, StdioMode};
 
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
-use crate::git::{relative_path, split_lines};
+use crate::git::{relative_path_with, split_lines};
 
 /// The commit that last touched a line.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -118,8 +119,13 @@ pub fn parse_porcelain(output: &str) -> Blame {
 /// Blames `contents` (the buffer as it is now) as the version of `file`;
 /// `None` when git is missing or the file is not tracked.
 pub fn blame(repo_root: &Path, file: &Path, contents: &str) -> Option<Blame> {
-    let relative = relative_path(repo_root, file)?;
-    let mut child = Command::new("git")
+    blame_with(&LocalHost, repo_root, file, contents)
+}
+
+/// [`blame`] with `git` run on `host`.
+pub fn blame_with(host: &dyn Host, repo_root: &Path, file: &Path, contents: &str) -> Option<Blame> {
+    let relative = relative_path_with(host.fs(), repo_root, file)?;
+    let spec = ProcessSpec::new("git")
         .arg("-C")
         .arg(repo_root)
         .args([
@@ -131,34 +137,38 @@ pub fn blame(repo_root: &Path, file: &Path, contents: &str) -> Option<Blame> {
             "--",
         ])
         .arg(relative)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdin = child.stdin.take()?;
+        .stderr(StdioMode::Null);
+    let mut child = host.spawn(&spec).ok()?;
+    let mut stdin = child.take_stdin()?;
     let contents = contents.to_string();
     // Write from another thread: git may fill stdout before reading all of
     // stdin.
     let writer = std::thread::spawn(move || stdin.write_all(contents.as_bytes()));
-    let output = child.wait_with_output().ok()?;
+    let mut stdout = Vec::new();
+    let read = child.take_stdout()?.read_to_end(&mut stdout);
+    let status = child.wait().ok()?;
     writer.join().ok()?.ok()?;
-    if !output.status.success() {
+    read.ok()?;
+    if !status.success() {
         return None;
     }
-    Some(parse_porcelain(&String::from_utf8_lossy(&output.stdout)))
+    Some(parse_porcelain(&String::from_utf8_lossy(&stdout)))
 }
 
 /// A commit's full message (`git show -s --format=%B`).
 pub fn commit_message(repo_root: &Path, hash: &str) -> Option<String> {
-    let output = Command::new("git")
+    commit_message_with(&LocalHost, repo_root, hash)
+}
+
+/// [`commit_message`] with `git` run on `host`.
+pub fn commit_message_with(host: &dyn Host, repo_root: &Path, hash: &str) -> Option<String> {
+    let spec = ProcessSpec::new("git")
         .arg("-C")
         .arg(repo_root)
         .args(["--no-optional-locks", "show", "-s", "--format=%B", hash])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+        .stdin(StdioMode::Null)
+        .stderr(StdioMode::Null);
+    let output = host.output(&spec).ok()?;
     output.status.success().then(|| {
         String::from_utf8_lossy(&output.stdout)
             .trim_end()
@@ -236,6 +246,7 @@ pub fn line_map(blamed: &str, current: &str, limit: usize) -> Option<Vec<Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Command, Stdio};
 
     const PORCELAIN: &str = "\
 1111111111111111111111111111111111111111 1 1 2

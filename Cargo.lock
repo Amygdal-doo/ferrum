@@ -3406,6 +3406,8 @@ dependencies = [
  "ferrumeditor-extension-host",
  "ferrumeditor-jupyter",
  "ferrumeditor-notebook",
+ "ferrumeditor-remote",
+ "ferrumeditor-remote-server",
  "ferrumgit-domain",
  "ferrumgit-forge",
  "ferrumgit-ui",
@@ -3415,14 +3417,12 @@ dependencies = [
  "futures",
  "gpui",
  "image",
- "notify",
  "serde_json",
  "tar",
  "tempfile",
  "tokio",
  "toml 0.9.8",
  "tracing",
- "trash",
 ]
 
 [[package]]

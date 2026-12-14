@@ -19,6 +19,8 @@ mod extensions;
 mod files;
 mod git;
 mod hierarchy;
+mod host;
+pub(crate) use host::{host_fs, remove_path};
 mod local_history;
 mod logs;
 mod lsp;
@@ -113,9 +115,7 @@ pub struct Workspace {
     notice: Option<Notice>,
     notice_task: Option<Task<()>>,
     watcher: Option<watcher::Watcher>,
-    /// The machine the project lives on. Always this one for now; call
-    /// sites move onto it one by one.
-    #[allow(dead_code)]
+    /// The machine the project lives on (see `host.rs`).
     pub(crate) host: std::sync::Arc<dyn ferrumeditor_core::host::Host>,
     /// Every root's files, for the file finder and Search Everywhere.
     file_list: Option<std::sync::Arc<Vec<overlays::ListedFile>>>,

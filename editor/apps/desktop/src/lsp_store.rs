@@ -10,11 +10,16 @@
 //! (servers are keyed by language server and root). A root no window has
 //! any more is taken from its servers, and a server left without roots is
 //! stopped.
+//!
+//! A server runs on the machine of the file that asked for it (the
+//! editor's host): on another machine with that machine's login `PATH`,
+//! its program found by trying to start it.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use ferrumeditor_core::host::{Host, HostId};
 use ferrumeditor_core::language::Language;
 use ferrumeditor_core::lsp::servers::{self, Resolved, ServerDef};
 use ferrumeditor_core::lsp::types::parse_publish_diagnostics;
@@ -61,6 +66,8 @@ pub enum ServerState {
 struct Server {
     id: u64,
     def: &'static ServerDef,
+    /// The machine it runs on.
+    host: HostId,
     /// The folders it serves, the first its root (more only when it
     /// follows workspace folder changes).
     roots: Vec<PathBuf>,
@@ -114,6 +121,8 @@ pub struct LspStore {
     /// Problems from the last task's output (cargo, tsc, go…).
     build: BTreeMap<PathBuf, Arc<Vec<Diagnostic>>>,
     path_env: Shared<Task<String>>,
+    /// Other machines' login `PATH`, asked once per machine.
+    remote_path_envs: HashMap<HostId, Shared<Task<String>>>,
     /// Where servers are installed (none in tests without a home).
     servers_dir: Option<PathBuf>,
     /// Installs running, by server id: what is being installed.
@@ -171,6 +180,7 @@ impl LspStore {
             diagnostics: BTreeMap::new(),
             build: BTreeMap::new(),
             path_env,
+            remote_path_envs: HashMap::new(),
         }
     }
 
@@ -288,28 +298,57 @@ impl LspStore {
         &mut self,
         path: PathBuf,
         language: Language,
+        host: Arc<dyn Host>,
         cx: &mut Context<Self>,
     ) -> Task<Option<Attachment>> {
         let Some(def) = servers::server_for(language) else {
             return Task::ready(None);
         };
-        let path_env = self.path_env.clone();
+        let path_env = self.path_env_for(&host, cx);
         cx.spawn(async move |this, cx| {
             let path_env = path_env.await;
-            this.update(cx, |this, cx| this.server_for(def, &path, &path_env, cx))
-                .ok()
-                .flatten()
+            this.update(cx, |this, cx| {
+                this.server_for(def, &host, &path, &path_env, cx)
+            })
+            .ok()
+            .flatten()
         })
+    }
+
+    /// `PATH` for servers on `host`: this machine's search path, or the
+    /// other machine's login `PATH` (asked in the background, once).
+    fn path_env_for(
+        &mut self,
+        host: &Arc<dyn Host>,
+        cx: &mut Context<Self>,
+    ) -> Shared<Task<String>> {
+        let id = host.id();
+        if id.is_local() {
+            return self.path_env.clone();
+        }
+        self.remote_path_envs
+            .entry(id)
+            .or_insert_with(|| {
+                let host = host.clone();
+                cx.background_executor()
+                    .spawn(async move { host.login_env().remove("PATH").unwrap_or_default() })
+                    .shared()
+            })
+            .clone()
     }
 
     fn server_for(
         &mut self,
         def: &'static ServerDef,
+        host: &Arc<dyn Host>,
         path: &Path,
         path_env: &str,
         cx: &mut Context<Self>,
     ) -> Option<Attachment> {
-        let live = |s: &&Server| s.def.id == def.id && !matches!(s.state, ServerState::Stopped(_));
+        let host_id = host.id();
+        let live = |s: &&Server| {
+            s.def.id == def.id && s.host == host_id && !matches!(s.state, ServerState::Stopped(_))
+        };
         let projects = self.projects();
         let in_project = projects.iter().any(|p| path.starts_with(p));
         let root = servers::root_for_projects(def, path, &projects);
@@ -345,7 +384,10 @@ impl LspStore {
         // A project folder new to a server that follows folder changes.
         if projects.contains(&root)
             && let Some(server) = self.servers.iter_mut().find(|s| {
-                s.def.id == def.id && s.state == ServerState::Ready && follows_folders(s, &projects)
+                s.def.id == def.id
+                    && s.host == host_id
+                    && s.state == ServerState::Ready
+                    && follows_folders(s, &projects)
             })
             && server
                 .client
@@ -358,6 +400,9 @@ impl LspStore {
             });
         }
         let config = cx.global::<Settings>().config_for(Some(path)).lsp.clone();
+        if !host_id.is_local() {
+            return self.start_remote(def, host, root, &config, path_env, cx);
+        }
         let managed = match &self.servers_dir {
             Some(dir) => ferrumeditor_core::lsp::install::with_managed(path_env, dir),
             None => path_env.to_string(),
@@ -391,10 +436,8 @@ impl LspStore {
         let name = program
             .file_name()
             .map_or_else(|| def.id.to_string(), |n| n.to_string_lossy().to_string());
-        let (tx, mut rx) = futures::channel::mpsc::unbounded();
-        let id = self.next_id;
-        self.next_id += 1;
-        let (client, state) = match Client::spawn(&name, &launch, &root, options, tx) {
+        let (tx, rx) = futures::channel::mpsc::unbounded();
+        let (client, state) = match Client::spawn_on(&**host, &name, &launch, &root, options, tx) {
             Ok(client) => (client, ServerState::Starting),
             Err(error) => {
                 self.missing
@@ -403,6 +446,84 @@ impl LspStore {
                 return None;
             }
         };
+        Some(self.add_server(def, host_id, root, client, state, rx, cx))
+    }
+
+    /// Starts `def`'s server on another machine: each of its commands (or
+    /// the configured one) is tried with that machine's `PATH` until one
+    /// starts. Servers are not installed there.
+    fn start_remote(
+        &mut self,
+        def: &'static ServerDef,
+        host: &Arc<dyn Host>,
+        root: PathBuf,
+        config: &ferrumeditor_core::config::LspConfig,
+        path_env: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Attachment> {
+        let user = config.servers.get(def.id);
+        if !config.enabled || user.and_then(|u| u.enabled) == Some(false) {
+            return None;
+        }
+        let user_args = user.and_then(|u| u.args.clone());
+        let commands: Vec<(String, Vec<String>)> = match user
+            .and_then(|u| u.command.as_deref())
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+        {
+            Some(command) => vec![(command.to_string(), user_args.unwrap_or_default())],
+            None => def
+                .commands
+                .iter()
+                .map(|(name, args)| {
+                    let args = user_args
+                        .clone()
+                        .unwrap_or_else(|| args.iter().map(|a| (*a).to_string()).collect());
+                    ((*name).to_string(), args)
+                })
+                .collect(),
+        };
+        let options = user
+            .and_then(|s| s.initialization_options.clone())
+            .and_then(|o| serde_json::to_value(o).ok());
+        let mut tried = Vec::new();
+        for (program, args) in commands {
+            let launch = Launch {
+                program: PathBuf::from(&program),
+                args,
+                path_env: (!path_env.is_empty()).then(|| path_env.to_string()),
+            };
+            let (tx, rx) = futures::channel::mpsc::unbounded();
+            match Client::spawn_on(&**host, &program, &launch, &root, options.clone(), tx) {
+                Ok(client) => {
+                    self.missing.remove(def.id);
+                    let host_id = host.id();
+                    let state = ServerState::Starting;
+                    return Some(self.add_server(def, host_id, root, client, state, rx, cx));
+                }
+                Err(error) => tried.push(format!("{program} on {}: {error}", host.id())),
+            }
+        }
+        if self.missing.insert(def.id, tried).is_none() {
+            cx.emit(LspEvent::Status);
+        }
+        None
+    }
+
+    /// Keeps a started server and forwards its events.
+    #[allow(clippy::too_many_arguments)]
+    fn add_server(
+        &mut self,
+        def: &'static ServerDef,
+        host: HostId,
+        root: PathBuf,
+        client: Client,
+        state: ServerState,
+        mut rx: futures::channel::mpsc::UnboundedReceiver<ServerEvent>,
+        cx: &mut Context<Self>,
+    ) -> Attachment {
+        let id = self.next_id;
+        self.next_id += 1;
         let events = cx.spawn(async move |this, cx| {
             while let Some(event) = rx.next().await {
                 if this
@@ -416,6 +537,7 @@ impl LspStore {
         self.servers.push(Server {
             id,
             def,
+            host,
             roots: vec![root],
             client: client.clone(),
             state,
@@ -423,10 +545,10 @@ impl LspStore {
             _events: events,
         });
         cx.emit(LspEvent::Status);
-        Some(Attachment {
+        Attachment {
             server_id: id,
             client,
-        })
+        }
     }
 
     fn on_server_event(&mut self, id: u64, event: ServerEvent, cx: &mut Context<Self>) {

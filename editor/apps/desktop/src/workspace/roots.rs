@@ -59,7 +59,7 @@ impl Workspace {
     ) {
         let mut unique: Vec<Root> = Vec::new();
         for mut root in roots {
-            root.path = root.path.canonicalize().unwrap_or(root.path);
+            root.path = self.host.fs().canonicalize(&root.path).unwrap_or(root.path);
             if !unique.iter().any(|r| r.path == root.path) {
                 unique.push(root);
             }
@@ -71,7 +71,8 @@ impl Workspace {
             Some(tree) => tree.update(cx, |tree, cx| tree.set_roots(unique.clone(), cx)),
             None => {
                 let roots = unique.clone();
-                let tree = cx.new(|cx| TreeView::with_roots(roots, window, cx));
+                let host = self.host.clone();
+                let tree = cx.new(|cx| TreeView::with_roots(host, roots, window, cx));
                 let subscription = cx.subscribe_in(&tree, window, Self::on_tree_event);
                 self._subscriptions.push(subscription);
                 self.tree = Some(tree);
@@ -114,6 +115,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Workspace files are read and written on this machine.
+        if !self.local_only("Workspace files", cx) {
+            return false;
+        }
         let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let file = match workspace_file::read(&path) {
             Ok(file) => file,
@@ -145,6 +150,9 @@ impl Workspace {
     /// `.ferrum-workspace` at `path`, which becomes the window's
     /// workspace file. The extension is added when missing.
     pub fn save_workspace_as(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        if !self.local_only("Workspace files", cx) {
+            return false;
+        }
         if self.roots.is_empty() {
             self.info("Open a folder first (⌘⇧O)", cx);
             return false;
@@ -176,11 +184,12 @@ impl Workspace {
 
     /// Adds a folder to the window (the first one opens like Open Folder).
     pub fn add_root(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if !path.is_dir() {
+        let fs = self.host.fs();
+        if !fs.is_dir(&path) {
             self.error(format!("{} is not a folder", path.display()), cx);
             return;
         }
-        let path = path.canonicalize().unwrap_or(path);
+        let path = fs.canonicalize(&path).unwrap_or(path);
         if self.roots.is_empty() {
             self.set_root(path, window, cx);
             return;

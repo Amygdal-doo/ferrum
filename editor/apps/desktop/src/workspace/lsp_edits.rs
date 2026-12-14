@@ -47,6 +47,9 @@ impl Workspace {
     ) -> Result<EditSummary, String> {
         let mut summary = EditSummary::default();
         let path_of = |uri: &str| uri_to_path(uri).ok_or_else(|| format!("not a file: {uri}"));
+        // On the UI thread, as edits have always been applied.
+        let host = self.host.clone();
+        let fs = host.fs();
         for op in &edit.ops {
             match op {
                 EditOp::Text { uri, edits } => {
@@ -57,8 +60,8 @@ impl Workspace {
                     if let Some(editor) = self.editor_for(&path, cx) {
                         editor.update(cx, |e, cx| e.apply_lsp_edits(edits, encoding, cx))?;
                     } else {
-                        let file =
-                            files::load(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                        let file = files::load_with(fs, &path)
+                            .map_err(|e| format!("{}: {e}", path.display()))?;
                         let text = apply_to_text(&file.text, edits, encoding)?;
                         let options = SaveOptions {
                             line_ending: file.line_ending,
@@ -66,7 +69,7 @@ impl Workspace {
                             trim_trailing_whitespace: false,
                             ensure_final_newline: false,
                         };
-                        files::write_atomic(&path, &files::encode(&text, options))
+                        files::write_atomic_with(fs, &path, &files::encode(&text, options))
                             .map_err(|e| format!("{}: {e}", path.display()))?;
                         summary.on_disk.push(path);
                     }
@@ -79,13 +82,17 @@ impl Workspace {
                     ignore_if_exists,
                 } => {
                     let path = path_of(uri)?;
-                    if path.exists() && (*ignore_if_exists || !*overwrite) {
+                    let exists = fs.exists(&path);
+                    if exists && (*ignore_if_exists || !*overwrite) {
                         continue;
                     }
-                    if let Some(parent) = path.parent() {
-                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                    }
-                    std::fs::write(&path, "").map_err(|e| e.to_string())?;
+                    // Emptied when it exists; created with its folders if not.
+                    let created = if exists {
+                        fs.write_atomic(&path, b"")
+                    } else {
+                        fs.create_file(&path)
+                    };
+                    created.map_err(|e| e.to_string())?;
                     summary.files += 1;
                 }
                 EditOp::Rename {
@@ -95,13 +102,15 @@ impl Workspace {
                     ignore_if_exists,
                 } => {
                     let (old, new) = (path_of(old_uri)?, path_of(new_uri)?);
-                    if new.exists() && (*ignore_if_exists || !*overwrite) {
+                    let exists = fs.exists(&new);
+                    if exists && (*ignore_if_exists || !*overwrite) {
                         continue;
                     }
-                    if let Some(parent) = new.parent() {
-                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    // `Fs::rename` never overwrites: the old target goes first.
+                    if exists && old != new {
+                        super::remove_path(&*host, &new, true).map_err(|e| e.to_string())?;
                     }
-                    std::fs::rename(&old, &new).map_err(|e| e.to_string())?;
+                    fs.rename(&old, &new).map_err(|e| e.to_string())?;
                     if let Some(editor) = self.editor_for(&old, cx) {
                         editor.update(cx, |e, cx| e.moved_to(new.clone(), cx));
                     }
@@ -113,17 +122,11 @@ impl Workspace {
                     ignore_if_not_exists,
                 } => {
                     let path = path_of(uri)?;
-                    if !path.exists() && *ignore_if_not_exists {
+                    if !fs.exists(&path) && *ignore_if_not_exists {
                         continue;
                     }
-                    let result = if path.is_dir() && *recursive {
-                        std::fs::remove_dir_all(&path)
-                    } else if path.is_dir() {
-                        std::fs::remove_dir(&path)
-                    } else {
-                        std::fs::remove_file(&path)
-                    };
-                    result.map_err(|e| format!("{}: {e}", path.display()))?;
+                    super::remove_path(&*host, &path, *recursive)
+                        .map_err(|e| format!("{}: {e}", path.display()))?;
                     summary.files += 1;
                 }
             }
@@ -235,7 +238,7 @@ impl Workspace {
                 .find(|(p, _)| p == path)
                 .map(|(_, lines)| lines.clone())
                 .or_else(|| {
-                    files::load(path)
+                    files::load_with(self.host.fs(), path)
                         .ok()
                         .map(|f| f.text.split('\n').map(str::to_string).collect())
                 })

@@ -1,15 +1,16 @@
 //! File watching: every root folder (tree refresh, reload changed files
 //! and images, git branch), the folders of the active profile's settings
 //! files plus `themes/` and `icon-themes/` (applied live), and the roots'
-//! `.ferrum/editor.toml` / `.vscode/settings.json`. Events
-//! from `notify` are collected on a channel and drained on a timer.
+//! `.ferrum/editor.toml` / `.vscode/settings.json`. The roots are watched
+//! through the workspace's host (`Fs::watch`); events are collected on a
+//! channel and drained on a timer.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use ferrum_ui::prelude::*;
-use notify::{RecursiveMode, Watcher as _};
+use ferrumeditor_core::host::{Fs, Host, LocalFs, Watch, WatchCallback};
 
 use super::Workspace;
 use crate::settings::Settings;
@@ -17,7 +18,7 @@ use crate::settings::Settings;
 const POLL: Duration = Duration::from_millis(300);
 
 pub struct Watcher {
-    _watcher: notify::RecommendedWatcher,
+    /// Owns the watches: dropping it stops them.
     _task: Task<()>,
 }
 
@@ -26,40 +27,37 @@ impl Workspace {
         self.watcher = None;
         // Tests drive `on_fs_changes` directly; starting an FSEvents stream
         // would make every workspace test hang whenever fseventsd stalls.
-        if cfg!(test) {
+        // A remote host's watches arrive over its connection, so tests on
+        // one do watch.
+        let local = self.host.id().is_local();
+        if cfg!(test) && local {
             return;
         }
-        let (sender, receiver) = channel::<notify::Result<notify::Event>>();
-        let mut watcher = match notify::recommended_watcher(sender) {
-            Ok(watcher) => watcher,
-            Err(error) => {
-                eprintln!("ferrumeditor: file watching unavailable: {error}");
-                return;
-            }
+        // A root inside another is watched with it.
+        let roots: Vec<PathBuf> = self
+            .root_paths()
+            .into_iter()
+            .filter(|root| {
+                !self
+                    .roots
+                    .iter()
+                    .any(|other| &other.path != root && root.starts_with(&other.path))
+            })
+            .collect();
+        // Settings, themes and icon themes are always on this machine.
+        let settings_dirs = if cfg!(test) {
+            Vec::new()
+        } else {
+            cx.global::<Settings>().watched_dirs()
         };
-        for root in self.root_paths() {
-            // A root inside another is watched with it.
-            let nested = self
-                .roots
-                .iter()
-                .any(|other| other.path != root && root.starts_with(&other.path));
-            if !nested && let Err(error) = watcher.watch(&root, RecursiveMode::Recursive) {
-                eprintln!("ferrumeditor: cannot watch {}: {error}", root.display());
-            }
-        }
-        for (dir, recursive) in cx.global::<Settings>().watched_dirs() {
-            let mode = if recursive {
-                RecursiveMode::Recursive
-            } else {
-                RecursiveMode::NonRecursive
-            };
-            if dir.exists()
-                && let Err(error) = watcher.watch(&dir, mode)
-            {
-                eprintln!("ferrumeditor: cannot watch {}: {error}", dir.display());
-            }
-        }
+        let host = self.host.clone();
+        let (sender, receiver) = channel::<Vec<PathBuf>>();
         let task = cx.spawn_in(window, async move |this, cx| {
+            // Off the UI thread: a remote watch is a round trip.
+            let _watches = cx
+                .background_executor()
+                .spawn(async move { watch(&*host, roots, settings_dirs, sender) })
+                .await;
             loop {
                 cx.background_executor().timer(POLL).await;
                 let paths = drain(&receiver);
@@ -74,10 +72,7 @@ impl Workspace {
                 }
             }
         });
-        self.watcher = Some(Watcher {
-            _watcher: watcher,
-            _task: task,
-        });
+        self.watcher = Some(Watcher { _task: task });
     }
 
     pub(crate) fn on_fs_changes(
@@ -184,16 +179,41 @@ impl Workspace {
     }
 }
 
-fn drain(receiver: &Receiver<notify::Result<notify::Event>>) -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> = Vec::new();
-    for event in receiver.try_iter().flatten() {
-        if matches!(event.kind, notify::EventKind::Access(_)) {
-            continue;
+/// Watches the roots on `host` (recursively) and the settings folders on
+/// this machine; every change is sent on `sender`.
+fn watch(
+    host: &dyn Host,
+    roots: Vec<PathBuf>,
+    settings_dirs: Vec<(PathBuf, bool)>,
+    sender: Sender<Vec<PathBuf>>,
+) -> Vec<Box<dyn Watch>> {
+    let callback = |sender: &Sender<Vec<PathBuf>>| -> WatchCallback {
+        let sender = sender.clone();
+        Box::new(move |paths| {
+            sender.send(paths).ok();
+        })
+    };
+    let mut watches = Vec::new();
+    let targets = roots.into_iter().map(|root| (host.fs(), root, true)).chain(
+        settings_dirs
+            .into_iter()
+            .filter(|(dir, _)| LocalFs.exists(dir))
+            .map(|(dir, recursive)| (&LocalFs as &dyn Fs, dir, recursive)),
+    );
+    for (fs, dir, recursive) in targets {
+        match fs.watch(&dir, recursive, callback(&sender)) {
+            Ok(watch) => watches.push(watch),
+            Err(error) => eprintln!("ferrumeditor: cannot watch {}: {error}", dir.display()),
         }
-        for path in event.paths {
-            if !paths.contains(&path) {
-                paths.push(path);
-            }
+    }
+    watches
+}
+
+fn drain(receiver: &Receiver<Vec<PathBuf>>) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for path in receiver.try_iter().flatten() {
+        if !paths.contains(&path) {
+            paths.push(path);
         }
     }
     paths

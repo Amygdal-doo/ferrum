@@ -71,6 +71,8 @@ mod tests_project;
 #[cfg(test)]
 mod tests_replace;
 #[cfg(test)]
+mod tests_remote;
+#[cfg(test)]
 mod tests_roots;
 #[cfg(test)]
 mod tests_roots_features;

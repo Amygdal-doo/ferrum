@@ -30,6 +30,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Dropped paths are this machine's.
+        if !self.local_only("Dropping files from Finder", cx) {
+            return;
+        }
         if let Some(pane) = pane.filter(|p| *p < self.panes.len()) {
             self.active_pane = pane;
         }

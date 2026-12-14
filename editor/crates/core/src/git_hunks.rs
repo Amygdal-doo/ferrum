@@ -3,13 +3,14 @@
 //! with `git apply --cached` (a patch made here, no libgit2), and stepping
 //! from change to change.
 
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::Path;
-use std::process::{Command, Stdio};
+
+use ferrumeditor_host::{Host, LocalHost, ProcessSpec, StdioMode};
 
 use similar::{Algorithm, DiffOp, TextDiff, capture_diff_slices};
 
-use crate::git::{LineMark, relative_path, split_lines};
+use crate::git::{LineMark, relative_path_with, split_lines};
 
 /// One run of changed lines. Line numbers are 0-based and count lines the
 /// way [`crate::git::diff_marks`] does (split on `\n`, `\r` dropped).
@@ -156,9 +157,21 @@ pub fn hunk_patch(base: &str, hunk: &Hunk, path: &str) -> String {
 
 /// Stages `hunk` of `file` (whose HEAD version is `base`) in the index.
 pub fn stage_hunk(repo_root: &Path, file: &Path, base: &str, hunk: &Hunk) -> Result<(), String> {
-    let relative = relative_path(repo_root, file).ok_or("The file is outside the repository")?;
+    stage_hunk_with(&LocalHost, repo_root, file, base, hunk)
+}
+
+/// [`stage_hunk`] with `git` run on `host`.
+pub fn stage_hunk_with(
+    host: &dyn Host,
+    repo_root: &Path,
+    file: &Path,
+    base: &str,
+    hunk: &Hunk,
+) -> Result<(), String> {
+    let relative = relative_path_with(host.fs(), repo_root, file)
+        .ok_or("The file is outside the repository")?;
     let patch = hunk_patch(base, hunk, &relative);
-    let mut child = Command::new("git")
+    let spec = ProcessSpec::new("git")
         .arg("-C")
         .arg(repo_root)
         .args([
@@ -168,24 +181,25 @@ pub fn stage_hunk(repo_root: &Path, file: &Path, base: &str, hunk: &Hunk) -> Res
             "--whitespace=nowarn",
             "-",
         ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stdout(StdioMode::Null);
+    let mut child = host
+        .spawn(&spec)
         .map_err(|e| format!("Could not run git: {e}"))?;
     child
-        .stdin
-        .take()
+        .take_stdin()
         .ok_or("git has no stdin")?
         .write_all(patch.as_bytes())
         .map_err(|e| format!("Could not write the patch: {e}"))?;
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("git apply failed: {e}"))?;
-    if output.status.success() {
+    let mut stderr = Vec::new();
+    if let Some(mut pipe) = child.take_stderr() {
+        pipe.read_to_end(&mut stderr)
+            .map_err(|e| format!("git apply failed: {e}"))?;
+    }
+    let status = child.wait().map_err(|e| format!("git apply failed: {e}"))?;
+    if status.success() {
         Ok(())
     } else {
-        let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let message = String::from_utf8_lossy(&stderr).trim().to_string();
         Err(if message.is_empty() {
             "git apply --cached failed".to_string()
         } else {
@@ -197,6 +211,7 @@ pub fn stage_hunk(repo_root: &Path, file: &Path, base: &str, hunk: &Hunk) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Command, Stdio};
 
     fn lines(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_string()).collect()

@@ -42,7 +42,7 @@ impl Workspace {
                 .iter()
                 .find(|(p, _)| p == path)
                 .map(|(_, text)| text.clone())
-                .or_else(|| files::load(path).ok().map(|f| f.text))?;
+                .or_else(|| files::load_with(self.host.fs(), path).ok().map(|f| f.text))?;
             Some(text.split('\n').map(str::to_string).collect())
         };
         let list = PeekList::new(title, build_peek(&places, encoding, &mut lines));

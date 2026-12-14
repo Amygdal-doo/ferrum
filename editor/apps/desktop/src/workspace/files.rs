@@ -75,8 +75,9 @@ impl Workspace {
     /// Find in files searches the window's folders.
     pub(super) fn sync_project_find_roots(&self, cx: &mut Context<Self>) {
         let roots = self.roots().to_vec();
+        let host = self.host.clone();
         self.project_find
-            .update(cx, |pf, cx| pf.set_roots(roots, cx));
+            .update(cx, |pf, cx| pf.set_roots(host, roots, cx));
     }
 
     /// Shows the root in the project bar, which also records it as the
@@ -101,12 +102,18 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<EditorView>> {
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        if path.is_file() && ImageFormat::from_path(&path).is_some() {
+        let fs = self.host.fs();
+        let path = fs.canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if ImageFormat::from_path(&path).is_some() && fs.is_file(&path) {
             self.open_viewer(path, window, cx);
             return None;
         }
-        if notebook::is_notebook(&path) && self.open_notebook(&path, window, cx) {
+        // Notebooks read, save and run their kernels on this machine; a
+        // remote one opens as text.
+        if notebook::is_notebook(&path)
+            && self.host.id().is_local()
+            && self.open_notebook(&path, window, cx)
+        {
             return None;
         }
         self.open_text_file(&path, window, cx)
@@ -175,7 +182,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Entity<EditorView>> {
-        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let path = self
+            .host
+            .fs()
+            .canonicalize(path)
+            .unwrap_or_else(|_| path.to_path_buf());
         for (p, pane) in self.panes.iter().enumerate() {
             for (i, item) in pane.items.iter().enumerate() {
                 if let PaneItem::Editor(editor) = item
@@ -191,9 +202,13 @@ impl Workspace {
                 }
             }
         }
-        let editor = if path.exists() {
-            match files::load(&path) {
-                Ok(file) => cx.new(|cx| EditorView::from_file(file, path.clone(), window, cx)),
+        // Read on the UI thread, as files have always been opened.
+        let host = self.host.clone();
+        let editor = if host.fs().exists(&path) {
+            match files::load_with(host.fs(), &path) {
+                Ok(file) => {
+                    cx.new(|cx| EditorView::from_file_on(host, file, path.clone(), window, cx))
+                }
                 Err(LoadError::Binary) => {
                     self.open_viewer(path, window, cx);
                     return None;
@@ -204,7 +219,7 @@ impl Workspace {
                 }
             }
         } else {
-            cx.new(|cx| EditorView::new("", Some(path.clone()), window, cx))
+            cx.new(|cx| EditorView::new_on(host, "", Some(path.clone()), window, cx))
         };
         self.add_item(PaneItem::Editor(editor.clone()), window, cx);
         Some(editor)
@@ -212,6 +227,17 @@ impl Workspace {
 
     /// Shows `path` (canonical) in a viewer, reusing its tab if it is open.
     fn open_viewer(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        // Viewers read the file straight from this machine's disk.
+        if !self.host.id().is_local() {
+            self.info(
+                format!(
+                    "Images and binary files of a remote project can't be shown yet: {}",
+                    path.display()
+                ),
+                cx,
+            );
+            return;
+        }
         for (p, pane) in self.panes.iter().enumerate() {
             for (i, item) in pane.items.iter().enumerate() {
                 if let PaneItem::Viewer(viewer) = item
@@ -251,7 +277,8 @@ impl Workspace {
     }
 
     pub fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let editor = cx.new(|cx| EditorView::new("", None, window, cx));
+        let host = self.host.clone();
+        let editor = cx.new(|cx| EditorView::new_on(host, "", None, window, cx));
         self.add_item(PaneItem::Editor(editor), window, cx);
     }
 
@@ -264,6 +291,9 @@ impl Workspace {
     }
 
     fn prompt_paths(&mut self, folders: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.local_only("The Open dialogs", cx) {
+            return;
+        }
         let receiver = cx.prompt_for_paths(PathPromptOptions {
             files: !folders,
             directories: folders,
@@ -318,6 +348,10 @@ impl Workspace {
                 Err(error) => self.error(format!("Save failed: {error}"), cx),
             }
             cx.notify();
+            return;
+        }
+        // The Save As dialog picks a path on this machine.
+        if !self.local_only("Save As", cx) {
             return;
         }
         let directory = current
@@ -522,7 +556,9 @@ impl Workspace {
                 (e.path.clone(), e.disk_stamp, e.is_dirty())
             };
             let Some(path) = path else { continue };
-            let current = files::disk_stamp(&path);
+            // On the UI thread (window activation, watcher events): one
+            // stat per open file.
+            let current = files::disk_stamp_with(self.host.fs(), &path);
             if current.is_none() || current == stamp {
                 continue;
             }

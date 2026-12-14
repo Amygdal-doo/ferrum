@@ -7,6 +7,8 @@
 use std::ops::Range;
 use std::path::Path;
 
+use ferrumeditor_host::{Fs, LocalFs};
+
 use crate::files::{self, SaveOptions};
 use crate::find::CompiledQuery;
 use crate::project_search::LineMatch;
@@ -83,7 +85,18 @@ pub fn replace_on_disk(
     replacement: &str,
     target: ReplaceTarget,
 ) -> Result<usize, String> {
-    let file = files::load(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    replace_on_disk_with(&LocalFs, path, query, replacement, target)
+}
+
+/// [`replace_on_disk`] reading and writing through `fs`.
+pub fn replace_on_disk_with(
+    fs: &dyn Fs,
+    path: &Path,
+    query: &CompiledQuery,
+    replacement: &str,
+    target: ReplaceTarget,
+) -> Result<usize, String> {
+    let file = files::load_with(fs, path).map_err(|e| format!("{}: {e}", path.display()))?;
     let edits = replacement_edits(&file.text, query, replacement, target);
     if edits.is_empty() {
         return Ok(0);
@@ -95,7 +108,7 @@ pub fn replace_on_disk(
         trim_trailing_whitespace: false,
         ensure_final_newline: false,
     };
-    files::write_atomic(path, &files::encode(&text, options))
+    files::write_atomic_with(fs, path, &files::encode(&text, options))
         .map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(edits.len())
 }
