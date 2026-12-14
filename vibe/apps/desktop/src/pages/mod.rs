@@ -3,6 +3,7 @@
 //! and Usage. Their inputs live as long as the window; their data is
 //! re-read when a page opens.
 
+mod agents;
 pub mod automations;
 mod extensions;
 mod knowledge;
@@ -188,6 +189,7 @@ impl FerrumEngineer {
             Page::Extensions => self.extensions_page(cx),
             Page::Usage => self.usage_page(cx),
             Page::Parallel => self.parallel_page(cx),
+            Page::Agents => self.agents_page(cx),
         }
     }
 }

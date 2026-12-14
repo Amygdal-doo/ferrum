@@ -45,6 +45,8 @@ pub enum PickerKind {
     DocumentSymbols,
     /// Symbols of the project from the language servers.
     WorkspaceSymbols,
+    /// Profiles to switch to, rename, delete or export, or VS Code's.
+    Profiles,
 }
 
 #[derive(Debug, Clone)]

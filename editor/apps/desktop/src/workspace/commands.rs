@@ -50,7 +50,9 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     });
     r.register("application:quit", |w, window, cx| w.quit(window, cx));
     r.register("core:save", |w, window, cx| {
-        if let Some(editor) = w.active_editor() {
+        if let Some(notebook) = w.active_notebook() {
+            w.save_notebook(&notebook, None, window, cx);
+        } else if let Some(editor) = w.active_editor() {
             w.save_formatted(editor, window, cx);
         }
     });
@@ -60,6 +62,11 @@ pub(super) fn builtin_registry() -> CommandRegistry {
         }
     });
     r.register("core:save-all", |w, window, cx| {
+        for notebook in w.all_notebooks() {
+            if notebook.read(cx).is_dirty(cx) {
+                w.save_notebook(&notebook, None, window, cx);
+            }
+        }
         w.save_all_formatted(window, cx)
     });
     r.register("core:close-tab", |w, window, cx| {
@@ -255,6 +262,37 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("agents:manage-docs", |w, window, cx| {
         w.manage_docs(window, cx)
     });
+    // Extensions (see `extensions.rs`)
+    r.register("extensions:open", |w, window, cx| {
+        w.open_extensions_page(window, cx)
+    });
+    r.register("extensions:install-dev", |w, window, cx| {
+        w.install_dev_extension(window, cx)
+    });
+    r.register("extensions:reload", |w, _, cx| w.reload_extensions(cx));
+    // Jupyter notebooks: each runs on the active notebook.
+    for name in crate::notebook::COMMANDS {
+        r.register(name, move |w, window, cx| {
+            w.run_notebook_command(name, window, cx)
+        });
+    }
+    // Background agents (see `background_agents.rs`)
+    super::background_agents::register(&mut r);
+    // Profiles (switch, new, rename, delete, export, import)
+    for name in [
+        "profiles:switch",
+        "profiles:new-empty",
+        "profiles:new-from-current",
+        "profiles:rename",
+        "profiles:delete",
+        "profiles:export",
+        "profiles:import",
+        "profiles:import-from-vscode",
+    ] {
+        r.register(name, move |w, window, cx| {
+            w.run_profile_command(name, window, cx)
+        });
+    }
     r
 }
 

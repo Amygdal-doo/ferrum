@@ -6,6 +6,7 @@
 
 mod agent_context;
 mod agents;
+mod background_agents;
 mod breakpoint_edit;
 mod ci;
 mod commands;
@@ -14,6 +15,7 @@ mod dialogs;
 mod diff;
 mod drop;
 mod edit_preview;
+mod extensions;
 mod files;
 mod git;
 mod hierarchy;
@@ -25,6 +27,7 @@ mod lsp_nav;
 mod outline;
 mod overlays;
 mod panes;
+mod profiles;
 mod project_settings;
 mod quit;
 mod replace;
@@ -126,6 +129,8 @@ pub struct Workspace {
     logs: Option<Entity<crate::logs::LogsView>>,
     /// Options the Logs page starts with (tests use temp files).
     logs_options: Option<crate::logs::Options>,
+    /// The Background Agents pane, once opened (see `background_agents.rs`).
+    background_agents: Option<Entity<ferrumagent_background_ui::AgentsDashboard>>,
     debugger: Entity<crate::debug::Debugger>,
     debug_panel: Entity<crate::debug::DebugPanel>,
     /// Whether the open folder is trusted, and its banner (`trust.rs`).
@@ -138,6 +143,8 @@ pub struct Workspace {
     /// The Keyboard Shortcuts editor, while open.
     keymap_page: Option<Entity<crate::keymap_page::KeymapPage>>,
     keymap_subscription: Option<Subscription>,
+    extensions_page: Option<Entity<crate::extensions_page::ExtensionsPage>>,
+    extensions_subscription: Option<Subscription>,
     /// Zen mode, and what it hid (see `zen.rs`).
     zen: Option<zen::Zen>,
     /// Go to Symbol's preview, the workspace symbol search, the Outline.
@@ -248,6 +255,7 @@ impl Workspace {
             ci_services: None,
             logs: None,
             logs_options: None,
+            background_agents: None,
             debugger,
             debug_panel,
             trust: trust::TrustState::default(),
@@ -256,6 +264,8 @@ impl Workspace {
             problems,
             keymap_page: None,
             keymap_subscription: None,
+            extensions_page: None,
+            extensions_subscription: None,
             zen: None,
             symbol_ui: symbols::SymbolUi::default(),
             vscode_home: None,
@@ -329,6 +339,44 @@ impl Workspace {
         out
     }
 
+    /// The active pane's active item, if it is a notebook.
+    pub fn active_notebook(&self) -> Option<Entity<crate::notebook::NotebookView>> {
+        match self.panes.get(self.active_pane)?.active_item()? {
+            PaneItem::Notebook(notebook) => Some(notebook.clone()),
+            _ => None,
+        }
+    }
+
+    /// Every open notebook, without duplicates.
+    pub fn all_notebooks(&self) -> Vec<Entity<crate::notebook::NotebookView>> {
+        let mut out: Vec<Entity<crate::notebook::NotebookView>> = Vec::new();
+        for pane in &self.panes {
+            for item in &pane.items {
+                if let PaneItem::Notebook(notebook) = item
+                    && !out.contains(notebook)
+                {
+                    out.push(notebook.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Runs a `notebook:*` command on the active notebook.
+    pub fn run_notebook_command(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.active_notebook() {
+            Some(notebook) => {
+                notebook.update(cx, |n, cx| n.run_command(name, window, cx));
+            }
+            None => self.info("Open a notebook (.ipynb) first", cx),
+        }
+    }
+
     /// Every open editor, across panes, without duplicates.
     pub fn all_editors(&self) -> Vec<Entity<EditorView>> {
         let mut out: Vec<Entity<EditorView>> = Vec::new();
@@ -353,6 +401,26 @@ impl Workspace {
     pub fn run_command(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(handler) = self.registry.get(name) {
             handler(self, window, cx);
+            return;
+        }
+        // An extension's command runs built-in ones (never another
+        // extension's, so this cannot loop).
+        let run = cx
+            .global::<crate::settings::Settings>()
+            .extension_commands
+            .get(name)
+            .map(|c| c.run.clone());
+        if let Some(run) = run {
+            for target in run {
+                if cx
+                    .global::<crate::settings::Settings>()
+                    .extension_commands
+                    .get(&target)
+                    .is_none()
+                {
+                    self.run_command(&target, window, cx);
+                }
+            }
             return;
         }
         if name.starts_with("editor:") {
@@ -664,6 +732,9 @@ impl Render for Workspace {
                 )
             })
             .when_some(self.render_keymap_page(cx), |this, page| this.child(page))
+            .when_some(self.render_extensions_page(cx), |this, page| {
+                this.child(page)
+            })
             .when_some(self.search.as_ref(), |this, search| {
                 this.child(ferrum_ui::search::search_overlay(search))
             })

@@ -51,8 +51,9 @@ impl Workspace {
     /// First launch: offers the import once when a VS Code-like editor's
     /// settings exist. Never again after it was shown.
     pub fn offer_vscode_import(&mut self, cx: &mut Context<Self>) {
-        let (Some(files), Some(home)) = (cx.global::<Settings>().files.clone(), self.vscode_home())
-        else {
+        // The editor folder's, whichever profile is active.
+        let root = cx.global::<Settings>().root_files.clone();
+        let (Some(files), Some(home)) = (root, self.vscode_home()) else {
             return;
         };
         let marker = files.dir.join(OFFER_MARKER);

@@ -49,6 +49,25 @@ impl Workspace {
             .map(|f| f.session.clone())
     }
 
+    /// The active profile as the session keeps it (`None` for Default).
+    fn session_profile(cx: &App) -> Option<String> {
+        let settings = cx.global::<Settings>();
+        settings.in_profile().then(|| settings.profile.clone())
+    }
+
+    /// Records the active profile in the session file at once, so a crash
+    /// or another window's session keeps it.
+    pub(super) fn save_session_profile(cx: &App) {
+        let Some(path) = Self::session_path(cx) else {
+            return;
+        };
+        let mut saved = session::load(&path);
+        saved.profile = Self::session_profile(cx);
+        if let Err(error) = session::save(&path, &saved) {
+            eprintln!("ferrumeditor: could not save the session: {error}");
+        }
+    }
+
     /// The per-project tool pane layouts stored in the session file.
     pub(super) fn saved_tool_layouts(
         &self,
@@ -133,6 +152,10 @@ impl Workspace {
                 tools.extend(self.tool_layouts());
                 tools
             },
+            profile: Self::session_profile(cx),
+            // One root until the window can hold several.
+            workspace_file: None,
+            roots: Vec::new(),
         };
         if let Err(error) = session::save(&path, &session) {
             eprintln!("ferrumeditor: could not save the session: {error}");
@@ -305,6 +328,11 @@ fn pane_session(pane: &Pane, backups: &mut Option<&mut Backups>, cx: &App) -> Pa
             // Images reopen in a viewer.
             PaneItem::Viewer(viewer) => TabSession {
                 path: viewer.read(cx).path.clone(),
+                ..TabSession::default()
+            },
+            // Notebooks reopen from their file.
+            PaneItem::Notebook(notebook) => TabSession {
+                path: notebook.read(cx).path.clone(),
                 ..TabSession::default()
             },
             PaneItem::Preview(..) | PaneItem::Diff(_) => continue,

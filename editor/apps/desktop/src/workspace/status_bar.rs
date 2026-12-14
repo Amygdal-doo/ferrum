@@ -1,6 +1,6 @@
 //! The status bar: file path, cursor position, selection,
 //! language, indentation, line endings, encoding, problem counts, the
-//! language server's state, the AI completions switch, and the terminal
+//! active profile (unless Default), the language server's state, the AI completions switch, and the terminal
 //! toggle in the bottom-right corner.
 
 use ferrum_ui::prelude::*;
@@ -75,6 +75,13 @@ impl Workspace {
         }
         // The project folder and git branch are in the project bar above.
         left = left.children(self.render_debug_status(cx));
+        if let Some(profile) = super::profiles::status_label(cx) {
+            right = right.child(
+                Label::new(profile)
+                    .size(LabelSize::Small)
+                    .color(Color::Muted),
+            );
+        }
         right = right.child(self.render_ai_completion_button(cx));
         right = right.children(self.render_lsp_status(cx));
         right = right.child(self.render_terminal_button(cx));

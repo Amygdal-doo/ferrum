@@ -6,6 +6,7 @@ use ferrumeditor_host::{Fs, LocalFs};
 use serde_json::Value;
 
 use super::{Task, TaskGroup};
+use crate::workspace_file::WorkspaceRoot;
 
 /// Every task found in `root`, `.vscode/tasks.json` first (the project's
 /// own choice), then Cargo, Go, package.json scripts and Makefile targets.
@@ -29,6 +30,35 @@ pub fn detect_with(fs: &dyn Fs, root: &Path) -> Vec<Task> {
                 task.default_build = false;
             }
             seen_default = true;
+        }
+    }
+    tasks
+}
+
+/// The tasks of every root of a workspace. With one root these are just
+/// [`detect`]'s; with several each label starts with its root's
+/// (`api: cargo build`), every task runs in its own root, and only the
+/// first root's default build task stays the default.
+pub fn detect_all(roots: &[WorkspaceRoot]) -> Vec<Task> {
+    detect_all_with(&LocalFs, roots)
+}
+
+/// [`detect_all`] reading the projects from `fs`.
+pub fn detect_all_with(fs: &dyn Fs, roots: &[WorkspaceRoot]) -> Vec<Task> {
+    if let [root] = roots {
+        return detect_with(fs, &root.path);
+    }
+    let labels = crate::workspace_file::labels(roots);
+    let mut tasks = Vec::new();
+    let mut seen_default = false;
+    for (root, label) in roots.iter().zip(labels) {
+        for mut task in detect_with(fs, &root.path) {
+            task.label = format!("{label}: {}", task.label);
+            if task.default_build {
+                task.default_build = !seen_default;
+                seen_default = true;
+            }
+            tasks.push(task);
         }
     }
     tasks
@@ -268,6 +298,39 @@ mod tests {
 
     fn labels(tasks: &[Task]) -> Vec<&str> {
         tasks.iter().map(|t| t.label.as_str()).collect()
+    }
+
+    #[test]
+    fn several_roots_label_tasks_and_keep_their_folders() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let api = dir.path().join("api");
+        let web = dir.path().join("web");
+        write(&api, "Cargo.toml", "[package]");
+        write(&web, "go.mod", "module x");
+        let roots = [
+            WorkspaceRoot::new(&api),
+            WorkspaceRoot {
+                path: web.clone(),
+                name: Some("Front".into()),
+            },
+            WorkspaceRoot::new(dir.path().join("empty")),
+        ];
+        let tasks = detect_all(&roots);
+        assert!(labels(&tasks).contains(&"api: cargo test"));
+        let go = tasks
+            .iter()
+            .find(|t| t.label == "Front: go build ./...")
+            .expect("go build");
+        assert_eq!(go.cwd, web);
+        assert_eq!(go.command, "go build ./...");
+        assert!(!go.default_build);
+        let build = default_build(&tasks).expect("build");
+        assert_eq!(build.label, "api: cargo build");
+        assert_eq!(build.cwd, api);
+        assert_eq!(tasks.iter().filter(|t| t.default_build).count(), 1);
+        // One root: the labels are left alone.
+        assert_eq!(detect_all(&roots[..1]), detect(&api),);
+        assert!(detect_all(&[]).is_empty());
     }
 
     #[test]

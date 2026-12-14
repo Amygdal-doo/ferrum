@@ -107,6 +107,14 @@ impl Element for EditorElement {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
+        if self.editor.read(cx).embedded {
+            // As tall as the text: the notebook around it scrolls.
+            let height = self.editor.update(cx, |editor, cx| {
+                editor.sync_display_map(None);
+                editor.content_height(cx)
+            });
+            style.size.height = height.into();
+        }
         (window.request_layout(style, [], cx), ())
     }
 
@@ -320,7 +328,9 @@ impl EditorView {
         let total_rows = self.display_map.row_count();
         let viewport = bounds.size.height;
         let head = self.state.primary().head;
-        if self.autoscroll {
+        if self.embedded {
+            self.scroll_y = px(0.);
+        } else if self.autoscroll {
             let row = self.display_map.to_display(self.state.buffer(), head).row;
             let top = line_height * row as f32;
             let margin = (line_height * 3.).min(viewport / 4.);
@@ -333,7 +343,7 @@ impl EditorView {
                 self.scroll_y = top + line_height - viewport + margin;
             }
         }
-        let max_scroll = if style.scroll_past_end {
+        let max_scroll = if style.scroll_past_end && !self.embedded {
             line_height * total_rows.saturating_sub(1) as f32
         } else {
             (line_height * total_rows as f32 - viewport).max(px(0.))

@@ -17,6 +17,7 @@ pub mod dap;
 pub mod display;
 pub mod editor;
 pub mod emmet;
+pub mod extensions;
 pub mod file_tree;
 pub mod files;
 pub mod find;
@@ -56,6 +57,7 @@ pub mod tool_layout;
 pub mod trust;
 pub mod vscode_import;
 pub mod whitespace;
+pub mod workspace_file;
 
 /// The machine a project lives on (files, search, processes): see
 /// `ferrumeditor_host`.

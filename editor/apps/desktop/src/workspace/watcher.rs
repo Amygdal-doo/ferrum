@@ -1,6 +1,6 @@
 //! File watching: the project folder (tree refresh, reload changed files
-//! and images, git branch) and `~/.ferrum/editor/` plus its `themes/` and
-//! `icon-themes/` folders (settings and themes applied live), and the
+//! and images, git branch), the folders of the active profile's settings
+//! files plus `themes/` and `icon-themes/` (applied live), and the
 //! project's `.ferrum/editor.toml` / `.vscode/settings.json`. Events
 //! from `notify` are collected on a channel and drained on a timer.
 
@@ -22,7 +22,7 @@ pub struct Watcher {
 }
 
 impl Workspace {
-    pub(super) fn start_watcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn start_watcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.watcher = None;
         // Tests drive `on_fs_changes` directly; starting an FSEvents stream
         // would make every workspace test hang whenever fseventsd stalls.
@@ -42,18 +42,16 @@ impl Workspace {
         {
             eprintln!("ferrumeditor: cannot watch {}: {error}", root.display());
         }
-        if let Some(files) = cx.global::<Settings>().files.clone() {
-            let dirs = [
-                (&files.dir, RecursiveMode::NonRecursive),
-                (&files.themes_dir, RecursiveMode::NonRecursive),
-                (&files.icon_themes_dir, RecursiveMode::Recursive),
-            ];
-            for (dir, mode) in dirs {
-                if dir.exists()
-                    && let Err(error) = watcher.watch(dir, mode)
-                {
-                    eprintln!("ferrumeditor: cannot watch {}: {error}", dir.display());
-                }
+        for (dir, recursive) in cx.global::<Settings>().watched_dirs() {
+            let mode = if recursive {
+                RecursiveMode::Recursive
+            } else {
+                RecursiveMode::NonRecursive
+            };
+            if dir.exists()
+                && let Err(error) = watcher.watch(&dir, mode)
+            {
+                eprintln!("ferrumeditor: cannot watch {}: {error}", dir.display());
             }
         }
         let task = cx.spawn_in(window, async move |this, cx| {
@@ -136,6 +134,17 @@ impl Workspace {
     /// Re-reads every settings file and applies it to the running app.
     pub fn reload_settings(&mut self, cx: &mut Context<Self>) {
         let next = cx.global::<Settings>().reload();
+        self.apply_new_settings(next, "Settings reloaded", cx);
+    }
+
+    /// Makes `next` the app's settings and applies them to this window,
+    /// with a notice of their problems (else `done`).
+    pub(super) fn apply_new_settings(
+        &mut self,
+        next: Settings,
+        done: &str,
+        cx: &mut Context<Self>,
+    ) {
         let mut problems = next.problems.clone();
         problems.extend(crate::actions::apply_keymap(&next.keymap, cx));
         let theme = next.theme.clone();
@@ -158,7 +167,7 @@ impl Workspace {
                 };
                 self.error(format!("{first}{suffix}"), cx);
             }
-            None => self.info("Settings reloaded", cx),
+            None => self.info(done.to_string(), cx),
         }
     }
 }

@@ -227,34 +227,44 @@ impl IconThemeRegistry {
             .filter(|p| p.join(manifest::MANIFEST).is_file())
             .collect();
         folders.sort();
-        for folder in folders {
-            let label = folder
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            match manifest::load_dir(&folder) {
-                Ok((theme, problems)) => {
-                    warnings.extend(
-                        problems
-                            .into_iter()
-                            .map(|w| format!("icon-themes/{label}: {w}")),
-                    );
-                    if registry.get(&theme.name).is_some() {
-                        warnings.push(format!(
-                            "icon-themes/{label}: name `{}` is already taken; skipped",
-                            theme.name
-                        ));
-                    } else {
-                        registry.themes.push(Arc::new(theme));
-                    }
-                }
-                Err(error) => warnings.push(format!("icon-themes/{label}: {error}")),
-            }
-        }
+        let folders: Vec<(String, PathBuf)> = folders
+            .into_iter()
+            .map(|folder| {
+                let label = folder
+                    .file_name()
+                    .map(|n| format!("icon-themes/{}", n.to_string_lossy()))
+                    .unwrap_or_default();
+                (label, folder)
+            })
+            .collect();
+        warnings.extend(registry.add_dirs(&folders));
         if registry.get(MATERIAL_ICON_THEME).is_none() {
             registry.themes.push(Arc::new(IconTheme::material()));
         }
         (registry, warnings)
+    }
+
+    /// Loads more icon theme folders (an extension's); `label` prefixes
+    /// each folder's warnings.
+    pub fn add_dirs(&mut self, folders: &[(String, PathBuf)]) -> Vec<String> {
+        let mut warnings = Vec::new();
+        for (label, folder) in folders {
+            match manifest::load_dir(folder) {
+                Ok((theme, problems)) => {
+                    warnings.extend(problems.into_iter().map(|w| format!("{label}: {w}")));
+                    if self.get(&theme.name).is_some() {
+                        warnings.push(format!(
+                            "{label}: name `{}` is already taken; skipped",
+                            theme.name
+                        ));
+                    } else {
+                        self.themes.push(Arc::new(theme));
+                    }
+                }
+                Err(error) => warnings.push(format!("{label}: {error}")),
+            }
+        }
+        warnings
     }
 
     /// A theme by name (case-insensitive).

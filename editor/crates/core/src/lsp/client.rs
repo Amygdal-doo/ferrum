@@ -5,11 +5,16 @@
 //!
 //! Server notifications (diagnostics, messages, progress) and the end of
 //! the process arrive on the [`ServerEvent`] channel given at start.
+//!
+//! A server can serve several workspace folders (roots): they are sent in
+//! `initialize`, given when the server asks (`workspace/workspaceFolders`)
+//! and changed with [`Client::did_change_workspace_folders`] when the
+//! server said it follows changes.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::io::{BufReader, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -61,7 +66,32 @@ struct Shared {
     next_id: AtomicI64,
     stopped: AtomicBool,
     capabilities: Mutex<Option<Value>>,
+    /// The workspace folders the server serves, first one its root.
+    folders: Mutex<Vec<PathBuf>>,
+    folder_support: Mutex<FolderSupport>,
     stderr: Mutex<String>,
+}
+
+/// What a server said about workspace folders in its capabilities
+/// (`workspace.workspaceFolders`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct FolderSupport {
+    /// It serves several folders.
+    pub supported: bool,
+    /// It wants `workspace/didChangeWorkspaceFolders` (`changeNotifications`
+    /// true or a registration id).
+    pub change_notifications: bool,
+}
+
+impl FolderSupport {
+    pub fn from_capabilities(capabilities: &Value) -> Self {
+        let folders = &capabilities["workspace"]["workspaceFolders"];
+        let change = &folders["changeNotifications"];
+        Self {
+            supported: folders["supported"].as_bool().unwrap_or(false),
+            change_notifications: change.as_bool().unwrap_or(false) || change.is_string(),
+        }
+    }
 }
 
 impl Shared {
@@ -141,6 +171,24 @@ impl Client {
         )
     }
 
+    /// Starts `launch` in the first of `roots`, serving all of them.
+    pub fn spawn_with_roots(
+        name: &str,
+        launch: &Launch,
+        roots: &[PathBuf],
+        initialization_options: Option<Value>,
+        events: UnboundedSender<ServerEvent>,
+    ) -> std::io::Result<Self> {
+        Self::spawn_on_roots(
+            &LocalHost,
+            name,
+            launch,
+            roots,
+            initialization_options,
+            events,
+        )
+    }
+
     /// [`Client::spawn`] with the server started on `host`.
     pub fn spawn_on(
         host: &dyn Host,
@@ -150,6 +198,26 @@ impl Client {
         initialization_options: Option<Value>,
         events: UnboundedSender<ServerEvent>,
     ) -> std::io::Result<Self> {
+        Self::spawn_on_roots(
+            host,
+            name,
+            launch,
+            &[root.to_path_buf()],
+            initialization_options,
+            events,
+        )
+    }
+
+    /// [`Client::spawn_with_roots`] with the server started on `host`.
+    pub fn spawn_on_roots(
+        host: &dyn Host,
+        name: &str,
+        launch: &Launch,
+        roots: &[PathBuf],
+        initialization_options: Option<Value>,
+        events: UnboundedSender<ServerEvent>,
+    ) -> std::io::Result<Self> {
+        let root = roots.first().map_or(Path::new("/"), PathBuf::as_path);
         let mut spec = ProcessSpec::new(&launch.program)
             .args(&launch.args)
             .cwd(root);
@@ -160,11 +228,11 @@ impl Client {
         let stdin = child.take_stdin().ok_or_else(missing_pipe)?;
         let stdout = child.take_stdout().ok_or_else(missing_pipe)?;
         let stderr = child.take_stderr().ok_or_else(missing_pipe)?;
-        let client = Self::start(
+        let client = Self::start_with_roots(
             name,
             stdout,
             stdin,
-            root,
+            roots,
             initialization_options,
             events,
             Some(child),
@@ -186,6 +254,27 @@ impl Client {
         events: UnboundedSender<ServerEvent>,
         child: Option<Box<dyn Process>>,
     ) -> Self {
+        Self::start_with_roots(
+            name,
+            reader,
+            writer,
+            &[root.to_path_buf()],
+            initialization_options,
+            events,
+            child,
+        )
+    }
+
+    /// [`Client::start`] serving several workspace folders.
+    pub fn start_with_roots(
+        name: &str,
+        reader: impl Read + Send + 'static,
+        writer: impl Write + Send + 'static,
+        roots: &[PathBuf],
+        initialization_options: Option<Value>,
+        events: UnboundedSender<ServerEvent>,
+        child: Option<Box<dyn Process>>,
+    ) -> Self {
         let (tx, rx) = mpsc::channel::<Value>();
         let shared = Arc::new(Shared {
             name: name.to_string(),
@@ -198,6 +287,8 @@ impl Client {
             next_id: AtomicI64::new(1),
             stopped: AtomicBool::new(false),
             capabilities: Mutex::new(None),
+            folders: Mutex::new(roots.to_vec()),
+            folder_support: Mutex::new(FolderSupport::default()),
             stderr: Mutex::new(String::new()),
         });
         let mut writer = writer;
@@ -216,7 +307,7 @@ impl Client {
             "jsonrpc": "2.0",
             "id": 0,
             "method": "initialize",
-            "params": initialize_params(root, initialization_options),
+            "params": initialize_params(roots, initialization_options),
         }));
         let reader_shared = shared.clone();
         std::thread::Builder::new()
@@ -239,6 +330,46 @@ impl Client {
     /// The server's capabilities once `initialize` has been answered.
     pub fn capabilities(&self) -> Option<Value> {
         lock(&self.shared.capabilities).clone()
+    }
+
+    /// The workspace folders the server serves.
+    pub fn workspace_folders(&self) -> Vec<PathBuf> {
+        lock(&self.shared.folders).clone()
+    }
+
+    /// What the server said about workspace folders (all false until
+    /// `initialize` is answered).
+    pub fn folder_support(&self) -> FolderSupport {
+        *lock(&self.shared.folder_support)
+    }
+
+    /// Adds and removes workspace folders. Only for a server that follows
+    /// changes ([`FolderSupport::change_notifications`]); false (and
+    /// nothing changed) otherwise, so the caller can start another server
+    /// for the new folder.
+    pub fn did_change_workspace_folders(&self, added: &[PathBuf], removed: &[PathBuf]) -> bool {
+        if !self.folder_support().change_notifications {
+            return false;
+        }
+        let mut folders = lock(&self.shared.folders);
+        // Only real changes: folders it has are not added again, nor
+        // folders it lacks removed.
+        let removed: Vec<&PathBuf> = removed.iter().filter(|r| folders.contains(r)).collect();
+        let added: Vec<&PathBuf> = added.iter().filter(|a| !folders.contains(a)).collect();
+        if added.is_empty() && removed.is_empty() {
+            return true;
+        }
+        folders.retain(|f| !removed.contains(&f));
+        folders.extend(added.iter().map(|a| (*a).clone()));
+        drop(folders);
+        let list = |paths: &[&PathBuf]| -> Vec<Value> {
+            paths.iter().map(|p| workspace_folder(p)).collect()
+        };
+        self.notify(
+            "workspace/didChangeWorkspaceFolders",
+            json!({ "event": { "added": list(&added), "removed": list(&removed) } }),
+        );
+        true
     }
 
     pub fn is_ready(&self) -> bool {
@@ -362,7 +493,13 @@ fn read_loop(reader: impl Read, shared: &Shared, events: &UnboundedSender<Server
                 }
             }
             (Some(id), Some(method)) => {
-                shared.send_now(answer_server_request(id, &method, &message["params"]));
+                let folders = lock(&shared.folders).clone();
+                shared.send_now(answer_server_request(
+                    id,
+                    &method,
+                    &message["params"],
+                    &folders,
+                ));
                 // Asks to re-request hints / tokens / lenses: the app hears it as a
                 // notification once answered.
                 if matches!(
@@ -396,8 +533,11 @@ fn read_loop(reader: impl Read, shared: &Shared, events: &UnboundedSender<Server
                 if id.as_i64() == Some(0) {
                     match reply {
                         Ok(result) => {
-                            *lock(&shared.capabilities) =
-                                Some(result.get("capabilities").cloned().unwrap_or(json!({})));
+                            let capabilities =
+                                result.get("capabilities").cloned().unwrap_or(json!({}));
+                            *lock(&shared.folder_support) =
+                                FolderSupport::from_capabilities(&capabilities);
+                            *lock(&shared.capabilities) = Some(capabilities);
                             shared.send_now(json!({
                                 "jsonrpc": "2.0",
                                 "method": "initialized",
@@ -438,7 +578,7 @@ fn read_loop(reader: impl Read, shared: &Shared, events: &UnboundedSender<Server
 }
 
 /// Default answers to requests a server sends us.
-fn answer_server_request(id: Value, method: &str, params: &Value) -> Value {
+fn answer_server_request(id: Value, method: &str, params: &Value, folders: &[PathBuf]) -> Value {
     let result = match method {
         "workspace/configuration" => {
             let count = params["items"].as_array().map_or(0, Vec::len);
@@ -452,7 +592,9 @@ fn answer_server_request(id: Value, method: &str, params: &Value) -> Value {
         | "workspace/semanticTokens/refresh"
         | "workspace/inlayHint/refresh"
         | "workspace/diagnostic/refresh" => Value::Null,
-        "workspace/workspaceFolders" => Value::Null,
+        "workspace/workspaceFolders" => {
+            Value::Array(folders.iter().map(|f| workspace_folder(f)).collect())
+        }
         _ => {
             return json!({
                 "jsonrpc": "2.0",
@@ -464,17 +606,25 @@ fn answer_server_request(id: Value, method: &str, params: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
-fn initialize_params(root: &Path, initialization_options: Option<Value>) -> Value {
-    let root_uri = super::path_to_uri(root);
-    let name = root
+/// A `WorkspaceFolder`: the folder's URI and its name.
+fn workspace_folder(path: &Path) -> Value {
+    let name = path
         .file_name()
         .map_or_else(|| "root".to_string(), |n| n.to_string_lossy().to_string());
+    json!({ "uri": super::path_to_uri(path), "name": name })
+}
+
+/// `initialize`'s parameters: the first of `roots` is the root (`rootUri`),
+/// and all of them are the workspace folders.
+pub fn initialize_params(roots: &[PathBuf], initialization_options: Option<Value>) -> Value {
+    let root = roots.first().map_or(Path::new("/"), PathBuf::as_path);
+    let folders: Vec<Value> = roots.iter().map(|r| workspace_folder(r)).collect();
     let mut params = json!({
         "processId": std::process::id(),
         "clientInfo": { "name": "FerrumIDE" },
-        "rootUri": root_uri,
+        "rootUri": super::path_to_uri(root),
         "rootPath": root.to_string_lossy(),
-        "workspaceFolders": [{ "uri": root_uri, "name": name }],
+        "workspaceFolders": folders,
         "capabilities": {
             "general": { "positionEncodings": ["utf-8", "utf-16"] },
             "workspace": {
@@ -595,6 +745,9 @@ fn initialize_params(root: &Path, initialization_options: Option<Value>) -> Valu
     }
     params
 }
+
+#[cfg(test)]
+mod folders_tests;
 
 #[cfg(test)]
 mod tests {
@@ -784,7 +937,7 @@ mod tests {
 
     #[test]
     fn initialize_advertises_editing_features() {
-        let params = initialize_params(Path::new("/tmp/p"), None);
+        let params = initialize_params(&[PathBuf::from("/tmp/p")], None);
         let caps = &params["capabilities"];
         assert_eq!(caps["workspace"]["applyEdit"], true);
         assert_eq!(caps["workspace"]["workspaceEdit"]["documentChanges"], true);
@@ -827,7 +980,7 @@ mod tests {
 
     #[test]
     fn initialize_advertises_assist_features() {
-        let params = initialize_params(Path::new("/tmp/p"), None);
+        let params = initialize_params(&[PathBuf::from("/tmp/p")], None);
         let caps = &params["capabilities"];
         for feature in [
             "selectionRange",

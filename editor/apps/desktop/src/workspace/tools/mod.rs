@@ -186,6 +186,7 @@ impl Workspace {
             ToolKind::Term => self.tools.term.is_some(),
             ToolKind::Ci => self.ci.is_some(),
             ToolKind::Logs => self.logs.is_some(),
+            ToolKind::Agents => self.background_agents.is_some(),
             ToolKind::Debug | ToolKind::Problems => true,
         }
     }
@@ -198,6 +199,7 @@ impl Workspace {
             ToolKind::Ci => self.ci.as_ref()?.read(cx).focus_handle(cx),
             ToolKind::Logs => self.logs.as_ref()?.read(cx).focus_handle(cx),
             ToolKind::Problems => self.problems.read(cx).focus_handle(cx),
+            ToolKind::Agents => self.background_agents.as_ref()?.read(cx).focus_handle(cx),
             ToolKind::Debug => return None,
         })
     }

@@ -247,6 +247,9 @@ pub struct EditorView {
     pub snapshot: Option<SnapshotOf>,
     /// The pending `after_delay` auto-save.
     auto_save_task: Option<Task<()>>,
+    /// Embedded in another view (a notebook cell): no vertical scroll of
+    /// its own, as tall as its text (see [`Self::content_height`]).
+    pub embedded: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -357,6 +360,7 @@ impl EditorView {
             debug_marks: DebugMarks::default(),
             snapshot: None,
             auto_save_task: None,
+            embedded: false,
             _subscriptions: subscriptions,
         };
         this.refresh_disk_stamp();
@@ -418,6 +422,9 @@ impl EditorView {
         self.show_bracket_colors = config.bracket_pair_colorization;
         self.apply_inlay_setting(cx);
         self.sync_blame_setting(cx);
+        if self.embedded {
+            self.embedded_overrides();
+        }
         if self.blink.focused {
             self.pause_blink(cx);
         }
@@ -603,6 +610,33 @@ impl EditorView {
             .offset_to_point(self.state.primary().head)
     }
 
+    /// Makes this an embedded editor (a notebook cell): it grows with its
+    /// text instead of scrolling, and the parent scrolls it into view.
+    pub fn set_embedded(&mut self, cx: &mut Context<Self>) {
+        self.embedded = true;
+        self.embedded_overrides();
+        cx.notify();
+    }
+
+    fn embedded_overrides(&mut self) {
+        self.soft_wrap = false;
+        self.show_minimap = false;
+        self.show_sticky_scroll = false;
+        self.show_line_numbers = false;
+        self.scroll_y = px(0.);
+    }
+
+    /// Line height for the current settings (as prepaint computes it).
+    pub fn line_height(cx: &App) -> Pixels {
+        let settings = cx.global::<Settings>();
+        (px(settings.font_size()) * settings.config.line_height).round()
+    }
+
+    /// The height of all display rows: what an embedded editor asks for.
+    pub fn content_height(&self, cx: &App) -> Pixels {
+        Self::line_height(cx) * self.display_map.row_count() as f32
+    }
+
     /// The minimap is drawn (never in Zen mode).
     pub fn minimap_shown(&self) -> bool {
         self.show_minimap && self.zen.is_none()
@@ -671,7 +705,7 @@ impl Render for EditorView {
             .id("editor")
             .key_context("FerrumEditor")
             .track_focus(&self.focus_handle)
-            .size_full()
+            .map(|this| if self.embedded { this.w_full() } else { this.size_full() })
             .min_w_0()
             .min_h_0()
             .bg(cx.theme().colors().editor_background)

@@ -2,16 +2,21 @@
 //! keymap, snippets and the command catalogue. Reloaded whenever a file in
 //! `~/.ferrum/editor/` (or its `themes/` / `icon-themes/` folders) changes.
 //! Each open project's `.ferrum/editor.toml` (or `.vscode/settings.json`)
-//! is laid over the config for that project's files.
+//! is laid over the config for that project's files. The files come from
+//! the active profile (see `ferrumeditor_core::profiles`), app-wide.
+//! Active extensions add themes, icon themes, snippets and commands.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ferrumeditor_core::commands::{CommandInfo, builtin_commands};
+use ferrumeditor_core::commands::{CommandInfo, CommandSource, builtin_commands};
 use ferrumeditor_core::config::Config;
+use ferrumeditor_core::extensions::store::{ExtensionDirs, ExtensionStore};
+use ferrumeditor_core::extensions::{Contributions, ExtensionCommands};
 use ferrumeditor_core::icons::{BUILTIN_ICON_THEME, IconTheme, IconThemeRegistry};
 use ferrumeditor_core::keymap::{Keymap, UserKeymap};
 use ferrumeditor_core::paths::UserFiles;
+use ferrumeditor_core::profiles::{self, DEFAULT_PROFILE};
 use ferrumeditor_core::project_config::ProjectLayer;
 use ferrumeditor_core::snippets::SnippetSet;
 use ferrumeditor_core::theme::registry::ThemeRegistry;
@@ -37,8 +42,21 @@ pub struct Settings {
     pub icon_themes: IconThemeRegistry,
     pub keymap: Keymap,
     pub snippets: SnippetSet,
+    /// Built-in commands, then the extensions' ones.
     pub commands: Vec<CommandInfo>,
+    /// The built-in commands alone (what [`Settings::load`] was given).
+    base_commands: Vec<CommandInfo>,
+    /// Installed extensions with their state (the Extensions page).
+    pub extensions: ExtensionStore,
+    /// Commands of the active extensions (run by `Workspace::run_command`).
+    pub extension_commands: ExtensionCommands,
+    /// The active profile's files (see [`Settings::root_files`]).
     pub files: Option<UserFiles>,
+    /// The editor folder's own files: the Default profile, and where the
+    /// profiles, the session and other shared files are.
+    pub root_files: Option<UserFiles>,
+    /// The active profile's name ([`DEFAULT_PROFILE`] for the root files).
+    pub profile: String,
     /// Problems found in the user files at the last load, for a notice.
     pub problems: Vec<String>,
     /// Runtime font-size adjustment (Cmd+= / Cmd+-), not persisted.
@@ -61,7 +79,73 @@ impl Settings {
         (self.config.font_size + self.font_size_delta).clamp(6.0, 72.0)
     }
 
-    /// Loads everything from `files` (creating defaults first).
+    /// Loads the profile `name` of the editor folder `root`; a profile
+    /// that no longer exists falls back to Default, with a problem.
+    pub fn load_profile(root: Option<UserFiles>, name: &str, commands: Vec<CommandInfo>) -> Self {
+        let Some(root_files) = root.clone().filter(|_| !profiles::is_default(name)) else {
+            return Self::load(root, commands);
+        };
+        let loaded = profiles::load(&root_files, name).and_then(|profile| {
+            let files = profiles::user_files(&root_files, &profile.name)?;
+            Ok((profile, files))
+        });
+        let (profile, files) = match loaded {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                let mut settings = Self::load(Some(root_files), commands);
+                settings
+                    .problems
+                    .insert(0, format!("{error}: using the Default profile"));
+                return settings;
+            }
+        };
+        let mut settings = Self::load(Some(files), commands);
+        settings.root_files = Some(root_files);
+        let warnings = profile
+            .warnings
+            .iter()
+            .map(|w| format!("Profile “{}”: {w}", profile.name));
+        settings.problems.splice(0..0, warnings);
+        settings.profile = profile.name;
+        settings
+    }
+
+    /// At launch: the profile the session last used.
+    pub fn load_startup(root: Option<UserFiles>, commands: Vec<CommandInfo>) -> Self {
+        let profile = root
+            .as_ref()
+            .and_then(|r| ferrumeditor_core::session::load(&r.session).profile)
+            .unwrap_or_else(|| DEFAULT_PROFILE.into());
+        Self::load_profile(root, &profile, commands)
+    }
+
+    /// Whether a profile other than Default is active.
+    pub fn in_profile(&self) -> bool {
+        !profiles::is_default(&self.profile)
+    }
+
+    /// The folders to watch for settings changes: those holding the
+    /// active profile's four files (a profile reading some from Default
+    /// has two), then the themes and icon themes folders.
+    pub fn watched_dirs(&self) -> Vec<(PathBuf, bool)> {
+        let Some(files) = &self.files else {
+            return Vec::new();
+        };
+        let mut dirs: Vec<(PathBuf, bool)> = Vec::new();
+        for kind in profiles::FileKind::ALL {
+            if let Some(dir) = kind.path(files).parent()
+                && !dirs.iter().any(|(d, _)| d == dir)
+            {
+                dirs.push((dir.to_path_buf(), false));
+            }
+        }
+        dirs.push((files.themes_dir.clone(), false));
+        dirs.push((files.icon_themes_dir.clone(), true));
+        dirs
+    }
+
+    /// Loads everything from `files` (creating defaults first), as the
+    /// Default profile.
     pub fn load(files: Option<UserFiles>, commands: Vec<CommandInfo>) -> Self {
         let mut problems = Vec::new();
         if let Some(files) = &files
@@ -79,6 +163,35 @@ impl Settings {
                 Config::default()
             }
         };
+        let extensions = match &files {
+            Some(files) => ExtensionStore::load(ExtensionDirs::new(&files.extensions_dir)),
+            None => ExtensionStore::empty(ExtensionDirs::new("")),
+        };
+        problems.extend(extensions.warnings.iter().cloned());
+        problems.extend(
+            extensions
+                .broken
+                .iter()
+                .map(|b| format!("extensions: {}: {}", b.dir.display(), b.error)),
+        );
+        for ext in extensions.active() {
+            problems.extend(
+                ext.warnings
+                    .iter()
+                    .map(|w| format!("extensions/{}: {w}", ext.id())),
+            );
+        }
+        let contributions = Contributions::collect(&extensions);
+        let base_commands = commands.clone();
+        let mut commands = commands;
+        for command in CommandSource::commands(&contributions.commands) {
+            if commands.iter().any(|c| c.name == command.name) {
+                problems.push(format!("extensions: `{}` is taken; skipped", command.name));
+            } else {
+                commands.push(command);
+            }
+        }
+        problems.extend(contributions.commands.check_targets(&base_commands));
         let mut keymap = Keymap::defaults(&commands, MAC);
         match UserKeymap::parse(&read(files.as_ref().map(|f| f.keymap.as_path()))) {
             Ok(user) => {
@@ -87,17 +200,21 @@ impl Settings {
             }
             Err(error) => problems.push(format!("keymap.toml: {error}")),
         }
-        let snippets = SnippetSet::parse(&read(files.as_ref().map(|f| f.snippets.as_path())))
+        let mut snippets = SnippetSet::parse(&read(files.as_ref().map(|f| f.snippets.as_path())))
             .unwrap_or_else(|error| {
                 problems.push(format!("snippets.toml: {error}"));
                 SnippetSet::default()
             });
-        let (themes, warnings) =
+        let (extension_snippets, warnings) = contributions.snippets();
+        snippets.extend(extension_snippets);
+        problems.extend(warnings);
+        let (mut themes, warnings) =
             ThemeRegistry::load(files.as_ref().map(|f| f.themes_dir.as_path()));
         problems.extend(warnings);
-        let (icon_themes, warnings) =
+        let (mut icon_themes, warnings) =
             IconThemeRegistry::load(files.as_ref().map(|f| f.icon_themes_dir.as_path()));
         problems.extend(warnings);
+        problems.extend(contributions.apply_themes(&mut themes, &mut icon_themes));
         let theme = resolve_theme(&themes, &config.theme, &files, &mut problems);
         let icon_theme = icon_themes.get(&config.icon_theme).unwrap_or_else(|| {
             problems.push(format!(
@@ -116,7 +233,12 @@ impl Settings {
             keymap,
             snippets,
             commands,
+            base_commands,
+            extensions,
+            extension_commands: contributions.commands,
+            root_files: files.clone(),
             files,
+            profile: DEFAULT_PROFILE.into(),
             problems,
             font_size_delta: 0.0,
             theme_override: None,
@@ -126,19 +248,31 @@ impl Settings {
 
     /// Reloads from the same files, keeping runtime adjustments.
     pub fn reload(&self) -> Self {
-        let mut next = Self::load(self.files.clone(), self.commands.clone());
+        let profile = self.profile.clone();
+        self.with_profile(&profile)
+    }
+
+    /// The settings of the profile `name`, keeping runtime adjustments
+    /// and open projects.
+    pub fn with_profile(&self, name: &str) -> Self {
+        let mut next =
+            Self::load_profile(self.root_files.clone(), name, self.base_commands.clone());
         next.font_size_delta = self.font_size_delta;
         for project in &self.projects {
             let warnings = next.load_project(&project.root);
             next.problems.extend(warnings);
         }
-        if next.config.theme == self.config.theme
+        // Runtime theme choices belong to the profile they were made in.
+        let same = next.profile == self.profile;
+        if same
+            && next.config.theme == self.config.theme
             && let Some(name) = &self.theme_override
             && next.themes.get(name).is_some()
         {
             next.set_theme(name);
         }
-        if next.config.icon_theme == self.config.icon_theme
+        if same
+            && next.config.icon_theme == self.config.icon_theme
             && let Some(name) = &self.icon_theme_override
         {
             next.set_icon_theme(name);

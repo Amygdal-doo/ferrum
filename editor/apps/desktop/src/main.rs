@@ -7,6 +7,7 @@ mod ci;
 mod debug;
 mod diff_view;
 mod editor;
+mod extensions_page;
 mod file_icons;
 mod file_viewer;
 mod find_bar;
@@ -15,6 +16,7 @@ mod keymap_page;
 mod logs;
 mod lsp_store;
 mod markdown_preview;
+mod notebook;
 mod picker;
 mod problems_panel;
 mod project_find;
@@ -34,6 +36,8 @@ mod tests_agent_context;
 #[cfg(test)]
 mod tests_ai_complete;
 #[cfg(test)]
+mod tests_background_agents;
+#[cfg(test)]
 mod tests_ci;
 #[cfg(test)]
 mod tests_debug;
@@ -41,6 +45,8 @@ mod tests_debug;
 mod tests_debug_lldb;
 #[cfg(test)]
 mod tests_drop;
+#[cfg(test)]
+mod tests_extensions;
 #[cfg(test)]
 mod tests_git;
 #[cfg(test)]
@@ -58,11 +64,17 @@ mod tests_lsp_editing;
 #[cfg(test)]
 mod tests_lsp_nav;
 #[cfg(test)]
+mod tests_profiles;
+#[cfg(test)]
 mod tests_project;
 #[cfg(test)]
 mod tests_replace;
 #[cfg(test)]
 mod tests_symbols;
+#[cfg(test)]
+mod tests_notebook;
+#[cfg(test)]
+mod tests_notebook_run;
 #[cfg(test)]
 mod tests_tabs;
 #[cfg(test)]
@@ -155,7 +167,7 @@ fn main() {
         // in place before the base bindings are captured.
         init_tools(cx);
         actions::capture_base_bindings(cx);
-        let settings = Settings::load(UserFiles::locate(), Settings::default_commands());
+        let settings = Settings::load_startup(UserFiles::locate(), Settings::default_commands());
         let mut problems = settings.problems.clone();
         let theme = settings.theme.clone();
         let restore = settings.config.restore_session;

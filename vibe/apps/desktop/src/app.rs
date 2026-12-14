@@ -185,6 +185,9 @@ pub struct FerrumEngineer {
     pub(crate) pages: PageState,
     /// Run in parallel: the task, the run and its worktrees.
     pub(crate) parallel: crate::parallel::ParallelState,
+    /// The Agents page's dashboard, once opened (`pages/agents.rs`).
+    pub(crate) background_agents: Option<Entity<ferrumagent_background_ui::AgentsDashboard>>,
+    pub(crate) background_agents_subscription: Option<Subscription>,
     /// Search Everywhere / Go to / Find in files.
     pub(crate) search: crate::search::SearchState,
     focus_handle: FocusHandle,
@@ -252,6 +255,8 @@ impl FerrumEngineer {
             index_task: None,
             pages,
             parallel,
+            background_agents: None,
+            background_agents_subscription: None,
             search: crate::search::SearchState::default(),
             focus_handle: cx.focus_handle(),
             git_subscriptions: Vec::new(),
