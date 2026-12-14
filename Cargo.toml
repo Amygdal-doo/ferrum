@@ -150,6 +150,8 @@ globset = "0.4"
 # FerrumIDE
 ferrumeditor-core = { path = "editor/crates/core" }
 ferrumeditor-host = { path = "editor/crates/host" }
+ferrumeditor-remote-proto = { path = "editor/crates/remote-proto" }
+ferrumeditor-remote = { path = "editor/crates/remote" }
 ferrumeditor-notebook = { path = "editor/crates/notebook" }
 ferrumeditor-jupyter = { path = "editor/crates/jupyter" }
 ferrumeditor-extension-host = { path = "editor/crates/extension-host" }

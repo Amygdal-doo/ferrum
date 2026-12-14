@@ -166,6 +166,12 @@ impl LocalProcess {
     pub fn id(&self) -> u32 {
         self.child.id()
     }
+
+    /// The exit status if the process has ended, without blocking (a
+    /// remote server polls this so `kill` is never stuck behind `wait`).
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.child.try_wait().map(|s| s.map(ExitStatus::from))
+    }
 }
 
 impl Process for LocalProcess {

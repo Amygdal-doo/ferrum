@@ -2,7 +2,9 @@
 //! builds a window around a new [`Workspace`]; [`route`] sends paths that
 //! arrive while the app runs (another `ferrumeditor` call, Finder's Open
 //! With, a drop on the Dock icon) to the window of their project, or to a
-//! new window.
+//! new window. A window's project is all its root folders; a workspace file
+//! (`.ferrum-workspace`, `.code-workspace`) goes to the window that has it
+//! open, else to a new window.
 
 use std::path::{Path, PathBuf};
 
@@ -104,26 +106,49 @@ pub enum Route {
     New(Vec<OpenTarget>),
 }
 
-/// Splits `targets` between open windows (`roots`, front-most first;
-/// `None` = a window without a folder). A folder argument picks the window
-/// whose project contains it (with all the files), else a new window; a
-/// lone file goes to the window whose project contains it, else to a
-/// window without a folder, else a new one.
-pub fn plan(targets: Vec<OpenTarget>, roots: &[Option<PathBuf>]) -> Vec<Route> {
+/// What a window has open: its root folders (none without a folder) and
+/// its workspace file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Projects {
+    pub roots: Vec<PathBuf>,
+    pub workspace_file: Option<PathBuf>,
+}
+
+/// Whether `target` opens as a project (a folder or a workspace file)
+/// rather than in a tab.
+fn opens_project(target: &OpenTarget) -> bool {
+    target.path.is_dir()
+        || (target.path.is_file()
+            && ferrumeditor_core::workspace_file::is_workspace_file(&target.path))
+}
+
+/// Splits `targets` between open windows (front-most first). A folder
+/// argument picks the window with a root containing it (with all the
+/// files), a workspace file the window that has it open, else a new
+/// window; a lone file goes to the window with a root containing it, else
+/// to a window without a folder, else a new one.
+pub fn plan(targets: Vec<OpenTarget>, windows: &[Projects]) -> Vec<Route> {
     let project_of = |path: &Path| {
-        roots
+        windows
             .iter()
             .enumerate()
-            .filter_map(|(i, root)| Some((i, root.as_deref()?)))
+            .flat_map(|(i, w)| w.roots.iter().map(move |root| (i, root)))
             .filter(|(_, root)| path.starts_with(root))
             .max_by_key(|(_, root)| root.as_os_str().len())
             .map(|(i, _)| i)
     };
-    if let Some(folder) = targets.iter().find(|t| t.path.is_dir()) {
-        return vec![match project_of(&folder.path) {
+    if let Some(project) = targets.iter().find(|t| opens_project(t)) {
+        let window = if project.path.is_dir() {
+            project_of(&project.path)
+        } else {
+            windows
+                .iter()
+                .position(|w| w.workspace_file.as_deref() == Some(project.path.as_path()))
+        };
+        return vec![match window {
             Some(index) => Route::Existing(
                 index,
-                targets.into_iter().filter(|t| !t.path.is_dir()).collect(),
+                targets.into_iter().filter(|t| !opens_project(t)).collect(),
             ),
             None => Route::New(targets),
         }];
@@ -148,7 +173,7 @@ pub fn plan(targets: Vec<OpenTarget>, roots: &[Option<PathBuf>]) -> Vec<Route> {
             None => Route::New(vec![target]),
         });
     };
-    let loose = roots.iter().position(Option::is_none);
+    let loose = windows.iter().position(|w| w.roots.is_empty());
     for target in targets {
         add(project_of(&target.path).or(loose), target);
     }
@@ -188,11 +213,17 @@ pub fn route(targets: Vec<OpenTarget>, cx: &mut App) {
             ..t
         })
         .collect();
-    let roots: Vec<Option<PathBuf>> = windows
+    let projects: Vec<Projects> = windows
         .iter()
-        .map(|(_, workspace)| workspace.read(cx).root.clone())
+        .map(|(_, workspace)| {
+            let workspace = workspace.read(cx);
+            Projects {
+                roots: workspace.root_paths(),
+                workspace_file: workspace.workspace_file().map(Path::to_path_buf),
+            }
+        })
         .collect();
-    for route in plan(targets, &roots) {
+    for route in plan(targets, &projects) {
         match route {
             Route::Existing(index, targets) => {
                 let (handle, workspace) = windows[index].clone();
@@ -232,6 +263,13 @@ mod tests {
         }
     }
 
+    fn window(roots: &[&Path]) -> Projects {
+        Projects {
+            roots: roots.iter().map(|r| r.to_path_buf()).collect(),
+            workspace_file: None,
+        }
+    }
+
     #[test]
     fn plans_by_project() {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -239,7 +277,7 @@ mod tests {
         let b = dir.path().join("b");
         std::fs::create_dir_all(a.join("src")).expect("mkdir");
         std::fs::create_dir_all(&b).expect("mkdir");
-        let roots = vec![Some(a.clone()), None];
+        let roots = vec![window(&[&a]), window(&[])];
         // A folder of an open project goes to its window, with the files.
         let file = a.join("src/main.rs");
         assert_eq!(
@@ -262,14 +300,57 @@ mod tests {
             ]
         );
         assert_eq!(
-            plan(vec![target(&loose)], &[Some(a.clone())]),
+            plan(vec![target(&loose)], &[window(&[&a])]),
             vec![Route::New(vec![target(&loose)])]
         );
         // The innermost project wins.
-        let nested = vec![Some(dir.path().to_path_buf()), Some(a.clone())];
+        let nested = vec![window(&[dir.path()]), window(&[&a])];
         assert_eq!(
             plan(vec![target(&file)], &nested),
             vec![Route::Existing(1, vec![target(&file)])]
+        );
+    }
+
+    #[test]
+    fn plans_by_any_root_and_workspace_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (a, b, c) = (
+            dir.path().join("a"),
+            dir.path().join("b"),
+            dir.path().join("c"),
+        );
+        for folder in [&a, &b, &c] {
+            std::fs::create_dir_all(folder).expect("mkdir");
+        }
+        let file_in_b = b.join("lib.rs");
+        let workspace = dir.path().join("both.ferrum-workspace");
+        std::fs::write(&workspace, "folders = []").expect("write");
+        let other = dir.path().join("other.code-workspace");
+        std::fs::write(&other, "{}").expect("write");
+        let windows = vec![
+            window(&[&c]),
+            Projects {
+                roots: vec![a.clone(), b.clone()],
+                workspace_file: Some(workspace.clone()),
+            },
+        ];
+        // The second root of a window is its project too.
+        assert_eq!(
+            plan(vec![target(&file_in_b)], &windows),
+            vec![Route::Existing(1, vec![target(&file_in_b)])]
+        );
+        assert_eq!(
+            plan(vec![target(&b)], &windows),
+            vec![Route::Existing(1, Vec::new())]
+        );
+        // A workspace file: the window that has it, else a new one.
+        assert_eq!(
+            plan(vec![target(&workspace), target(&file_in_b)], &windows),
+            vec![Route::Existing(1, vec![target(&file_in_b)])]
+        );
+        assert_eq!(
+            plan(vec![target(&other)], &windows),
+            vec![Route::New(vec![target(&other)])]
         );
     }
 }

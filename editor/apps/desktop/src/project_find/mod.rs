@@ -4,7 +4,8 @@
 //! replace field open every result shows its line before and after the
 //! replace, and Replace / Replace All (per match, per file, everywhere) ask
 //! the workspace to make the edits (see `workspace/replace.rs`). Rendering
-//! is in `render`.
+//! is in `render`. A multi-root workspace searches every root folder, in
+//! order, each file shown under its root's label.
 
 mod render;
 
@@ -18,9 +19,8 @@ use ferrum_ui::prelude::*;
 use ferrum_ui::{TextInput, TextInputEvent};
 use ferrumeditor_core::find::{CompiledQuery, SearchQuery};
 use ferrumeditor_core::project_replace::{ReplaceTarget, preview_line};
-use ferrumeditor_core::project_search::{
-    ProjectSearchResult, SearchLimits, search_project_with_buffers,
-};
+use ferrumeditor_core::project_search::{ProjectSearchResult, SearchLimits, search_roots};
+use ferrumeditor_core::workspace_file::{self, WorkspaceRoot};
 
 /// Texts of open files with unsaved edits (path → text), searched instead
 /// of what is on disk.
@@ -66,7 +66,8 @@ pub struct ProjectFind {
     pub input: Entity<TextInput>,
     pub replace: Entity<TextInput>,
     replace_open: bool,
-    root: Option<PathBuf>,
+    /// The folders searched (the workspace's roots).
+    roots: Vec<WorkspaceRoot>,
     case_sensitive: bool,
     whole_word: bool,
     regex: bool,
@@ -111,7 +112,7 @@ impl ProjectFind {
             input,
             replace,
             replace_open: false,
-            root: None,
+            roots: Vec::new(),
             case_sensitive: false,
             whole_word: false,
             regex: false,
@@ -129,8 +130,8 @@ impl ProjectFind {
         self.open_buffers = Some(open_buffers);
     }
 
-    pub fn set_root(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
-        self.root = root;
+    pub fn set_roots(&mut self, roots: Vec<WorkspaceRoot>, cx: &mut Context<Self>) {
+        self.roots = roots;
         cx.notify();
     }
 
@@ -175,11 +176,12 @@ impl ProjectFind {
     }
 
     pub fn search(&mut self, cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        if self.roots.is_empty() {
             self.status = "Open a folder to search in files".into();
             cx.notify();
             return;
-        };
+        }
+        let roots = self.roots.clone();
         let query = self.query(cx);
         self.cancel.store(true, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -201,14 +203,15 @@ impl ProjectFind {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    search_project_with_buffers(
-                        &root,
+                    search_roots(
+                        &roots,
                         &query,
                         &SearchLimits::default(),
                         &cancel,
                         &|_| true,
                         &buffers,
                     )
+                    .map(merge_roots)
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -334,14 +337,43 @@ impl ProjectFind {
         });
     }
 
+    /// `path` as shown: relative to its root, after the root's label when
+    /// there are several (`api/src/main.rs`).
     fn relative(&self, path: &Path) -> String {
-        self.root
-            .as_deref()
-            .and_then(|root| path.strip_prefix(root).ok())
+        let labels = workspace_file::labels(&self.roots);
+        let Some((root, label)) = self
+            .roots
+            .iter()
+            .zip(labels)
+            .filter(|(root, _)| path.starts_with(&root.path))
+            .max_by_key(|(root, _)| root.path.components().count())
+        else {
+            return path.to_string_lossy().to_string();
+        };
+        let relative = path
+            .strip_prefix(&root.path)
             .unwrap_or(path)
             .to_string_lossy()
-            .to_string()
+            .to_string();
+        if self.roots.len() > 1 {
+            format!("{label}/{relative}")
+        } else {
+            relative
+        }
     }
+}
+
+/// The roots' results as one, files grouped by root in root order.
+fn merge_roots(found: Vec<ferrumeditor_core::project_search::RootMatches>) -> ProjectSearchResult {
+    let mut all = ProjectSearchResult::default();
+    for root in found {
+        all.files.extend(root.result.files);
+        all.total_matches += root.result.total_matches;
+        all.files_searched += root.result.files_searched;
+        all.truncated |= root.result.truncated;
+        all.cancelled |= root.result.cancelled;
+    }
+    all
 }
 
 /// "3 results in 2 files".
@@ -383,6 +415,17 @@ impl ProjectFind {
 
     pub fn replace_open(&self) -> bool {
         self.replace_open
+    }
+
+    /// The file rows as shown, in order.
+    pub fn file_labels(&self) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::File { path, .. } => Some(self.relative(path)),
+                Row::Match { .. } => None,
+            })
+            .collect()
     }
 
     /// Emits an open event for the first match row.

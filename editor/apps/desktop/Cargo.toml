@@ -24,6 +24,8 @@ notify.workspace = true
 trash.workspace = true
 futures.workspace = true
 serde_json.workspace = true
+# Multi-root workspace files' shared settings (a table, as core reads it).
+toml.workspace = true
 tokio.workspace = true
 # Tool panes inside the window: FerrumGIT, FerrumTerm and FerrumChat as
 # embedded views (split panes next to the editor).

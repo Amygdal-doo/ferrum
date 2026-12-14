@@ -3420,6 +3420,7 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "toml 0.9.8",
  "tracing",
  "trash",
 ]
@@ -3453,6 +3454,7 @@ dependencies = [
  "ignore",
  "notify",
  "regex",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "trash",
@@ -3485,6 +3487,43 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "ferrumeditor-remote"
+version = "0.1.0"
+dependencies = [
+ "ferrumdock-engine",
+ "ferrumeditor-host",
+ "ferrumeditor-remote-proto",
+ "ferrumterm-net",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "ferrumeditor-remote-proto"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ferrumeditor-host",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ferrumeditor-remote-server"
+version = "0.1.0"
+dependencies = [
+ "ferrumeditor-core",
+ "ferrumeditor-host",
+ "ferrumeditor-remote",
+ "ferrumeditor-remote-proto",
+ "futures",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

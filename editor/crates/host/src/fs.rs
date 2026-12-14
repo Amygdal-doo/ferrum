@@ -11,6 +11,7 @@ use crate::search::{ProjectSearchResult, SearchLimits};
 
 /// Modification time and size, used to notice changes on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DiskStamp {
     pub modified: Option<SystemTime>,
     pub len: u64,
@@ -18,6 +19,7 @@ pub struct DiskStamp {
 
 /// What [`Fs::metadata`] reports (symlinks followed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Metadata {
     pub is_dir: bool,
     pub is_file: bool,
@@ -36,6 +38,7 @@ impl Metadata {
 
 /// One entry of a directory listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct DirEntryInfo {
     pub path: PathBuf,
     pub name: String,

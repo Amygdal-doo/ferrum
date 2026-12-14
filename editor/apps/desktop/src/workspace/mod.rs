@@ -31,6 +31,7 @@ mod profiles;
 mod project_settings;
 mod quit;
 mod replace;
+mod roots;
 mod search;
 mod session;
 mod status_bar;
@@ -65,6 +66,7 @@ use crate::registry::CommandRegistry;
 use crate::tree_view::TreeView;
 
 pub use dialogs::Dialog;
+pub use roots::Root;
 pub(crate) use terminal::find_on_path;
 pub use tools::Tools;
 
@@ -72,7 +74,16 @@ use ferrumeditor_core::tool_layout::{Dock, ToolKind};
 
 pub struct Workspace {
     focus_handle: FocusHandle,
+    /// The first of `roots`: the folder single-folder features use.
     pub root: Option<PathBuf>,
+    /// Every root folder of the window (see `roots.rs`).
+    roots: Vec<Root>,
+    /// The multi-root workspace file open in the window, if any.
+    workspace_file: Option<PathBuf>,
+    /// Its settings, laid under each root's own.
+    workspace_settings: toml::Table,
+    /// The active file's repository and branch (several roots; `git.rs`).
+    active_repo: git::ActiveRepo,
     /// The shared project bar, inline under the sidebar's title row (name,
     /// branch, switcher).
     project_bar: Entity<ProjectBar>,
@@ -106,7 +117,8 @@ pub struct Workspace {
     /// sites move onto it one by one.
     #[allow(dead_code)]
     pub(crate) host: std::sync::Arc<dyn ferrumeditor_core::host::Host>,
-    file_list: Option<std::sync::Arc<Vec<PathBuf>>>,
+    /// Every root's files, for the file finder and Search Everywhere.
+    file_list: Option<std::sync::Arc<Vec<overlays::ListedFile>>>,
     file_list_task: Option<Task<()>>,
     window_title: String,
     /// Places to return to after go to definition.
@@ -182,10 +194,7 @@ impl Workspace {
                     this.check_disk_changes(window, cx);
                     // With several windows, servers start for the project
                     // of the window in front.
-                    if let Some(store) = crate::lsp_store::LspStore::global(cx) {
-                        let project = this.root.clone();
-                        store.update(cx, |store, _| store.set_project(project));
-                    }
+                    this.sync_lsp_projects(cx);
                 } else {
                     // Auto-save on_window_change / on_focus_change.
                     for editor in this.all_editors() {
@@ -208,6 +217,15 @@ impl Workspace {
                 this.set_root(path.clone(), window, cx);
             }),
         ];
+        // A closed window's roots no longer keep their servers.
+        let id = cx.entity_id();
+        subscriptions.push(cx.on_release(move |_, cx| {
+            if let Some(store) = crate::lsp_store::LspStore::global(cx) {
+                store.update(cx, |store, cx| {
+                    store.set_window_projects(id, Vec::new(), cx)
+                });
+            }
+        }));
         // Problem counts and server state live in the status bar.
         if let Some(store) = crate::lsp_store::LspStore::global(cx) {
             subscriptions.push(cx.observe(&store, |_, _, cx| cx.notify()));
@@ -218,6 +236,10 @@ impl Workspace {
         let mut this = Self {
             focus_handle: cx.focus_handle(),
             root: None,
+            roots: Vec::new(),
+            workspace_file: None,
+            workspace_settings: toml::Table::new(),
+            active_repo: git::ActiveRepo::default(),
             project_bar,
             tree: None,
             tree_visible: true,
@@ -473,8 +495,19 @@ impl Workspace {
             let dirty = if editor.is_dirty() { " •" } else { "" };
             parts.push(format!("{}{dirty}", editor.title()));
         }
-        if let Some(name) = self.root.as_deref().and_then(|r| r.file_name()) {
-            parts.push(name.to_string_lossy().to_string());
+        // A workspace file names the window: "api (Workspace)".
+        let workspace = self
+            .workspace_file
+            .as_deref()
+            .and_then(|f| f.file_stem())
+            .map(|stem| format!("{} (Workspace)", stem.to_string_lossy()));
+        if let Some(name) = workspace.or_else(|| {
+            self.root
+                .as_deref()
+                .and_then(|r| r.file_name())
+                .map(|n| n.to_string_lossy().to_string())
+        }) {
+            parts.push(name);
         }
         parts.push("FerrumIDE".into());
         let title = parts.join(" — ");
@@ -555,6 +588,7 @@ impl Render for Workspace {
         self.update_window_title(window, cx);
         self.sync_chat_visibility(cx);
         self.follow_outline(cx);
+        self.follow_active_repo(cx);
         let colors = cx.theme().colors().clone();
         if !cx.has_active_drag() {
             self.tools.dragging = false;

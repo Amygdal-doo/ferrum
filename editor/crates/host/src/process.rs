@@ -85,6 +85,7 @@ impl ProcessSpec {
 
 /// How a process ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ExitStatus {
     /// `None` when it was ended by a signal.
     pub code: Option<i32>,

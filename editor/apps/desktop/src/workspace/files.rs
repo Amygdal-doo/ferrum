@@ -13,14 +13,18 @@ use super::{PaneItem, Workspace};
 use crate::editor::EditorView;
 use crate::file_viewer::FileViewer;
 use crate::notebook::{self, NotebookView};
-use crate::tree_view::TreeView;
+
+/// A `.ferrum-workspace` / `.code-workspace` file to open as a workspace.
+fn is_workspace_target(path: &Path) -> bool {
+    path.is_file() && ferrumeditor_core::workspace_file::is_workspace_file(path)
+}
 
 /// Runs after a successful save (e.g. closing the tab).
 pub type AfterSave = Box<dyn FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 
 impl Workspace {
-    /// Opens CLI targets: the first folder becomes the project root, files
-    /// open in tabs at their line / column.
+    /// Opens CLI targets: the first folder (or workspace file) becomes the
+    /// project, files open in tabs at their line / column.
     pub fn open_targets(
         &mut self,
         targets: Vec<OpenTarget>,
@@ -31,6 +35,10 @@ impl Workspace {
             if target.path.is_dir() {
                 if self.root.is_none() {
                     self.set_root(target.path.clone(), window, cx);
+                }
+            } else if is_workspace_target(&target.path) {
+                if self.root.is_none() {
+                    self.open_workspace_file(&target.path, window, cx);
                 }
             } else {
                 self.open_file_at(
@@ -44,36 +52,31 @@ impl Workspace {
         }
     }
 
+    /// Opens `root` as the window's only folder (leaving any workspace
+    /// file; see `roots.rs`).
     pub fn set_root(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let root = root.canonicalize().unwrap_or(root);
-        let tree = cx.new(|cx| TreeView::new(root.clone(), window, cx));
-        let subscription = cx.subscribe_in(&tree, window, Self::on_tree_event);
-        self._subscriptions.push(subscription);
-        self.tree = Some(tree);
-        self.tree_visible = true;
-        let old = self.root.replace(root.clone());
+        self.workspace_file = None;
+        self.workspace_settings = toml::Table::new();
+        // A fresh tree, as for any newly opened folder.
+        self.tree = None;
+        self.set_roots(vec![super::Root::new(root)], window, cx);
+    }
+
+    /// The language servers serve the window's folders (see
+    /// `LspStore::set_window_projects`).
+    pub(super) fn sync_lsp_projects(&self, cx: &mut Context<Self>) {
         if let Some(store) = crate::lsp_store::LspStore::global(cx) {
-            let project = Some(root.clone());
-            store.update(cx, |store, _| store.set_project(project));
+            let id = cx.entity_id();
+            let roots = self.root_paths();
+            store.update(cx, |store, cx| store.set_window_projects(id, roots, cx));
         }
-        self.file_list = None;
-        let project = Some(root.clone());
-        self.debugger.update(cx, |d, cx| d.set_project(project, cx));
-        self.refresh_trust(cx);
+    }
+
+    /// Find in files searches the window's folders.
+    pub(super) fn sync_project_find_roots(&self, cx: &mut Context<Self>) {
+        let roots = self.roots().to_vec();
         self.project_find
-            .update(cx, |pf, cx| pf.set_root(Some(root.clone()), cx));
-        self.sync_project_bar(cx);
-        self.sync_ci_project(cx);
-        self.sync_logs_project(cx);
-        self.sync_background_agents_project(cx);
-        self.tools_follow_root(old, window, cx);
-        self.load_project_settings(cx);
-        self.start_watcher(window, cx);
-        if window.focused(cx).is_none() {
-            self.focus_active(window, cx);
-        }
-        self.sync_tree_selection(cx);
-        cx.notify();
+            .update(cx, |pf, cx| pf.set_roots(roots, cx));
     }
 
     /// Shows the root in the project bar, which also records it as the
@@ -275,6 +278,8 @@ impl Workspace {
                 for path in paths {
                     if path.is_dir() {
                         this.set_root(path, window, cx);
+                    } else if is_workspace_target(&path) {
+                        this.open_workspace_file(&path, window, cx);
                     } else {
                         this.open_file(&path, window, cx);
                     }

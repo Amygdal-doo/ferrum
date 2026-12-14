@@ -1,7 +1,9 @@
 //! Build, test and run tasks: found in the project (see
 //! `ferrumeditor_core::tasks`), run in a terminal tab, and their output's
 //! errors and warnings shown as problems. Nothing is detected or run in a
-//! folder that isn't trusted (see `trust.rs`).
+//! folder that isn't trusted (see `trust.rs`). With several root folders
+//! every root's tasks are listed (`api: cargo build`), each run in its
+//! own root.
 
 use ferrum_ui::prelude::*;
 use ferrumeditor_core::lsp::Severity;
@@ -12,11 +14,12 @@ use crate::lsp_store::LspStore;
 use crate::picker::{PickerItem, PickerKind};
 
 impl Workspace {
-    fn tasks(&self) -> Vec<Task> {
+    /// The tasks Tasks: Run lists (and ⌘B / tests pick from).
+    pub(crate) fn tasks(&self) -> Vec<Task> {
         if self.trust.untrusted {
             return Vec::new();
         }
-        self.root.as_deref().map(tasks::detect).unwrap_or_default()
+        tasks::detect_all(&self.roots)
     }
 
     pub(super) fn task_items(&self) -> Vec<PickerItem> {

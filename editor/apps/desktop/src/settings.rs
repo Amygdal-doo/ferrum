@@ -2,7 +2,9 @@
 //! keymap, snippets and the command catalogue. Reloaded whenever a file in
 //! `~/.ferrum/editor/` (or its `themes/` / `icon-themes/` folders) changes.
 //! Each open project's `.ferrum/editor.toml` (or `.vscode/settings.json`)
-//! is laid over the config for that project's files. The files come from
+//! is laid over the config for that project's files, on top of the
+//! settings of the multi-root workspace file it was opened with (user →
+//! workspace file → root, the innermost winning). The files come from
 //! the active profile (see `ferrumeditor_core::profiles`), app-wide.
 //! Active extensions add themes, icon themes, snippets, commands (some run
 //! by their code, see `extension_runtime`) and languages.
@@ -32,6 +34,9 @@ pub const MAC: bool = cfg!(target_os = "macos");
 /// One open project's settings: its layer and the config with it applied.
 pub struct ProjectSettings {
     pub root: PathBuf,
+    /// The settings of the workspace file the root belongs to (laid under
+    /// `layer`); empty without one.
+    pub shared: toml::Table,
     pub layer: ProjectLayer,
     pub config: Config,
 }
@@ -276,7 +281,7 @@ impl Settings {
             Self::load_profile(self.root_files.clone(), name, self.base_commands.clone());
         next.font_size_delta = self.font_size_delta;
         for project in &self.projects {
-            let warnings = next.load_project(&project.root);
+            let warnings = next.load_project_with(&project.root, &project.shared);
             next.problems.extend(warnings);
         }
         // Runtime theme choices belong to the profile they were made in.
@@ -313,11 +318,18 @@ impl Settings {
         self.projects.iter().find(|p| p.root == root)
     }
 
-    /// (Re)reads a project's own settings; returns their problems.
-    pub fn load_project(&mut self, root: &Path) -> Vec<String> {
+    /// (Re)reads a project's own settings; returns their problems. A root
+    /// of a workspace file has its settings as `shared` (empty without
+    /// one): the user's config, then `shared`, then the root's own file.
+    pub fn load_project_with(&mut self, root: &Path, shared: &toml::Table) -> Vec<String> {
         let layer = ProjectLayer::load(root);
-        let (config, merge_warnings) = self.config.with_project(&layer.table);
-        let mut warnings = layer.warnings.clone();
+        let (base, shared_warnings) = self.config.with_project(shared);
+        let (config, merge_warnings) = base.with_project(&layer.table);
+        let mut warnings: Vec<String> = shared_warnings
+            .into_iter()
+            .map(|w| format!("workspace file: {w}"))
+            .collect();
+        warnings.extend(layer.warnings.clone());
         if let Some(source) = &layer.source {
             let name = source
                 .path()
@@ -329,6 +341,7 @@ impl Settings {
         }
         let project = ProjectSettings {
             root: root.to_path_buf(),
+            shared: shared.clone(),
             layer,
             config,
         };

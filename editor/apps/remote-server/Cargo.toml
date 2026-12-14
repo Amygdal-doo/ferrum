@@ -1,0 +1,37 @@
+[package]
+name = "ferrumeditor-remote-server"
+description = "ferrum-remote-server: serves a machine's files, search, watches and processes to FerrumIDE over stdio (SSH, docker exec, loopback)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "ferrum_remote_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ferrum-remote-server"
+path = "src/main.rs"
+
+[dependencies]
+ferrumeditor-host.workspace = true
+ferrumeditor-remote-proto.workspace = true
+
+[dev-dependencies]
+ferrumeditor-core.workspace = true
+ferrumeditor-host = { workspace = true, features = ["test-support"] }
+ferrumeditor-remote.workspace = true
+futures.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+# Its own `main`: the same binary is also the fake language server it
+# starts through the RemoteHost.
+[[test]]
+name = "lsp_loopback"
+harness = false
+
+[lints]
+workspace = true

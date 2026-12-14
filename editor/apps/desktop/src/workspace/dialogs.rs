@@ -68,6 +68,7 @@ impl Workspace {
             TreeEvent::CompareWithActive(path) => {
                 self.compare_active_with(path.clone(), window, cx)
             }
+            TreeEvent::RemoveRoot(path) => self.remove_root(path, window, cx),
         }
     }
 
