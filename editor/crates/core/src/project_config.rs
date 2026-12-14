@@ -10,6 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
+use ferrumeditor_host::{Fs, LocalFs};
+
 use crate::config::Config;
 
 /// `.ferrum/editor.toml`, relative to the project root.
@@ -62,8 +64,13 @@ pub struct ProjectLayer {
 impl ProjectLayer {
     /// Reads `root`'s `.ferrum/editor.toml`, else its `.vscode/settings.json`.
     pub fn load(root: &Path) -> Self {
+        Self::load_with(&LocalFs, root)
+    }
+
+    /// [`ProjectLayer::load`] reading `fs`.
+    pub fn load_with(fs: &dyn Fs, root: &Path) -> Self {
         let ferrum = root.join(PROJECT_FILE);
-        if let Ok(source) = std::fs::read_to_string(&ferrum) {
+        if let Ok(source) = fs.read_to_string(&ferrum) {
             let (table, warnings) = match parse(&source) {
                 Ok(parsed) => parsed,
                 Err(error) => (toml::Table::new(), vec![error]),
@@ -75,7 +82,7 @@ impl ProjectLayer {
             };
         }
         let vscode = root.join(VSCODE_FILE);
-        if let Ok(source) = std::fs::read_to_string(&vscode) {
+        if let Ok(source) = fs.read_to_string(&vscode) {
             let (table, warnings) = match from_vscode(&source) {
                 Ok(table) => (table, Vec::new()),
                 Err(error) => (toml::Table::new(), vec![error]),
