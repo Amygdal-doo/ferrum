@@ -19,6 +19,8 @@ pub enum Backend {
     Server,
     /// A private server inside the host process: terminals end with it.
     Local,
+    /// A server the host app reached itself ([`crate::TermEndpoint`]).
+    Remote,
 }
 
 /// The tokio runtime behind every view's networking (two workers, started
@@ -68,6 +70,23 @@ pub(crate) async fn connect(attach: bool, fallback: bool, name: &str) -> Result<
         .await
         .map_err(|e| e.to_string())?;
     Ok((client, events, Backend::Local))
+}
+
+/// Connects to a host-provided server (its stream opened on a blocking
+/// thread).
+pub(crate) async fn connect_endpoint(
+    endpoint: crate::TermEndpoint,
+    name: &str,
+) -> Result<Connected, String> {
+    let label = endpoint.label.clone();
+    let (reader, writer) = tokio::task::spawn_blocking(move || endpoint.open())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("cannot reach the terminals on {label}: {e}"))?;
+    let (client, events) = Client::connect_io(reader, writer, &label, name)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok((client, events, Backend::Remote))
 }
 
 /// The private server's socket, starting the server on first use.
@@ -137,5 +156,27 @@ mod tests {
             Ok::<_, String>(backend)
         });
         assert_eq!(result, Ok(Backend::Local));
+    }
+
+    #[test]
+    fn a_host_endpoint_is_a_stream_to_a_server() {
+        let rt = runtime();
+        let result = rt.block_on(async {
+            let socket = local_server().await?;
+            let endpoint = crate::TermEndpoint::new("elsewhere", move || {
+                let stream = std::os::unix::net::UnixStream::connect(&socket)?;
+                Ok((
+                    Box::new(stream.try_clone()?) as Box<dyn std::io::Read + Send>,
+                    Box::new(stream) as Box<dyn std::io::Write + Send>,
+                ))
+            });
+            let (client, _events, backend) = connect_endpoint(endpoint, "test").await?;
+            client.info().await.map_err(|e| e.to_string())?;
+            Ok::<_, String>((backend, client.endpoint.to_string()))
+        });
+        assert_eq!(
+            result,
+            Ok((Backend::Remote, "stream:elsewhere".to_string()))
+        );
     }
 }

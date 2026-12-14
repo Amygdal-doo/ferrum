@@ -49,7 +49,10 @@ fn remote_host_conforms_over_the_server_binary() {
     let host = binary();
     run_conformance(&host, dir.path());
     assert_eq!(host.id(), HostId::Ssh("loopback".into()));
-    assert_eq!(host.terminal_endpoint(), TerminalEndpoint::Local);
+    assert!(matches!(
+        host.terminal_endpoint(),
+        TerminalEndpoint::Remote(c) if c.label() == "ssh:loopback"
+    ));
     let server = host.server().expect("hello");
     assert_eq!(server.revision, REVISION);
     assert_eq!(server.os, std::env::consts::OS);

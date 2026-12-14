@@ -1,6 +1,55 @@
 //! How a [`crate::TermView`] is set up: standalone window or embedded pane.
 
+use std::fmt;
+use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
+
+/// The two halves of a byte stream to a FerrumTerm server.
+pub type TermStream = (Box<dyn io::Read + Send>, Box<dyn io::Write + Send>);
+
+type Open = dyn Fn() -> io::Result<TermStream> + Send + Sync;
+
+/// A FerrumTerm server the host app reaches itself (e.g. on another
+/// machine, through its own connection): `open` gives a byte stream that
+/// speaks the server's client protocol. Called (on a blocking thread) for
+/// every connection, so it may reconnect.
+#[derive(Clone)]
+pub struct TermEndpoint {
+    /// Names the server in messages (`ssh:box`).
+    pub label: String,
+    open: Arc<Open>,
+}
+
+impl TermEndpoint {
+    pub fn new(
+        label: impl Into<String>,
+        open: impl Fn() -> io::Result<TermStream> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            open: Arc::new(open),
+        }
+    }
+
+    pub fn open(&self) -> io::Result<TermStream> {
+        (self.open)()
+    }
+}
+
+impl fmt::Debug for TermEndpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "TermEndpoint({})", self.label)
+    }
+}
+
+impl PartialEq for TermEndpoint {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.open, &other.open)
+    }
+}
+
+impl Eq for TermEndpoint {}
 
 /// Options for [`crate::TermView::new`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +85,9 @@ pub struct TermViewOptions {
     /// Where the Agent pane's chat keeps its settings and threads, with
     /// keys in memory (tests); `None`: `~/.ferrum/agent` and the keychain.
     pub agent_home: Option<PathBuf>,
+    /// Connect to this server instead of a local one (`attach_to_server`
+    /// is then ignored): terminals of a project on another machine.
+    pub endpoint: Option<TermEndpoint>,
 }
 
 impl Default for TermViewOptions {
@@ -49,6 +101,7 @@ impl Default for TermViewOptions {
             standalone: false,
             agent: false,
             agent_home: None,
+            endpoint: None,
         }
     }
 }
@@ -110,6 +163,12 @@ impl TermViewOptions {
     #[must_use]
     pub fn attach_to_server(mut self, attach: bool) -> Self {
         self.attach_to_server = attach;
+        self
+    }
+
+    #[must_use]
+    pub fn endpoint(mut self, endpoint: Option<TermEndpoint>) -> Self {
+        self.endpoint = endpoint;
         self
     }
 }

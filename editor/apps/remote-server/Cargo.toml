@@ -18,6 +18,10 @@ path = "src/main.rs"
 [dependencies]
 ferrumeditor-host.workspace = true
 ferrumeditor-remote-proto.workspace = true
+# Terminals: FerrumTerm's server embedded, on its own tokio runtime.
+ferrumterm-server.workspace = true
+ferrumterm-protocol.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 ferrumeditor-core.workspace = true
@@ -26,6 +30,8 @@ ferrumeditor-remote.workspace = true
 futures.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+# Terminals driven with FerrumTerm's own client, as the editor does.
+ferrumterm-client.workspace = true
 
 # Its own `main`: the same binary is also the fake language server it
 # starts through the RemoteHost.

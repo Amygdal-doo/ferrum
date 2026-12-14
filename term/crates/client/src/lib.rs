@@ -19,7 +19,14 @@ use tokio::sync::{mpsc, oneshot};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Endpoint {
     Unix(PathBuf),
-    Tcp { addr: String, token: Option<String> },
+    Tcp {
+        addr: String,
+        token: Option<String>,
+    },
+    /// A byte stream the host app opened itself (a server on another
+    /// machine, reached through its own connection): see
+    /// [`Client::connect_stream`]. Named for messages.
+    Stream(String),
 }
 
 impl Endpoint {
@@ -47,6 +54,7 @@ impl std::fmt::Display for Endpoint {
         match self {
             Self::Unix(p) => write!(f, "unix://{}", p.display()),
             Self::Tcp { addr, .. } => write!(f, "tcp://{addr}"),
+            Self::Stream(name) => write!(f, "stream:{name}"),
         }
     }
 }
@@ -105,11 +113,58 @@ impl Client {
                 let (r, w) = s.into_split();
                 Self::start(r, w, endpoint.clone())
             }
+            Endpoint::Stream(_) => {
+                return Err(ClientError::Connect(
+                    endpoint.to_string(),
+                    "a stream is connected with `connect_stream`".into(),
+                ));
+            }
         };
         let token = match endpoint {
             Endpoint::Tcp { token, .. } => token.clone(),
-            Endpoint::Unix(_) => None,
+            Endpoint::Unix(_) | Endpoint::Stream(_) => None,
         };
+        Self::hello(client, events, token, name).await
+    }
+
+    /// Connects over a byte stream the caller opened (trusted like the
+    /// Unix socket: no token) and says hello.
+    pub async fn connect_stream<R, W>(
+        r: R,
+        w: W,
+        label: &str,
+        name: &str,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), ClientError>
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        let (client, events) = Self::start(r, w, Endpoint::Stream(label.to_owned()));
+        Self::hello(client, events, None, name).await
+    }
+
+    /// [`Self::connect_stream`] over blocking halves (e.g. a channel of
+    /// another protocol): two threads copy between them and the client.
+    /// Must be called on a tokio runtime.
+    pub async fn connect_io(
+        reader: Box<dyn std::io::Read + Send>,
+        writer: Box<dyn std::io::Write + Send>,
+        label: &str,
+        name: &str,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), ClientError> {
+        let (ours, theirs) = tokio::io::duplex(STREAM_BUFFER);
+        bridge(reader, writer, theirs)
+            .map_err(|e| ClientError::Connect(label.into(), e.to_string()))?;
+        let (r, w) = tokio::io::split(ours);
+        Self::connect_stream(r, w, label, name).await
+    }
+
+    async fn hello(
+        client: Self,
+        events: mpsc::UnboundedReceiver<Event>,
+        token: Option<String>,
+        name: &str,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<Event>), ClientError> {
         let mut client = client;
         let welcome = client
             .request(Request::Hello {
@@ -226,6 +281,58 @@ impl Client {
             _ => Err(ClientError::Server("unexpected reply".into())),
         }
     }
+}
+
+/// Buffered between a blocking stream and the async client, each way.
+const STREAM_BUFFER: usize = 64 * 1024;
+
+/// Copies between the blocking `reader` / `writer` and `theirs` (one end
+/// of a duplex pipe) on two threads, until either side ends.
+fn bridge(
+    mut reader: Box<dyn std::io::Read + Send>,
+    mut writer: Box<dyn std::io::Write + Send>,
+    theirs: tokio::io::DuplexStream,
+) -> std::io::Result<()> {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let runtime = tokio::runtime::Handle::current();
+    let (mut from_client, mut to_client) = tokio::io::split(theirs);
+    let rt = runtime.clone();
+    std::thread::Builder::new()
+        .name("fterm-stream-in".into())
+        .spawn(move || {
+            let mut buf = vec![0u8; STREAM_BUFFER];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if rt.block_on(to_client.write_all(&buf[..n])).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+            let _ = rt.block_on(to_client.shutdown());
+        })?;
+    std::thread::Builder::new()
+        .name("fterm-stream-out".into())
+        .spawn(move || {
+            let mut buf = vec![0u8; STREAM_BUFFER];
+            loop {
+                match runtime.block_on(from_client.read(&mut buf)) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if writer
+                            .write_all(&buf[..n])
+                            .and_then(|()| writer.flush())
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        })?;
+    Ok(())
 }
 
 /// The `fterm` that starts servers for this app: the one next to the current

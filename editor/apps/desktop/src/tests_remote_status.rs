@@ -6,7 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ferrumeditor_core::host::{Host, HostId};
+use ferrumeditor_core::host::HostId;
 use ferrumeditor_core::session::RemoteTarget;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 
@@ -146,4 +146,25 @@ fn a_lost_connection_makes_files_read_only_until_it_is_back(cx: &mut TestAppCont
             == 2,
         "{log:?}"
     );
+}
+
+#[gpui::test]
+fn terminals_and_tasks_run_on_the_remote_machine(cx: &mut TestAppContext) {
+    let (_dir, root) = project();
+    std::fs::write(root.join("app/Makefile"), "build:\n\ttrue\n").expect("write");
+    let user = tempfile::tempdir().expect("user dir");
+    let (workspace, _, cx) = remote_window(user.path(), &root, cx);
+
+    // The Term pane connects to the server's own terminals.
+    let endpoint = workspace.read_with(cx, |w, _| w.term_options_for_host().endpoint);
+    assert_eq!(endpoint.map(|e| e.label), Some("ssh:devbox".to_string()));
+
+    // A task runs in a terminal tab, as on this machine.
+    workspace.update_in(cx, |w, window, cx| {
+        w.run_command("workspace:trust-folder", window, cx);
+        w.run_command("tasks:build", window, cx);
+    });
+    cx.run_until_parked();
+    let ran = workspace.read_with(cx, |w, _| w.tools().dry_run.clone().unwrap_or_default());
+    assert!(ran.len() == 1 && ran[0].contains("make build"), "{ran:?}");
 }

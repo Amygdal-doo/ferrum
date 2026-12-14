@@ -142,7 +142,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let output = cfg!(unix).then(|| task_output_path(&self.tools.tasks));
+        // Output is kept in a file of this machine; a remote task's terminal
+        // writes on its own machine, so its output is not collected.
+        let output =
+            (cfg!(unix) && self.host.id().is_local()).then(|| task_output_path(&self.tools.tasks));
         let line = match &output {
             Some(output) if self.tools.dry_run.is_none() => captured(label, command, output),
             _ => command.to_string(),

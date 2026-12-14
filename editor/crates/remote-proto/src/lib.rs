@@ -3,7 +3,7 @@
 //!
 //! One byte stream carries every channel ([`frame`]): channel 0 holds JSON
 //! control messages ([`ClientMsg`] / [`ServerMsg`]), every other channel is
-//! the raw bytes of one process pipe. The client sends [`Hello`] first and
+//! the raw bytes of one process pipe or of one tunnel (both ways). The client sends [`Hello`] first and
 //! the server answers with its own; when the [`REVISION`]s differ both sides
 //! give up (the client then re-installs a matching server).
 //!
@@ -18,11 +18,12 @@ mod msg;
 pub use error::{RemoteError, RemoteErrorKind};
 pub use frame::{CONTROL, Frame, FrameReader, MAX_FRAME, read_frame, write_frame};
 pub use msg::{
-    ClientMsg, Hello, Request, Response, ServerMsg, WireSpec, decode_control, encode_control,
+    ClientMsg, Hello, Request, Response, ServerMsg, TunnelTarget, WireSpec, decode_control,
+    encode_control,
 };
 
 /// Bumped on every incompatible change to the messages or the framing.
-pub const REVISION: u32 = 1;
+pub const REVISION: u32 = 2;
 
 /// One request and its response (chosen by the client, unique per
 /// connection).

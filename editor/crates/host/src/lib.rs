@@ -22,7 +22,8 @@ pub mod conformance;
 
 use std::collections::HashMap;
 use std::fmt;
-use std::io;
+use std::io::{self, Read, Write};
+use std::sync::Arc;
 
 pub use fs::{DirEntryInfo, DiskStamp, Fs, Metadata, Watch, WatchCallback};
 pub use local::{LocalFs, LocalHost, LocalProcess};
@@ -62,9 +63,60 @@ impl fmt::Display for HostId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TerminalEndpoint {
-    /// The in-process FerrumTerm session, as today.
+    /// FerrumTerm's server on this machine (shared, or in this process).
     Local,
+    /// A FerrumTerm server on the host, reached through a byte stream.
+    Remote(TerminalConnector),
 }
+
+/// The two halves of a byte stream to a terminal server.
+pub type TerminalStream = (Box<dyn Read + Send>, Box<dyn Write + Send>);
+
+type Connect = dyn Fn() -> io::Result<TerminalStream> + Send + Sync;
+
+/// Opens a connection to a host's FerrumTerm server (its client protocol
+/// flows over the stream). Blocking.
+#[derive(Clone)]
+pub struct TerminalConnector {
+    label: String,
+    connect: Arc<Connect>,
+}
+
+impl TerminalConnector {
+    pub fn new(
+        label: impl Into<String>,
+        connect: impl Fn() -> io::Result<TerminalStream> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            connect: Arc::new(connect),
+        }
+    }
+
+    /// Names the host in messages.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    pub fn connect(&self) -> io::Result<TerminalStream> {
+        (self.connect)()
+    }
+}
+
+impl fmt::Debug for TerminalConnector {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "TerminalConnector({})", self.label)
+    }
+}
+
+/// The same connector (clones of it), not two that reach the same host.
+impl PartialEq for TerminalConnector {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.connect, &other.connect)
+    }
+}
+
+impl Eq for TerminalConnector {}
 
 /// A machine projects can be opened on.
 pub trait Host: Send + Sync {

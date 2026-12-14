@@ -3521,9 +3521,13 @@ dependencies = [
  "ferrumeditor-host",
  "ferrumeditor-remote",
  "ferrumeditor-remote-proto",
+ "ferrumterm-client",
+ "ferrumterm-protocol",
+ "ferrumterm-server",
  "futures",
  "serde_json",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

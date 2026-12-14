@@ -180,6 +180,23 @@ pub enum Request {
     },
     /// `Host::login_env` → [`Response::Env`]
     LoginEnv,
+    /// Connects `target` on the server's side → [`Response::Unit`]; then
+    /// `channel` carries its bytes both ways (an empty frame ends a
+    /// direction).
+    Tunnel {
+        channel: ChannelId,
+        target: TunnelTarget,
+    },
+}
+
+/// What a [`Request::Tunnel`] reaches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "to", rename_all = "snake_case")]
+pub enum TunnelTarget {
+    /// The server's embedded FerrumTerm server (its client protocol).
+    Terminal,
+    /// A TCP port as seen from the server (port forwarding).
+    Tcp { host: String, port: u16 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,6 +292,23 @@ mod tests {
             },
         });
         round_trip(ClientMsg::Cancel { id: 4 });
+        round_trip(ClientMsg::Request {
+            id: 5,
+            req: Request::Tunnel {
+                channel: 7,
+                target: TunnelTarget::Tcp {
+                    host: "db".into(),
+                    port: 5432,
+                },
+            },
+        });
+        round_trip(ClientMsg::Request {
+            id: 6,
+            req: Request::Tunnel {
+                channel: 8,
+                target: TunnelTarget::Terminal,
+            },
+        });
         round_trip(ServerMsg::Response {
             id: 1,
             result: Ok(Response::Metadata(Metadata {

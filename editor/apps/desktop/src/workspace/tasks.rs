@@ -8,7 +8,7 @@
 //! terminals land), their output collected for problems.
 
 use ferrum_ui::prelude::*;
-use ferrumeditor_core::host::{ProcessSpec, StdioMode};
+use ferrumeditor_core::host::{ProcessSpec, StdioMode, TerminalEndpoint};
 use ferrumeditor_core::lsp::Severity;
 use ferrumeditor_core::tasks::{self, Task, TaskGroup};
 
@@ -107,7 +107,10 @@ impl Workspace {
                 return;
             }
         }
-        if self.host.id().is_local() {
+        // In a terminal tab: this machine's, or the remote host's own.
+        let terminal = self.host.id().is_local()
+            || !matches!(self.host.terminal_endpoint(), TerminalEndpoint::Local);
+        if terminal {
             self.run_task_in_terminal(&task.label, &task.command, &task.cwd, window, cx);
         } else {
             self.run_task_on_host(&task, cx);

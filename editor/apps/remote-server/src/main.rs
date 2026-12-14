@@ -7,13 +7,17 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("--stdio") => match ferrum_remote_server::serve(std::io::stdin(), std::io::stdout()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("ferrum-remote-server: {error}");
-                ExitCode::FAILURE
+        Some("--stdio") => {
+            let result = ferrum_remote_server::serve(std::io::stdin(), std::io::stdout());
+            ferrum_remote_server::term::cleanup();
+            match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("ferrum-remote-server: {error}");
+                    ExitCode::FAILURE
+                }
             }
-        },
+        }
         Some("--version") => {
             println!(
                 "ferrum-remote-server {} (protocol revision {})",

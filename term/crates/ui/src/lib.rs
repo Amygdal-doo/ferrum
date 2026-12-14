@@ -76,7 +76,7 @@ pub use app_info::app_info;
 pub use connection::Backend;
 pub use events::{CommandId, TermViewEvent};
 pub use ferrumterm_protocol::{BlockId, ProgramState, ProgramStatus};
-pub use options::TermViewOptions;
+pub use options::{TermEndpoint, TermStream, TermViewOptions};
 pub use settings_keyboard::KeyboardPage;
 pub use settings_machines::MachinesPage;
 pub use settings_pages::TerminalPage;

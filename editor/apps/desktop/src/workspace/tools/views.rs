@@ -7,10 +7,11 @@ use std::path::PathBuf;
 
 use ferrum_ui::prelude::*;
 use ferrumagent_ui::{ChatOptions, ChatView};
+use ferrumeditor_core::host::TerminalEndpoint;
 use ferrumeditor_core::session::tools_key;
 use ferrumeditor_core::tool_layout::{ToolKind, ToolLayout};
 use ferrumgit_ui::{GitView, GitViewOptions};
-use ferrumterm_ui::TermView;
+use ferrumterm_ui::{TermEndpoint, TermView, TermViewOptions};
 
 use super::super::Workspace;
 
@@ -125,7 +126,7 @@ impl Workspace {
         if let Some(term) = &self.tools.term {
             return term.clone();
         }
-        let mut options = self.tools.term_options.clone();
+        let mut options = self.term_options_for_host();
         if let Some(root) = &self.root {
             options = options.cwd(root.clone());
             if options.session_name.is_none() {
@@ -141,6 +142,19 @@ impl Workspace {
         self.tools.subscriptions.push(sub);
         self.tools.term = Some(term.clone());
         term
+    }
+
+    /// The Term pane's options for the project's machine: a remote one's
+    /// terminals run there, on its server's embedded FerrumTerm server.
+    pub(crate) fn term_options_for_host(&self) -> TermViewOptions {
+        let options = self.tools.term_options.clone();
+        match self.host.terminal_endpoint() {
+            TerminalEndpoint::Remote(connector) => {
+                let label = connector.label().to_string();
+                options.endpoint(Some(TermEndpoint::new(label, move || connector.connect())))
+            }
+            _ => options,
+        }
     }
 
     /// Views of the open panes exist (after a restore or a project switch).

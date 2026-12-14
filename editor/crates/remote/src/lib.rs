@@ -8,6 +8,10 @@
 //! Processes do not survive a reconnect: the server kills them when its
 //! client goes away.
 //!
+//! Terminals ([`Host::terminal_endpoint`]) and forwarded ports
+//! ([`RemoteHost::open_tunnel`]) are tunnels: a channel joined to a socket
+//! on the server's side (its embedded FerrumTerm server, or a TCP port).
+//!
 //! Transports: [`Loopback`] (this machine), [`ssh::SshTransport`],
 //! [`devcontainer::DockerExecTransport`] (see [`devcontainer::open`]). Those
 //! that put the server on the other side themselves implement
@@ -25,6 +29,7 @@ mod process;
 pub mod runner;
 pub mod ssh;
 pub mod transport;
+mod tunnel;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -33,7 +38,10 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, mpsc};
 
-use ferrumeditor_host::{Fs, Host, HostId, Process, ProcessSpec, TerminalEndpoint, WatchCallback};
+use ferrumeditor_host::{
+    Fs, Host, HostId, Process, ProcessSpec, TerminalConnector, TerminalEndpoint, WatchCallback,
+};
+pub use ferrumeditor_remote_proto::TunnelTarget;
 use ferrumeditor_remote_proto::{Hello, Request, Response, WatchId};
 
 pub use askpass::{Askpass, Prompt, askpass_main};
@@ -42,6 +50,7 @@ use conn::{Conn, lock};
 pub use install::{Installed, Installer};
 pub use ssh::{SshOptions, SshTarget, SshTransport};
 pub use transport::{Connection, Loopback, Transport};
+pub use tunnel::Tunnel;
 
 /// The server speaks another protocol revision (re-install it).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,6 +208,12 @@ impl RemoteHost {
         }
     }
 
+    /// Connects `target` on the server's side (a TCP port as the server
+    /// sees it, or its terminal server) and carries its bytes both ways.
+    pub fn open_tunnel(&self, target: TunnelTarget) -> io::Result<Tunnel> {
+        tunnel::open(&self.inner().conn()?, target)
+    }
+
     /// Opens a new connection (closing the old one) and restores every live
     /// watch. Watches the server refuses stay registered and are tried
     /// again on the next reconnect; the first such error is returned.
@@ -247,9 +262,15 @@ impl Host for RemoteHost {
         }
     }
 
-    /// TODO(remote PR4): a terminal served by ferrumterm-server on the
-    /// remote side, carried on a channel. Until then terminals are local.
+    /// The server's embedded FerrumTerm server, each connection a tunnel
+    /// of the current connection (so it works again after a reconnect).
     fn terminal_endpoint(&self) -> TerminalEndpoint {
-        TerminalEndpoint::Local
+        let weak = Arc::downgrade(self.inner());
+        let label = self.inner().id.to_string();
+        TerminalEndpoint::Remote(TerminalConnector::new(label, move || {
+            let inner = weak.upgrade().ok_or_else(conn::lost)?;
+            let tunnel = tunnel::open(&inner.conn()?, TunnelTarget::Terminal)?;
+            Ok((tunnel.reader, tunnel.writer))
+        }))
     }
 }

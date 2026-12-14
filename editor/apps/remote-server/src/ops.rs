@@ -81,6 +81,11 @@ pub(crate) fn handle(
             Response::Unit
         }
         Request::LoginEnv => Response::Env(LocalHost.login_env()),
+        Request::Tunnel { channel, target } => {
+            let incoming = stdin.ok_or_else(|| io::Error::other("tunnel channel missing"))?;
+            crate::tunnel::open(server, channel, &target, incoming)?;
+            Response::Unit
+        }
     })
 }
 

@@ -2,13 +2,13 @@
 //! request against this machine (`LocalHost` / `LocalFs`) on its own
 //! thread, and writes the responses, watch events and process output back.
 //!
-//! Terminals are not served yet: embedding `ferrumterm-server` needs its
-//! connection loop made public and a tokio runtime here, so the host's
-//! `TerminalEndpoint` stays `Local` for now.
-//! TODO(remote PR4): carry a ferrumterm-server connection on a channel.
+//! Terminals: FerrumTerm's server runs embedded (`term`), and each
+//! terminal is a tunnel to it (`tunnel`), as is each forwarded port.
 
 mod ops;
 mod procs;
+pub mod term;
+mod tunnel;
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -156,6 +156,12 @@ fn start_request(server: &Arc<Server>, id: RequestId, req: Request) {
                 lock(&server.stdins).insert(channel, tx);
                 stdin = Some(rx);
             }
+        }
+        // The client may send on the channel as soon as it is open.
+        Request::Tunnel { channel, .. } => {
+            let (tx, rx) = mpsc::channel();
+            lock(&server.stdins).insert(*channel, tx);
+            stdin = Some(rx);
         }
         _ => {}
     }

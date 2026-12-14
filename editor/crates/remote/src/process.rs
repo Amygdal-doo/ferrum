@@ -27,14 +27,7 @@ pub(crate) fn spawn(conn: &Arc<Conn>, spec: &ProcessSpec) -> io::Result<Box<dyn 
         }
     };
     let reader = |stream: Option<(ChannelId, mpsc::Receiver<Chunk>)>| {
-        stream.map(|(_, rx)| {
-            Box::new(RemoteReader {
-                rx,
-                buf: Vec::new(),
-                pos: 0,
-                done: false,
-            }) as Box<dyn Read + Send>
-        })
+        stream.map(|(_, rx)| Box::new(RemoteReader::new(rx)) as Box<dyn Read + Send>)
     };
     Ok(Box::new(RemoteProcess {
         conn: conn.clone(),
@@ -101,9 +94,9 @@ impl Drop for RemoteProcess {
 
 /// Writes go out as frames on the stdin channel; dropping it sends the
 /// end of the stream.
-struct RemoteStdin {
-    conn: Arc<Conn>,
-    channel: ChannelId,
+pub(crate) struct RemoteStdin {
+    pub(crate) conn: Arc<Conn>,
+    pub(crate) channel: ChannelId,
 }
 
 impl Write for RemoteStdin {
@@ -129,11 +122,23 @@ impl Drop for RemoteStdin {
     }
 }
 
-struct RemoteReader {
+/// What the server sends on a channel.
+pub(crate) struct RemoteReader {
     rx: mpsc::Receiver<Chunk>,
     buf: Vec<u8>,
     pos: usize,
     done: bool,
+}
+
+impl RemoteReader {
+    pub(crate) fn new(rx: mpsc::Receiver<Chunk>) -> Self {
+        Self {
+            rx,
+            buf: Vec::new(),
+            pos: 0,
+            done: false,
+        }
+    }
 }
 
 impl Read for RemoteReader {

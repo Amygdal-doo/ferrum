@@ -88,6 +88,8 @@ pub struct App {
     /// Fall back to the private server when the shared one can't be
     /// reached or started (embedded views; the desktop window retries).
     fallback: bool,
+    /// A server the host reaches itself, used instead of a local one.
+    endpoint: Option<crate::TermEndpoint>,
     /// Show this session (created when missing) instead of the first one.
     pub session_name: Option<String>,
     /// Directory for new sessions, tabs and splits (`None`: server default).
@@ -181,6 +183,7 @@ impl App {
             backend: None,
             attach: options.attach_to_server,
             fallback: !options.standalone,
+            endpoint: options.endpoint.clone(),
             session_name: options.session_name.clone(),
             default_cwd: options.cwd.clone(),
             persist_layout: options.standalone,
@@ -222,6 +225,7 @@ impl App {
     pub fn connect(&self, delay: Duration) {
         let proxy = self.proxy.clone();
         let (attach, fallback) = (self.attach, self.fallback);
+        let endpoint = self.endpoint.clone();
         // The FerrumTerm window tells the server it delivers notifications.
         let name = if self.notifies {
             ferrumterm_protocol::WINDOW_CLIENT
@@ -230,7 +234,11 @@ impl App {
         };
         self.rt.spawn(async move {
             tokio::time::sleep(delay).await;
-            match connection::connect(attach, fallback, name).await {
+            let connected = match endpoint {
+                Some(endpoint) => connection::connect_endpoint(endpoint, name).await,
+                None => connection::connect(attach, fallback, name).await,
+            };
+            match connected {
                 Ok((client, mut events, backend)) => {
                     let _ = client.request(Request::Watch).await;
                     let started = client.info().await.ok().map(|i| i.started_ms);
