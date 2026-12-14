@@ -64,6 +64,7 @@ impl Workspace {
         self.sync_ci_project(cx);
         self.sync_logs_project(cx);
         self.tools_follow_root(old, window, cx);
+        self.load_project_settings(cx);
         self.start_watcher(window, cx);
         if window.focused(cx).is_none() {
             self.focus_active(window, cx);
@@ -232,6 +233,13 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if editor.read(cx).read_only() {
+            self.info(
+                "Snapshots are read-only: use Restore (Local History: Restore)",
+                cx,
+            );
+            return;
+        }
         let current = editor.read(cx).path.clone();
         if let (Some(_), false) = (&current, save_as) {
             match editor.update(cx, |editor, cx| editor.save(None, cx)) {

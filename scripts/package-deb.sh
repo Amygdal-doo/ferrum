@@ -64,6 +64,18 @@ for size in 16 32 64 128 256 512; do
   fi
 done
 
+# Files and links the app opens, generated from shared/defaults
+# (`cargo run -p ferrum-defaults --bin ferrum-assoc`).
+mime_line=""
+mime_file="$root/packaging/linux/mime/$app.txt"
+if [ -s "$mime_file" ]; then
+  mime_value="$(tr -d '\n' < "$mime_file")"
+  [ -n "$mime_value" ] && mime_line="MimeType=$mime_value"
+fi
+categories="Development;"
+# xdg-terminal-exec only lists entries in the TerminalEmulator category.
+[ "$app" = "term" ] && categories="Development;System;TerminalEmulator;"
+
 cat > "$pkg/usr/share/applications/ferrum-$app.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
@@ -73,9 +85,10 @@ Comment=$APP_SUMMARY
 Exec=$install_dir/$main_binary %U
 Icon=ferrum-$app
 Terminal=false
-Categories=Development;
+Categories=$categories
 StartupWMClass=$main_binary
 DESKTOP
+[ -n "$mime_line" ] && echo "$mime_line" >> "$pkg/usr/share/applications/ferrum-$app.desktop"
 
 {
   echo "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/"
@@ -142,6 +155,9 @@ for script in postinst postrm; do
 set -e
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q /usr/share/applications || true
+fi
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database /usr/share/mime >/dev/null 2>&1 || true
 fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true

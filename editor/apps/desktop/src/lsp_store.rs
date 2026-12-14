@@ -30,6 +30,8 @@ pub enum LspEvent {
     Installed(&'static str),
     /// A message for the window's notice.
     Notice { message: String, error: bool },
+    /// The server asks for its inlay hints / semantic tokens again.
+    Refresh { server_id: u64 },
     /// A server asks to apply a `WorkspaceEdit` (often while running a
     /// code action's command); answer with [`LspStore::reply`].
     ApplyEdit {
@@ -221,7 +223,7 @@ impl LspStore {
                 client: server.client.clone(),
             });
         }
-        let config = cx.global::<Settings>().config.lsp.clone();
+        let config = cx.global::<Settings>().config_for(Some(path)).lsp.clone();
         let root = servers::root_for(def, path, self.project.as_deref());
         let managed = match &self.servers_dir {
             Some(dir) => ferrumeditor_core::lsp::install::with_managed(path_env, dir),
@@ -350,6 +352,9 @@ impl LspStore {
                 }
                 "$/progress" if update_progress(&mut server.progress, &params) => {
                     cx.emit(LspEvent::Status);
+                }
+                "workspace/inlayHint/refresh" | "workspace/semanticTokens/refresh" => {
+                    cx.emit(LspEvent::Refresh { server_id: id });
                 }
                 _ => {}
             },
@@ -571,6 +576,21 @@ impl LspStore {
                 );
             }
         }
+    }
+
+    /// Clients of the ready servers that search the project's symbols
+    /// (`workspace/symbol`).
+    pub fn symbol_clients(&self) -> Vec<Client> {
+        self.servers
+            .iter()
+            .filter(|s| s.state == ServerState::Ready)
+            .filter(|s| {
+                s.client.capabilities().is_some_and(|c| {
+                    ferrumeditor_core::lsp::features::has_capability(&c, "workspaceSymbolProvider")
+                })
+            })
+            .map(|s| s.client.clone())
+            .collect()
     }
 
     pub fn has_servers(&self) -> bool {

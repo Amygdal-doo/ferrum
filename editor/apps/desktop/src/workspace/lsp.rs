@@ -24,7 +24,11 @@ pub struct NavEntry {
 }
 
 /// Picker payload for a file position: "path\tline\tcharacter\tencoding".
-fn location_payload(path: &Path, position: Position, encoding: PositionEncoding) -> String {
+pub(super) fn location_payload(
+    path: &Path,
+    position: Position,
+    encoding: PositionEncoding,
+) -> String {
     let units = match encoding {
         PositionEncoding::Utf8 => 8,
         PositionEncoding::Utf16 => 16,
@@ -88,7 +92,7 @@ impl Workspace {
         }
     }
 
-    fn relative(&self, path: &Path) -> String {
+    pub(super) fn relative(&self, path: &Path) -> String {
         self.root
             .as_deref()
             .and_then(|root| path.strip_prefix(root).ok())
@@ -172,16 +176,21 @@ impl Workspace {
         })
     }
 
-    fn push_history(&mut self, cx: &App) {
+    pub(super) fn push_history(&mut self, cx: &App) {
         if let Some(place) = self.current_place(cx) {
-            if self.nav_back.last() != Some(&place) {
-                self.nav_back.push(place);
-            }
-            if self.nav_back.len() > HISTORY_LIMIT {
-                self.nav_back.remove(0);
-            }
-            self.nav_forward.clear();
+            self.push_place(place);
         }
+    }
+
+    /// Remembers `place` for navigation:back.
+    pub(super) fn push_place(&mut self, place: NavEntry) {
+        if self.nav_back.last() != Some(&place) {
+            self.nav_back.push(place);
+        }
+        if self.nav_back.len() > HISTORY_LIMIT {
+            self.nav_back.remove(0);
+        }
+        self.nav_forward.clear();
     }
 
     pub(super) fn go_back(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -328,6 +337,7 @@ impl Workspace {
             out.push(
                 h_flex()
                     .id("problem-counts")
+                    .debug_selector(|| "status-problem-counts".into())
                     .gap_1()
                     .cursor_pointer()
                     .child(Icon::new(IconName::XCircle).size(IconSize::XSmall).color(
@@ -346,9 +356,12 @@ impl Workspace {
                         },
                     ))
                     .child(Label::new(warnings.to_string()).size(LabelSize::Small))
-                    .tooltip(Tooltip::text("Problems (Ctrl+Shift+M)"))
+                    .tooltip(Tooltip::text(format!(
+                        "Problems pane{}",
+                        crate::workspace::top_bar::shortcut("problems:toggle-panel", cx)
+                    )))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.run_command("problems:show", window, cx)
+                        this.run_command("problems:toggle-panel", window, cx)
                     }))
                     .into_any_element(),
             );

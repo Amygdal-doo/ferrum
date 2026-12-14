@@ -38,16 +38,13 @@ const BLOCK_KINDS: &[&str] = &[
 /// Foldable regions of `source`, one per header row (the outermost), sorted
 /// by header row. Empty for plain text or when parsing fails.
 pub fn fold_regions(language: Language, source: &str) -> Vec<FoldRegion> {
-    let Some(grammar) = highlight::grammar(language) else {
-        return Vec::new();
-    };
-    let mut parser = tree_sitter::Parser::new();
-    if parser.set_language(&grammar).is_err() {
-        return Vec::new();
-    }
-    let Some(tree) = parser.parse(source, None) else {
-        return Vec::new();
-    };
+    highlight::parse_tree(language, source)
+        .map(|tree| fold_regions_in(&tree, source))
+        .unwrap_or_default()
+}
+
+/// [`fold_regions`] on a tree parsed already.
+pub fn fold_regions_in(tree: &tree_sitter::Tree, source: &str) -> Vec<FoldRegion> {
     let lines: Vec<&str> = source.split('\n').collect();
     let mut by_header: std::collections::BTreeMap<usize, usize> = Default::default();
     let mut cursor = tree.walk();
@@ -65,6 +62,44 @@ pub fn fold_regions(language: Language, source: &str) -> Vec<FoldRegion> {
         .into_iter()
         .map(|(header, last)| FoldRegion { header, last })
         .collect()
+}
+
+/// Header rows of the regions around `row` (it lies in their hidden part),
+/// outermost first.
+pub fn enclosing_headers(regions: &[FoldRegion], row: usize) -> Vec<usize> {
+    regions
+        .iter()
+        .take_while(|r| r.header < row)
+        .filter(|r| row <= r.last)
+        .map(|r| r.header)
+        .collect()
+}
+
+/// Sticky scroll: the header rows to pin at the top of the view, at most
+/// `max`, outermost first. `row_at(i)` is the buffer row on the `i`th line
+/// of the view (`None` past the end). The header pinned on line `i` covers
+/// that line's row, so it must be above it and its region must still hold
+/// it: each line pins the outermost such scope nested in the one above.
+pub fn sticky_headers(
+    regions: &[FoldRegion],
+    max: usize,
+    row_at: impl Fn(usize) -> Option<usize>,
+) -> Vec<usize> {
+    let mut headers: Vec<usize> = Vec::new();
+    while headers.len() < max {
+        let Some(row) = row_at(headers.len()) else {
+            break;
+        };
+        let after = headers.last().copied();
+        let next = enclosing_headers(regions, row)
+            .into_iter()
+            .find(|h| after.is_none_or(|a| *h > a));
+        match next {
+            Some(header) => headers.push(header),
+            None => break,
+        }
+    }
+    headers
 }
 
 /// Whether `row` starts (after indentation) with the text of `node`.
@@ -242,6 +277,34 @@ mod tests {
         assert!(found.contains(&(0, 3)), "{found:?}");
         assert!(found.contains(&(1, 2)), "{found:?}");
         assert!(!found.iter().any(|(h, _)| *h == 8), "{found:?}");
+    }
+
+    #[test]
+    fn sticky_headers_follow_the_line_under_them() {
+        // 0 impl A {
+        // 1     fn f() {
+        // 2         a;
+        // 3         b;
+        // 4     }
+        // 5     fn g() {}
+        // 6 }
+        let source = "impl A {\n    fn f() {\n        a;\n        b;\n    }\n    fn g() {}\n}\n";
+        let regions = fold_regions(Language::Rust, source);
+        assert_eq!(enclosing_headers(&regions, 3), vec![0, 1]);
+        assert_eq!(enclosing_headers(&regions, 0), Vec::<usize>::new());
+        let view = |top: usize| move |i: usize| (top + i < 7).then_some(top + i);
+        // Scrolled to row 1: `impl` covers it, the line under is inside `f`.
+        assert_eq!(sticky_headers(&regions, 5, view(1)), vec![0, 1]);
+        // Row 2 at the top: both scopes (`f` covers row 3, still inside it).
+        assert_eq!(sticky_headers(&regions, 5, view(2)), vec![0, 1]);
+        // Row 3 at the top: `f` would cover its own closing brace.
+        assert_eq!(sticky_headers(&regions, 5, view(3)), vec![0]);
+        assert_eq!(sticky_headers(&regions, 1, view(2)), vec![0]);
+        // `f`'s closing brace under the pinned `impl`: only `impl` stays.
+        assert_eq!(sticky_headers(&regions, 5, view(4)), vec![0]);
+        // At the top nothing is pinned.
+        assert_eq!(sticky_headers(&regions, 5, view(0)), Vec::<usize>::new());
+        assert_eq!(sticky_headers(&regions, 5, |_| None), Vec::<usize>::new());
     }
 
     #[test]

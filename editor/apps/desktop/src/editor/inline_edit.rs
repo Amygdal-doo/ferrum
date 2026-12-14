@@ -32,7 +32,7 @@ pub struct InlineModels(pub ModelStore);
 
 impl Global for InlineModels {}
 
-fn model_store(cx: &mut App) -> ModelStore {
+pub(super) fn model_store(cx: &mut App) -> ModelStore {
     if let Some(models) = cx.try_global::<InlineModels>() {
         return models.0.clone();
     }

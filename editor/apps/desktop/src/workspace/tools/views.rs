@@ -41,6 +41,7 @@ impl Workspace {
             ToolKind::Ci => return self.show_ci(window, cx),
             ToolKind::Logs => self.show_logs(window, cx),
             ToolKind::Debug => {}
+            ToolKind::Problems => self.sync_problems_root(cx),
         }
         true
     }

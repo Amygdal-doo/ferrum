@@ -3,16 +3,20 @@
 //! GitLab v4 has no REST call that sets the "requested changes" reviewer
 //! state on every edition, so "Request changes" withdraws the user's approval
 //! (if any) and posts the text as a comment marked as requesting changes.
+//!
+//! A batched review becomes draft notes (one per line comment, plus the
+//! summary) published together with `bulk_publish`, then the verdict.
 
-use crate::api::{Api, encode};
+use crate::api::{Api, encode, parse};
 use crate::client::{
-    Forge, PrList, STATUS_LOOKUPS, check_line_comment, check_new, check_review_body,
+    Forge, PrList, STATUS_LOOKUPS, check_line_comment, check_new, check_review, check_review_body,
 };
 use crate::error::{ForgeError, ForgeResult};
 use crate::model::{
-    Check, CheckState, DiffRefs, DiffSide, MergeMethod, NewLineComment, NewPullRequest, PrCommit,
-    PrDetail, PrFilter, PrState, PullRequest, ReviewDecision, ReviewEvent, ReviewThread,
-    ThreadComment, TimelineItem, TimelineKind, aggregate_checks, sort_by_updated,
+    Check, CheckState, DiffRefs, DiffSide, MergeMethod, NewLineComment, NewPullRequest, NewReview,
+    PAGE_SIZE, PrCommit, PrDetail, PrFilter, PrQuery, PrState, PrStateFilter, PullRequest,
+    ReviewDecision, ReviewEvent, ReviewThread, ThreadComment, TimelineItem, TimelineKind,
+    aggregate_checks, sort_by_updated,
 };
 use crate::remote::ForgeRepo;
 use crate::transport::Method;
@@ -58,6 +62,33 @@ impl GitLab {
         Ok(pr)
     }
 
+    async fn approve(&self, iid: u64) -> ForgeResult<()> {
+        self.api
+            .send_unit(
+                Method::Post,
+                &format!("{}/approve", self.mr(iid)),
+                json!({}),
+            )
+            .await
+    }
+
+    /// Withdraws the user's approval; not approved yet is fine.
+    async fn unapprove(&self, iid: u64) -> ForgeResult<()> {
+        // Not approved yet: GitLab answers 404 / 401; nothing to withdraw.
+        match self
+            .api
+            .send_unit(
+                Method::Post,
+                &format!("{}/unapprove", self.mr(iid)),
+                json!({}),
+            )
+            .await
+        {
+            Ok(()) | Err(ForgeError::NotFound(_) | ForgeError::Unauthorized { .. }) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     async fn note(&self, iid: u64, body: &str) -> ForgeResult<()> {
         self.api
             .send_unit(
@@ -79,12 +110,22 @@ impl Forge for GitLab {
         Ok(self.api.get::<User>("/user").await?.username)
     }
 
-    async fn list(&self, filter: PrFilter) -> ForgeResult<PrList> {
+    async fn list_page(&self, query: &PrQuery) -> ForgeResult<PrList> {
         let viewer = self.viewer().await?;
+        let state = match query.state {
+            PrStateFilter::Open => "opened",
+            PrStateFilter::Closed => "closed",
+            PrStateFilter::Merged => "merged",
+            PrStateFilter::All => "all",
+        };
         let mut path = format!(
-            "{}/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page=50",
+            "{}/merge_requests?state={state}&order_by=updated_at&sort=desc&per_page={PAGE_SIZE}",
             self.project()
         );
+        if query.page > 1 {
+            path.push_str(&format!("&page={}", query.page));
+        }
+        let filter = query.filter;
         match filter {
             PrFilter::All => {}
             PrFilter::Mine => path.push_str(&format!("&author_username={}", encode(&viewer))),
@@ -92,11 +133,15 @@ impl Forge for GitLab {
                 path.push_str(&format!("&reviewer_username={}", encode(&viewer)));
             }
         }
-        let mrs: Vec<Mr> = self.api.get(&path).await?;
+        let response = self.api.request(Method::Get, &path, None).await?;
+        let mrs: Vec<Mr> = parse(&response.body)?;
+        let next_page = response
+            .header("x-next-page")
+            .and_then(|n| n.trim().parse().ok());
         let mut prs: Vec<PullRequest> = mrs
             .into_iter()
             .map(PullRequest::from)
-            .filter(|p| filter.matches(p, &viewer))
+            .filter(|p| filter.matches(p, &viewer) && query.state.matches(p.state))
             .collect();
         sort_by_updated(&mut prs);
         let status_skipped;
@@ -125,6 +170,7 @@ impl Forge for GitLab {
             viewer,
             prs,
             status_skipped,
+            next_page,
         })
     }
 
@@ -246,32 +292,14 @@ impl Forge for GitLab {
         check_review_body(event, body)?;
         match event {
             ReviewEvent::Approve => {
-                self.api
-                    .send_unit(
-                        Method::Post,
-                        &format!("{}/approve", self.mr(iid)),
-                        json!({}),
-                    )
-                    .await?;
+                self.approve(iid).await?;
                 if !body.trim().is_empty() {
                     self.note(iid, body).await?;
                 }
                 Ok(())
             }
             ReviewEvent::RequestChanges => {
-                // Not approved yet: GitLab answers 404 / 401; nothing to withdraw.
-                match self
-                    .api
-                    .send_unit(
-                        Method::Post,
-                        &format!("{}/unapprove", self.mr(iid)),
-                        json!({}),
-                    )
-                    .await
-                {
-                    Ok(()) | Err(ForgeError::NotFound(_) | ForgeError::Unauthorized { .. }) => {}
-                    Err(e) => return Err(e),
-                }
+                self.unapprove(iid).await?;
                 self.note(iid, &format!("**Changes requested**\n\n{body}"))
                     .await
             }
@@ -279,28 +307,47 @@ impl Forge for GitLab {
         }
     }
 
+    async fn submit_review(&self, pr: &PrDetail, review: &NewReview) -> ForgeResult<()> {
+        check_review(review)?;
+        let iid = pr.pr.number;
+        let drafts = format!("{}/draft_notes", self.mr(iid));
+        let mut any = false;
+        for c in &review.comments {
+            let position = position(pr, c)?;
+            self.api
+                .send_unit(
+                    Method::Post,
+                    &drafts,
+                    json!({ "note": c.body, "position": position }),
+                )
+                .await?;
+            any = true;
+        }
+        let summary = match review.event {
+            ReviewEvent::RequestChanges => format!("**Changes requested**\n\n{}", review.body),
+            _ => review.body.clone(),
+        };
+        if !summary.trim().is_empty() {
+            self.api
+                .send_unit(Method::Post, &drafts, json!({ "note": summary }))
+                .await?;
+            any = true;
+        }
+        if any {
+            self.api
+                .send_unit(Method::Post, &format!("{drafts}/bulk_publish"), json!({}))
+                .await?;
+        }
+        match review.event {
+            ReviewEvent::Approve => self.approve(iid).await,
+            ReviewEvent::RequestChanges => self.unapprove(iid).await,
+            ReviewEvent::Comment => Ok(()),
+        }
+    }
+
     async fn line_comment(&self, pr: &PrDetail, comment: &NewLineComment) -> ForgeResult<()> {
         check_line_comment(comment)?;
-        let Some(refs) = &pr.diff_refs else {
-            return Err(ForgeError::Invalid(
-                "GitLab did not report the merge request's diff version; reload it and try again."
-                    .into(),
-            ));
-        };
-        let mut position = json!({
-            "position_type": "text",
-            "base_sha": refs.base_sha,
-            "start_sha": refs.start_sha,
-            "head_sha": refs.head_sha,
-            "old_path": comment.path,
-            "new_path": comment.path,
-        });
-        if let Some(n) = comment.new_line {
-            position["new_line"] = json!(n);
-        }
-        if let Some(o) = comment.old_line {
-            position["old_line"] = json!(o);
-        }
+        let position = position(pr, comment)?;
         self.api
             .send_unit(
                 Method::Post,
@@ -334,6 +381,63 @@ impl Forge for GitLab {
             )
             .await
     }
+}
+
+/// Where a line comment sits in the merge request's current diff version.
+fn position(pr: &PrDetail, c: &NewLineComment) -> ForgeResult<serde_json::Value> {
+    let Some(refs) = &pr.diff_refs else {
+        return Err(ForgeError::Invalid(
+            "GitLab did not report the merge request's diff version; reload it and try again."
+                .into(),
+        ));
+    };
+    let mut position = json!({
+        "position_type": "text",
+        "base_sha": refs.base_sha,
+        "start_sha": refs.start_sha,
+        "head_sha": refs.head_sha,
+        "old_path": c.path,
+        "new_path": c.path,
+    });
+    if let Some(n) = c.new_line {
+        position["new_line"] = json!(n);
+    }
+    if let Some(o) = c.old_line {
+        position["old_line"] = json!(o);
+    }
+    if c.start_anchor().is_some() {
+        position["line_range"] = json!({
+            "start": range_end(&c.path, c.start_old_line, c.start_new_line),
+            "end": range_end(&c.path, c.old_line, c.new_line),
+        });
+    }
+    Ok(position)
+}
+
+/// One end of a multi-line comment's `line_range`. The line code is
+/// `sha1(path)_old_new`; a line on one side only uses its number for both.
+fn range_end(path: &str, old: Option<u64>, new: Option<u64>) -> serde_json::Value {
+    use sha1::{Digest, Sha1};
+    let hash = Sha1::digest(path.as_bytes());
+    let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let (o, n) = (old.or(new).unwrap_or(0), new.or(old).unwrap_or(0));
+    let mut end = json!({ "line_code": format!("{hex}_{o}_{n}") });
+    match (old, new) {
+        (None, Some(n)) => {
+            end["type"] = json!("new");
+            end["new_line"] = json!(n);
+        }
+        (Some(o), None) => {
+            end["type"] = json!("old");
+            end["old_line"] = json!(o);
+        }
+        (Some(o), Some(n)) => {
+            end["old_line"] = json!(o);
+            end["new_line"] = json!(n);
+        }
+        (None, None) => {}
+    }
+    end
 }
 
 fn pipeline_state(status: &str) -> CheckState {

@@ -10,25 +10,36 @@ mod ci;
 mod commands;
 mod debug;
 mod dialogs;
+mod diff;
 mod drop;
 mod edit_preview;
 mod files;
 mod git;
+mod local_history;
 mod logs;
 mod lsp;
 mod lsp_edits;
+mod outline;
 mod overlays;
 mod panes;
+mod project_settings;
 mod quit;
+mod replace;
 mod search;
 mod session;
 mod status_bar;
+mod symbols;
+mod tabs;
 mod tasks;
 mod terminal;
 mod themes;
 mod tools;
 mod top_bar;
+mod tree_move;
+mod vscode_import;
 mod watcher;
+mod workbench;
+mod zen;
 
 use std::path::PathBuf;
 
@@ -109,6 +120,18 @@ pub struct Workspace {
     logs_options: Option<crate::logs::Options>,
     debugger: Entity<crate::debug::Debugger>,
     debug_panel: Entity<crate::debug::DebugPanel>,
+    /// The Problems pane's view (see `workbench.rs`).
+    problems: Entity<crate::problems_panel::ProblemsPanel>,
+    /// The Keyboard Shortcuts editor, while open.
+    keymap_page: Option<Entity<crate::keymap_page::KeymapPage>>,
+    keymap_subscription: Option<Subscription>,
+    /// Zen mode, and what it hid (see `zen.rs`).
+    zen: Option<zen::Zen>,
+    /// Go to Symbol's preview, the workspace symbol search, the Outline.
+    symbol_ui: symbols::SymbolUi,
+    /// Home folder the VS Code import looks in (tests use a temp folder;
+    /// `None` = `$FERRUM_VSCODE_HOME` or the real home).
+    pub(crate) vscode_home: Option<PathBuf>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -116,9 +139,20 @@ impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let find_bar = cx.new(|cx| FindBar::new(window, cx));
         let project_find = cx.new(|cx| ProjectFind::new(window, cx));
+        // Find in files sees unsaved edits of open files.
+        let weak = cx.weak_entity();
+        project_find.update(cx, |pf, _| {
+            pf.set_open_buffers(std::rc::Rc::new(move |cx: &App| {
+                weak.upgrade()
+                    .map(|w| w.read(cx).dirty_buffers(cx))
+                    .unwrap_or_default()
+            }))
+        });
         let project_bar = cx.new(|cx| ProjectBar::new("ferrumeditor", window, cx).inline(true));
         let debugger = cx.new(crate::debug::Debugger::new);
         let debug_panel = cx.new(|cx| crate::debug::DebugPanel::new(debugger.clone(), window, cx));
+        let problems = cx.new(|cx| crate::problems_panel::ProblemsPanel::new(window, cx));
+        let window_handle = window.window_handle();
         let mut subscriptions = vec![
             cx.subscribe_in(&find_bar, window, Self::on_find_bar_event),
             cx.subscribe_in(&project_find, window, Self::on_project_find_event),
@@ -132,10 +166,22 @@ impl Workspace {
                         let project = this.root.clone();
                         store.update(cx, |store, _| store.set_project(project));
                     }
+                } else {
+                    // Auto-save on_window_change / on_focus_change.
+                    for editor in this.all_editors() {
+                        editor.update(cx, |e, cx| e.on_window_deactivated(cx));
+                    }
                 }
             }),
             cx.subscribe_in(&debugger, window, Self::on_debugger_event),
             cx.subscribe_in(&debug_panel, window, Self::on_debug_panel_event),
+            cx.subscribe_in(&problems, window, Self::on_problems_event),
+            // Escape twice leaves Zen mode, whichever view took the Escapes.
+            cx.observe_keystrokes(move |this, event, window, cx| {
+                if window.window_handle() == window_handle {
+                    this.on_keystroke_for_zen(event, window, cx);
+                }
+            }),
             // A project picked in the switcher opens like Open Folder.
             cx.subscribe_in(&project_bar, window, |this, _, event, window, cx| {
                 let ProjectBarEvent::Open(path) = event;
@@ -190,6 +236,12 @@ impl Workspace {
             logs_options: None,
             debugger,
             debug_panel,
+            problems,
+            keymap_page: None,
+            keymap_subscription: None,
+            zen: None,
+            symbol_ui: symbols::SymbolUi::default(),
+            vscode_home: None,
             _subscriptions: subscriptions,
         };
         // Tool pane layouts of every project (also when not restoring).
@@ -208,6 +260,17 @@ impl Workspace {
             this.notice = None
         }));
         cx.notify();
+    }
+
+    /// The editors the import dialog offers, while it is open.
+    #[cfg(test)]
+    pub fn import_dialog_sources(&self) -> Option<Vec<&'static str>> {
+        match &self.dialog {
+            Some(Dialog::ImportVsCode { sources, .. }) => {
+                Some(sources.iter().map(|s| s.app).collect())
+            }
+            _ => None,
+        }
     }
 
     pub fn info(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -297,6 +360,9 @@ impl Workspace {
 
     /// Escape with nothing else to do: close the find bar / panel.
     fn dismiss_transient(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dismiss_import_dialog(window, cx) {
+            return;
+        }
         if self.find_visible {
             self.hide_find_bar(window, cx);
         } else if self.project_find_visible {
@@ -394,20 +460,39 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_window_title(window, cx);
         self.sync_chat_visibility(cx);
+        self.follow_outline(cx);
         let colors = cx.theme().colors().clone();
         if !cx.has_active_drag() {
             self.tools.dragging = false;
         }
+        let zen = self.zen.is_some();
+        if zen {
+            self.sync_zen_editors(cx);
+        }
         let sidebar = self.render_sidebar_column(window, cx);
         // With one pane its tabs sit in the editor card's header.
         let header_tabs = match self.layout {
-            PaneNode::Leaf(id) => self.pane_index(id).map(|index| self.pane_tabs(index, cx)),
+            PaneNode::Leaf(id) => self.pane_index(id).map(|index| {
+                let tabs = self.pane_tabs(index, cx);
+                self.tab_strip(index, tabs, cx)
+            }),
             PaneNode::Split { .. } => None,
         };
-        let header = self.render_editor_header(header_tabs, window, cx);
+        // Zen mode: an empty title row (window controls, dragging) instead
+        // of the tabs.
+        let header = if zen {
+            ferrum_ui::title_row("zen-title", true, window).into_any_element()
+        } else {
+            self.render_editor_header(header_tabs, window, cx)
+        };
         let content = self
             .render_layout(&self.layout.clone(), cx)
             .into_any_element();
+        let content = if zen {
+            self.zen_center(content, cx)
+        } else {
+            content
+        };
         let bottom = self.render_dock(Dock::Bottom, window, cx);
         let bottom_height = px(self.tools.layout.dock_size(Dock::Bottom));
         // The editor area is a card like the tool panes around it, lighter
@@ -464,6 +549,14 @@ impl Render for Workspace {
             .track_focus(&self.focus_handle)
             .key_context("FerrumWorkspace")
             .on_action(cx.listener(Self::on_run_command))
+            .on_action(
+                cx.listener(|this, _: &ferrum_ui::menu::Cancel, window, cx| {
+                    // Only the import dialog's Escape; everyone else's goes on.
+                    if !this.dismiss_import_dialog(window, cx) {
+                        cx.propagate();
+                    }
+                }),
+            )
             .on_modifiers_changed(cx.listener(
                 |this, event: &gpui::ModifiersChangedEvent, window, cx| {
                     if this.double_shift.modifiers_changed(&event.modifiers) {
@@ -522,7 +615,8 @@ impl Render for Workspace {
                             }),
                     ),
             )
-            .child(self.render_status_bar(cx))
+            .when(!zen, |this| this.child(self.render_status_bar(cx)))
+            .when(zen, |this| this.child(div().h(ferrum_ui::PANE_GAP)))
             .children(drop_zones)
             .when_some(self.picker.clone(), |this, picker| {
                 this.child(
@@ -546,6 +640,7 @@ impl Render for Workspace {
                         ),
                 )
             })
+            .when_some(self.render_keymap_page(cx), |this, page| this.child(page))
             .when_some(self.search.as_ref(), |this, search| {
                 this.child(ferrum_ui::search::search_overlay(search))
             })
@@ -598,6 +693,10 @@ impl Workspace {
 
     pub fn picker_open(&self) -> bool {
         self.picker.is_some()
+    }
+
+    pub fn picker(&self) -> Option<Entity<Picker>> {
+        self.picker.clone()
     }
 
     pub fn debugger(&self) -> &Entity<crate::debug::Debugger> {

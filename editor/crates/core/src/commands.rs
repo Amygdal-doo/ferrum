@@ -60,6 +60,12 @@ pub fn title_for(name: &str) -> String {
                 if w == "vscode" {
                     return "VS Code".to_string();
                 }
+                if w == "ai" {
+                    return "AI".to_string();
+                }
+                if w == "from" {
+                    return w.to_string();
+                }
                 let mut chars = w.chars();
                 chars
                     .next()
@@ -88,9 +94,14 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     // file is ⌥⌘,.
     ("application:open-settings", W, &["cmd-,"]),
     ("application:open-config", W, &["cmd-alt-,"]),
-    ("application:open-keymap", W, &[]),
+    ("application:open-keymap", W, &["cmd-k cmd-s"]),
     ("application:open-snippets", W, &[]),
     ("application:open-theme", W, &[]),
+    // .ferrum/editor.toml of the open project (created when missing)
+    ("application:open-project-config", W, &[]),
+    // Settings, key bindings, snippets and theme from VS Code / Cursor /
+    // VSCodium / Windsurf
+    ("application:import-from-vscode", W, &[]),
     ("application:about", W, &[]),
     ("application:quit", W, &["cmd-q"]),
     ("core:save", W, &["cmd-s"]),
@@ -107,6 +118,9 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("pane:close", W, &["cmd-k cmd-w"]),
     ("pane:focus-next", W, &["cmd-k cmd-right"]),
     ("pane:focus-previous", W, &["cmd-k cmd-left"]),
+    ("pane:toggle-pin-tab", W, &["cmd-k shift-enter"]),
+    // The menu of every tab in the pane (also the ⌄ after the tabs).
+    ("pane:show-tab-list", W, &[]),
     // Panels and pickers
     ("tree-view:toggle", W, &["cmd-\\"]),
     ("tree-view:reveal-active-file", W, &["cmd-shift-\\"]),
@@ -122,7 +136,13 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("tree-view:collapse", T, &["left"]),
     ("tree-view:open-selected", T, &["enter", "space"]),
     ("tree-view:reveal-in-finder", T, &[]),
-    ("fuzzy-finder:toggle-file-finder", W, &["cmd-p", "cmd-t"]),
+    ("fuzzy-finder:toggle-file-finder", W, &["cmd-p"]),
+    // Symbols: ⌘R as in Atom / Sublime (⇧⌘O, VS Code's, opens a folder
+    // here), ⌘T as in VS Code.
+    ("symbols:go-to-symbol-in-file", W, &["cmd-r"]),
+    ("symbols:go-to-symbol-in-workspace", W, &["cmd-t"]),
+    ("outline:toggle", W, &[]),
+    ("breadcrumbs:toggle", W, &[]),
     ("command-palette:toggle", W, &["cmd-shift-p"]),
     ("go-to-line:toggle", W, &["ctrl-g"]),
     ("find-and-replace:show", W, &["cmd-f"]),
@@ -135,7 +155,9 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("search-everywhere:toggle", W, &[]),
     // The bottom panel find in files used before the modal (references too).
     ("find-in-files:show-panel", W, &[]),
-    ("markdown-preview:toggle", W, &["cmd-shift-m"]),
+    // The panel with its replace field focused.
+    ("find-in-files:replace", W, &["cmd-shift-h"]),
+    ("markdown-preview:toggle", W, &["cmd-shift-v"]),
     // Tool panes inside the window (Git, Agent, Term, CI, Logs, Debug)
     ("git:toggle-view", W, &["cmd-alt-g"]),
     ("git:show-panel", W, &["ctrl-shift-g"]),
@@ -201,6 +223,13 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:toggle-line-numbers", W, &[]),
     ("editor:toggle-indent-guides", W, &[]),
     ("editor:toggle-minimap", W, &[]),
+    // Workbench views: the Problems pane, Zen mode, the keymap file
+    // (application:open-keymap opens the Keyboard Shortcuts editor).
+    ("problems:toggle-panel", W, &["cmd-shift-m"]),
+    ("zen-mode:toggle", W, &["cmd-k z"]),
+    ("application:open-keymap-file", W, &[]),
+    ("editor:toggle-sticky-scroll", W, &[]),
+    ("editor:toggle-inlay-hints", W, &[]),
     // Editing
     ("editor:undo", E, &["cmd-z"]),
     ("editor:redo", E, &["cmd-shift-z", "cmd-y"]),
@@ -250,6 +279,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:find-references", E, &["shift-f12"]),
     ("editor:show-code-actions", E, &["cmd-."]),
     ("editor:format-document", E, &["shift-alt-f"]),
+    ("editor:format-selection", E, &["cmd-k cmd-f"]),
     ("editor:show-signature-help", E, &["cmd-shift-space"]),
     ("editor:show-hover", E, &["cmd-k cmd-i"]),
     // Agent edit: prompt, then the answer to accept (⌘Enter) or reject
@@ -258,6 +288,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:inline-edit", E, &[]),
     ("editor:accept-inline-edit", E, &[]),
     ("editor:reject-inline-edit", E, &[]),
+    // AI Tab completions: ghost text at the caret. Tab accepts it, ⌘→
+    // its next word, Escape dismisses (see the editor's `ghost`).
+    ("editor:toggle-ai-completions", W, &[]),
+    ("editor:next-ai-suggestion", E, &["alt-]"]),
+    ("editor:previous-ai-suggestion", E, &["alt-["]),
     ("editor:go-to-next-problem", E, &["f8"]),
     ("editor:go-to-previous-problem", E, &["shift-f8"]),
     // Motions
@@ -309,6 +344,19 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:page-down", E, &["pagedown"]),
     ("editor:select-page-up", E, &["shift-pageup"]),
     ("editor:select-page-down", E, &["shift-pagedown"]),
+    // Local history (a snapshot of every save)
+    ("local-history:show", W, &[]),
+    ("local-history:restore", W, &[]),
+    // Git in the editor: changes against HEAD (gutter hunks), inline
+    // blame, side-by-side diffs
+    ("editor:go-to-next-change", E, &["alt-f5"]),
+    ("editor:go-to-previous-change", E, &["shift-alt-f5"]),
+    ("editor:show-hunk", E, &[]),
+    ("editor:revert-hunk", E, &[]),
+    ("editor:stage-hunk", E, &[]),
+    ("git:compare-with-head", W, &[]),
+    ("git:compare-with", W, &[]),
+    ("git:compare-selected-files", W, &[]),
     // Agent context: the project's documentation for @docs:<name>
     ("agents:manage-docs", W, &[]),
 ];
@@ -371,6 +419,14 @@ mod tests {
         assert_eq!(
             title_for("theme:import-vscode-theme"),
             "Theme: Import VS Code Theme"
+        );
+        assert_eq!(
+            title_for("editor:toggle-ai-completions"),
+            "Editor: Toggle AI Completions"
+        );
+        assert_eq!(
+            title_for("application:import-from-vscode"),
+            "Application: Import from VS Code"
         );
     }
 
