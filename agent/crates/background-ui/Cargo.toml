@@ -1,0 +1,25 @@
+[package]
+name = "ferrumagent-background-ui"
+description = "The background agents dashboard (GPUI): tasks grouped by status, a task's live log, permission prompts and branch diff, the launch dialog, and Stop / Resume / Retry / Apply / Create PR / Discard."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+ferrum-ui.workspace = true
+ferrumagent-background.workspace = true
+ferrumagent-core.workspace = true
+ferrumagent-ui.workspace = true
+futures.workspace = true
+gpui.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

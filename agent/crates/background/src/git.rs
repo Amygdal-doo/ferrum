@@ -99,6 +99,41 @@ pub fn base_of(path: &Path) -> Result<Base, String> {
     })
 }
 
+/// Like [`base_of`], starting from `branch` (a branch or any commit-ish)
+/// instead of HEAD when one is given.
+pub fn base_on(path: &Path, branch: Option<&str>) -> Result<Base, String> {
+    let base = base_of(path)?;
+    let Some(branch) = branch.map(str::trim).filter(|b| !b.is_empty()) else {
+        return Ok(base);
+    };
+    let sha = git(
+        &base.root,
+        &["rev-parse", "--verify", &format!("{branch}^{{commit}}")],
+    )
+    .map_err(|_| format!("There is no branch or commit named {branch}."))?
+    .trim()
+    .to_string();
+    Ok(Base {
+        ref_name: branch.trim_start_matches("refs/heads/").to_string(),
+        sha,
+        ..base
+    })
+}
+
+/// The repository's local branches, by name.
+pub fn branches(path: &Path) -> Result<Vec<String>, String> {
+    let out = git(
+        path,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+    )?;
+    Ok(out
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(String::from)
+        .collect())
+}
+
 /// Creates `worktree` on a new `branch` at `base`; returns its canonical
 /// path.
 pub fn add_worktree(

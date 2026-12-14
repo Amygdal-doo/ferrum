@@ -79,6 +79,9 @@ pub struct LaunchRequest {
     pub title: Option<String>,
     /// Default: the user's default agent.
     pub agent: Option<AgentChoice>,
+    /// The branch (or commit) to start from and apply back to. Default:
+    /// the checked-out branch.
+    pub base: Option<String>,
 }
 
 #[derive(Default)]
@@ -86,6 +89,8 @@ pub(crate) struct State {
     pub tasks: Vec<BackgroundTask>,
     pub queue: VecDeque<String>,
     pub running: HashMap<String, Arc<RunHandle>>,
+    /// Messages to send instead of the resume prompt, by task.
+    pub follow_ups: HashMap<String, String>,
 }
 
 pub(crate) struct Inner {
@@ -246,6 +251,7 @@ impl Scheduler {
                 tasks,
                 queue,
                 running: HashMap::new(),
+                follow_ups: HashMap::new(),
             }),
             subscribers: Mutex::new(Vec::new()),
             runtime: ferrumagent_core::runtime::handle(),
@@ -291,7 +297,7 @@ impl Scheduler {
         if request.prompt.trim().is_empty() {
             return Err("Describe the task first.".into());
         }
-        let base = crate::git::base_of(&request.repo)?;
+        let base = crate::git::base_on(&request.repo, request.base.as_deref())?;
         let config = RepoAgentsConfig::load(&base.root)?;
         let id = crate::model::new_id();
         let title = request
@@ -377,6 +383,37 @@ impl Scheduler {
             return Err(format!("A {} task cannot be resumed.", task.status.label()));
         }
         self.inner.enqueue(id)
+    }
+
+    /// Continues a finished (Done), stopped, interrupted or failed task in
+    /// its worktree and thread with a new message from the user — after
+    /// they denied a permission, say. Its work is committed again when the
+    /// turn ends.
+    pub fn follow_up(&self, id: &str, prompt: &str) -> Result<(), String> {
+        let prompt = prompt.trim();
+        if prompt.is_empty() {
+            return Err("Write the follow-up first.".into());
+        }
+        let task = self.task(id).ok_or("No such task.")?;
+        if !(task.status.can_resume() || task.status == TaskStatus::Done) {
+            return Err(format!(
+                "A {} task cannot take a follow-up.",
+                task.status.label()
+            ));
+        }
+        self.inner
+            .state()
+            .follow_ups
+            .insert(id.to_string(), prompt.to_string());
+        self.inner.log(
+            id,
+            LogKind::Notice {
+                message: format!("Follow-up: {prompt}"),
+            },
+        );
+        self.inner.enqueue(id).inspect_err(|_| {
+            self.inner.state().follow_ups.remove(id);
+        })
     }
 
     /// Starts a task over: a fresh worktree and branch from its base

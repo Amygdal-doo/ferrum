@@ -22,6 +22,8 @@ pub enum Page {
     Usage,
     /// The same task for several agents in git worktrees.
     Parallel,
+    /// Background agents, each in its own worktree and branch.
+    Agents,
 }
 
 impl Page {
@@ -38,6 +40,7 @@ impl Page {
             Page::Extensions => "Extensions",
             Page::Usage => "Usage",
             Page::Parallel => "Parallel",
+            Page::Agents => "Agents",
         }
     }
 }

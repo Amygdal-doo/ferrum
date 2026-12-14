@@ -65,6 +65,7 @@ impl Workspace {
         self.sync_project_bar(cx);
         self.sync_ci_project(cx);
         self.sync_logs_project(cx);
+        self.sync_background_agents_project(cx);
         self.tools_follow_root(old, window, cx);
         self.load_project_settings(cx);
         self.start_watcher(window, cx);

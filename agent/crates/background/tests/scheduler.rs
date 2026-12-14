@@ -393,3 +393,78 @@ fn launching_needs_a_prompt_and_a_repository() {
     assert!(err.contains("not in a git repository"), "{err}");
     assert!(h.scheduler.tasks().is_empty());
 }
+
+#[test]
+fn a_follow_up_continues_a_done_task_in_its_thread() {
+    let h = Harness::new(3, None);
+    h.mock.push_text("first pass");
+    let task = h.launch("Write the docs");
+    let done = h.wait(&task.id, TaskStatus::Done);
+    assert!(
+        h.scheduler.follow_up(&task.id, "  ").is_err(),
+        "empty follow-up"
+    );
+
+    h.mock.push_tool(
+        "t1",
+        "write_file",
+        json!({"path": "docs.md", "content": "# Docs\n"}),
+    );
+    h.mock.push_text("added them");
+    h.scheduler
+        .follow_up(&task.id, "Also add docs.md")
+        .expect("follow up");
+    let again = h.wait_for("the second run", || {
+        let t = h.task(&task.id);
+        (t.status == TaskStatus::Done && t.attempts == 2).then_some(t)
+    });
+    assert_eq!(again.thread_id, done.thread_id, "same thread");
+    assert!(again.worktree.join("docs.md").exists());
+    let requests = h.mock.requests();
+    let last = requests.last().expect("a request");
+    let texts = format!("{:?}", last.messages);
+    assert!(texts.contains("Also add docs.md"), "{texts}");
+    assert!(!texts.contains("Continue the task"), "{texts}");
+    let log = h.scheduler.log(&task.id);
+    assert!(log.iter().any(|e| matches!(&e.kind,
+        LogKind::Notice { message } if message == "Follow-up: Also add docs.md")));
+
+    // Discarded tasks are finished for good.
+    h.scheduler.discard(&task.id).expect("discard");
+    assert!(h.scheduler.follow_up(&task.id, "more").is_err());
+}
+
+#[test]
+fn a_task_can_start_from_another_branch() {
+    let h = Harness::new(3, None);
+    run(&h.root, &["branch", "develop"]);
+    run(&h.root, &["commit", "-q", "--allow-empty", "-m", "on main"]);
+    let develop = run(&h.root, &["rev-parse", "develop"]).trim().to_string();
+    assert_eq!(
+        ferrumagent_background::git::branches(&h.root).expect("branches"),
+        ["develop", "main"]
+    );
+    h.mock.push_text("ok");
+    let task = h
+        .scheduler
+        .launch(ferrumagent_background::LaunchRequest {
+            repo: h.root.clone(),
+            prompt: "On develop".into(),
+            base: Some("develop".into()),
+            ..Default::default()
+        })
+        .expect("launch");
+    assert_eq!(task.base_ref, "develop");
+    assert_eq!(task.base_sha, develop);
+    h.wait(&task.id, TaskStatus::Done);
+    let err = h
+        .scheduler
+        .launch(ferrumagent_background::LaunchRequest {
+            repo: h.root.clone(),
+            prompt: "x".into(),
+            base: Some("nope".into()),
+            ..Default::default()
+        })
+        .expect_err("no such branch");
+    assert!(err.contains("no branch or commit named nope"), "{err}");
+}

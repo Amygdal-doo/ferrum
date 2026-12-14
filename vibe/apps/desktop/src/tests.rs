@@ -353,6 +353,7 @@ fn pages_replace_the_chat_and_back_returns(cx: &mut TestAppContext) {
         Page::Extensions,
         Page::Usage,
         Page::Parallel,
+        Page::Agents,
     ] {
         update(&app, cx, |a, w, cx| a.show_page(page, w, cx));
         // Debug selectors are `&'static str`: one leaked string per page.
@@ -360,12 +361,16 @@ fn pages_replace_the_chat_and_back_returns(cx: &mut TestAppContext) {
         assert!(cx.debug_bounds(key).is_some(), "{page:?}");
         assert_eq!(read(&app, cx, |a| a.page()), page);
     }
+    // The Agents page holds the background agents dashboard on the project.
+    let agents = read(&app, cx, |a| a.background_agents.clone()).expect("dashboard");
+    let project = agents.read_with(cx, |d, _| d.project().map(|p| p.to_path_buf()));
+    assert_eq!(project, Some(fx.path("a")));
     // ⌘[ walks back through the pages to the chat; ⌘] forward again.
     update(&app, cx, |a, w, cx| w.focus(a.focus_handle(), cx));
     cx.simulate_keystrokes("cmd-[");
     draw(cx);
-    assert_eq!(read(&app, cx, |a| a.page()), Page::Usage);
-    for _ in 0..8 {
+    assert_eq!(read(&app, cx, |a| a.page()), Page::Parallel);
+    for _ in 0..9 {
         update(&app, cx, |a, w, cx| a.go_back(w, cx));
     }
     assert_eq!(read(&app, cx, |a| a.page()), Page::Chat);

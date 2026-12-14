@@ -398,6 +398,9 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("notebook:restart-and-run-all", W, &[]),
     ("notebook:clear-outputs", W, &[]),
     ("notebook:select-kernel", W, &[]),
+    // Background agents: tasks in their own worktrees and branches
+    ("agents:background-new", W, &[]),
+    ("agents:background-dashboard", W, &[]),
     // Profiles: named sets of config, keymap, snippets and theme
     ("profiles:switch", W, &[]),
     ("profiles:new-empty", W, &[]),

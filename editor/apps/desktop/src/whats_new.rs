@@ -117,6 +117,10 @@ pub const RELEASES: &[Release] = &[
                 "More context for the agent",
                 "In the Agent pane @#name attaches a function or type's definition, and @docs:name a documentation page you list with Agents: Manage Docs. ⌘. on a problem offers Fix with Agent and Add to Chat. An opt-in web_search tool asks before it searches.",
             ),
+            Highlight::new(
+                "Background agents",
+                "Agents: Background New hands a task to an agent that works in its own git worktree and branch while you keep editing. The Background Agents pane lists them by status with their log, permission prompts and diff; merge, squash or cherry-pick the result, or open a pull request.",
+            ),
         ],
         fixed: &[],
     },

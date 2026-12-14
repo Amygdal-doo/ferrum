@@ -268,6 +268,8 @@ pub(super) fn builtin_registry() -> CommandRegistry {
             w.run_notebook_command(name, window, cx)
         });
     }
+    // Background agents (see `background_agents.rs`)
+    super::background_agents::register(&mut r);
     // Profiles (switch, new, rename, delete, export, import)
     for name in [
         "profiles:switch",
