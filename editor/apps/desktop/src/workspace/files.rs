@@ -61,18 +61,21 @@ impl Workspace {
         self.set_roots(vec![super::Root::new(root)], window, cx);
     }
 
-    /// The language servers serve the window's folders.
+    /// The language servers serve the window's folders (see
+    /// `LspStore::set_window_projects`).
     pub(super) fn sync_lsp_projects(&self, cx: &mut Context<Self>) {
         if let Some(store) = crate::lsp_store::LspStore::global(cx) {
-            let project = self.root.clone();
-            store.update(cx, |store, _| store.set_project(project));
+            let id = cx.entity_id();
+            let roots = self.root_paths();
+            store.update(cx, |store, cx| store.set_window_projects(id, roots, cx));
         }
     }
 
     /// Find in files searches the window's folders.
     pub(super) fn sync_project_find_roots(&self, cx: &mut Context<Self>) {
-        let root = self.root.clone();
-        self.project_find.update(cx, |pf, cx| pf.set_root(root, cx));
+        let roots = self.roots().to_vec();
+        self.project_find
+            .update(cx, |pf, cx| pf.set_roots(roots, cx));
     }
 
     /// Shows the root in the project bar, which also records it as the

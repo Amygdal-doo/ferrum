@@ -185,6 +185,16 @@ impl Picker {
             .collect()
     }
 
+    /// (label, detail) of the listed items.
+    #[cfg(test)]
+    pub fn labels_and_details(&self) -> Vec<(String, String)> {
+        self.matches
+            .iter()
+            .filter_map(|(index, _)| self.items.get(*index))
+            .map(|item| (item.label.to_string(), item.detail.to_string()))
+            .collect()
+    }
+
     #[cfg(test)]
     pub fn selected_label(&self) -> Option<String> {
         self.matches

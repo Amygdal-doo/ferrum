@@ -108,7 +108,8 @@ impl Workspace {
             for editor in self.all_editors() {
                 editor.update(cx, |e, cx| e.load_git_base(cx));
             }
-            // The roots' headers show their branches.
+            // The roots' headers and the status bar show branches.
+            self.refresh_active_branch();
             if self.roots.len() > 1
                 && let Some(tree) = self.tree.clone()
             {

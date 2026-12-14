@@ -10,6 +10,10 @@ pub const RELEASES: &[Release] = &[
         date: "Dec 14",
         highlights: &[
             Highlight::new(
+                "Multi-root workspaces",
+                "Open several folders in one window: File › Add Folder to Workspace… adds one, the tree shows each under a header with its git branch, and quick open, find in files, tasks, git and language servers work across them all. Save Workspace As… keeps them in a .ferrum-workspace file; VS Code's .code-workspace files open too, from File › Open Workspace… or the command line.",
+            ),
+            Highlight::new(
                 "Profiles",
                 "Keep separate settings, key bindings, snippets and theme overrides for work, teaching or streaming. Profiles: Switch… changes them in every window and the status bar names the active one; make profiles empty or from the current one, export and import them as .ferrum-profile files, or bring your VS Code profiles over.",
             ),

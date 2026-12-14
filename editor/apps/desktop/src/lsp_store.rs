@@ -2,6 +2,14 @@
 //! entity. Editors ask it for a server when they open a file; it finds the
 //! program (on the login shell's PATH), starts one server per language and
 //! project folder, and keeps the diagnostics each server publishes.
+//!
+//! The project folders are every window's roots, counted across windows.
+//! A root that appears is sent to the servers that follow workspace folder
+//! changes (`workspace/didChangeWorkspaceFolders`); a server that doesn't
+//! gets a sibling of its own for the new root when one of its files opens
+//! (servers are keyed by language server and root). A root no window has
+//! any more is taken from its servers, and a server left without roots is
+//! stopped.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -13,7 +21,7 @@ use ferrumeditor_core::lsp::types::parse_publish_diagnostics;
 use ferrumeditor_core::lsp::{Client, Diagnostic, Launch, PositionEncoding, ServerEvent, Severity};
 use futures::future::Shared;
 use futures::{FutureExt, StreamExt};
-use gpui::{App, Context, Entity, EventEmitter, Global, Task};
+use gpui::{App, Context, Entity, EntityId, EventEmitter, Global, Task};
 use serde_json::Value;
 
 use crate::settings::Settings;
@@ -53,7 +61,9 @@ pub enum ServerState {
 struct Server {
     id: u64,
     def: &'static ServerDef,
-    root: PathBuf,
+    /// The folders it serves, the first its root (more only when it
+    /// follows workspace folder changes).
+    roots: Vec<PathBuf>,
     client: Client,
     state: ServerState,
     /// Work-done progress by token: (title, "title — message 42%").
@@ -94,7 +104,8 @@ pub enum ServerStatus {
 }
 
 pub struct LspStore {
-    project: Option<PathBuf>,
+    /// Each window's root folders, the window set most recently first.
+    windows: Vec<(EntityId, Vec<PathBuf>)>,
     servers: Vec<Server>,
     next_id: u64,
     /// Servers whose program was not found, by server id.
@@ -153,7 +164,7 @@ impl LspStore {
             install_tried: std::collections::HashSet::new(),
             install_failed: HashMap::new(),
             install_tasks: Vec::new(),
-            project: None,
+            windows: Vec::new(),
             servers: Vec::new(),
             next_id: 1,
             missing: HashMap::new(),
@@ -174,8 +185,101 @@ impl LspStore {
         self.path_env.clone()
     }
 
-    pub fn set_project(&mut self, root: Option<PathBuf>) {
-        self.project = root;
+    /// The open project folders: every window's roots, without repeats,
+    /// the most recently set window's first.
+    pub fn projects(&self) -> Vec<PathBuf> {
+        let mut projects: Vec<PathBuf> = Vec::new();
+        for (_, roots) in &self.windows {
+            for root in roots {
+                if !projects.contains(root) {
+                    projects.push(root.clone());
+                }
+            }
+        }
+        projects
+    }
+
+    /// The root folders of `window` (none when it closes). Roots no window
+    /// had before are sent to the servers that follow folder changes;
+    /// roots no window has any more leave their servers.
+    pub fn set_window_projects(
+        &mut self,
+        window: EntityId,
+        roots: Vec<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.projects();
+        self.windows.retain(|(id, _)| *id != window);
+        if !roots.is_empty() {
+            self.windows.insert(0, (window, roots));
+        }
+        let after = self.projects();
+        let added: Vec<PathBuf> = after
+            .iter()
+            .filter(|r| !before.contains(r))
+            .cloned()
+            .collect();
+        let removed: Vec<PathBuf> = before
+            .iter()
+            .filter(|r| !after.contains(r))
+            .cloned()
+            .collect();
+        if !added.is_empty() && !before.is_empty() {
+            self.add_folders(&added, &before);
+        }
+        if !removed.is_empty() {
+            self.remove_folders(&removed, cx);
+        }
+    }
+
+    /// Ready servers of project folders that follow folder changes serve
+    /// `added` too (one server per language server).
+    fn add_folders(&mut self, added: &[PathBuf], projects: &[PathBuf]) {
+        let mut done: Vec<&'static str> = Vec::new();
+        for server in &mut self.servers {
+            if done.contains(&server.def.id) || !follows_folders(server, projects) {
+                continue;
+            }
+            if server.client.did_change_workspace_folders(added, &[]) {
+                server.roots.extend(added.iter().cloned());
+                done.push(server.def.id);
+            }
+        }
+    }
+
+    /// Takes `removed` from the servers serving it; a server left without
+    /// roots is stopped (dropped once its editors let go).
+    fn remove_folders(&mut self, removed: &[PathBuf], cx: &mut Context<Self>) {
+        let before = self.servers.len();
+        self.servers.retain_mut(|server| {
+            let gone: Vec<PathBuf> = server
+                .roots
+                .iter()
+                .filter(|r| removed.contains(r))
+                .cloned()
+                .collect();
+            if gone.is_empty() {
+                return true;
+            }
+            if gone.len() == server.roots.len() {
+                return false;
+            }
+            server.client.did_change_workspace_folders(&[], &gone);
+            server.roots.retain(|r| !gone.contains(r));
+            true
+        });
+        if self.servers.len() != before {
+            cx.emit(LspEvent::Status);
+        }
+    }
+
+    /// The servers' roots and whether each is ready (tests).
+    #[cfg(test)]
+    pub fn server_roots(&self) -> Vec<(Vec<PathBuf>, bool)> {
+        self.servers
+            .iter()
+            .map(|s| (s.roots.clone(), s.state == ServerState::Ready))
+            .collect()
     }
 
     /// Finds or starts the server for `path`. Resolves to `None` when the
@@ -206,14 +310,27 @@ impl LspStore {
         cx: &mut Context<Self>,
     ) -> Option<Attachment> {
         let live = |s: &&Server| s.def.id == def.id && !matches!(s.state, ServerState::Stopped(_));
-        let in_project = self.project.as_deref().is_some_and(|p| path.starts_with(p));
-        // A file outside the project (a dependency opened by go to
+        let projects = self.projects();
+        let in_project = projects.iter().any(|p| path.starts_with(p));
+        let root = servers::root_for_projects(def, path, &projects);
+        // The server of the file's folder; else one holding the file; and a
+        // file outside the projects (a dependency opened by go to
         // definition) reuses any server of its language.
         let existing = self
             .servers
             .iter()
             .filter(live)
-            .find(|s| path.starts_with(&s.root))
+            .find(|s| s.roots.contains(&root))
+            .or_else(|| {
+                (!projects.contains(&root))
+                    .then(|| {
+                        self.servers
+                            .iter()
+                            .filter(live)
+                            .find(|s| s.roots.iter().any(|r| path.starts_with(r)))
+                    })
+                    .flatten()
+            })
             .or_else(|| {
                 (!in_project)
                     .then(|| self.servers.iter().find(live))
@@ -225,8 +342,22 @@ impl LspStore {
                 client: server.client.clone(),
             });
         }
+        // A project folder new to a server that follows folder changes.
+        if projects.contains(&root)
+            && let Some(server) = self.servers.iter_mut().find(|s| {
+                s.def.id == def.id && s.state == ServerState::Ready && follows_folders(s, &projects)
+            })
+            && server
+                .client
+                .did_change_workspace_folders(std::slice::from_ref(&root), &[])
+        {
+            server.roots.push(root);
+            return Some(Attachment {
+                server_id: server.id,
+                client: server.client.clone(),
+            });
+        }
         let config = cx.global::<Settings>().config_for(Some(path)).lsp.clone();
-        let root = servers::root_for(def, path, self.project.as_deref());
         let managed = match &self.servers_dir {
             Some(dir) => ferrumeditor_core::lsp::install::with_managed(path_env, dir),
             None => path_env.to_string(),
@@ -284,7 +415,7 @@ impl LspStore {
         self.servers.push(Server {
             id,
             def,
-            root,
+            roots: vec![root],
             client: client.clone(),
             state,
             progress: BTreeMap::new(),
@@ -374,7 +505,7 @@ impl LspStore {
         let trusted = ferrumeditor_core::trust::allowed(
             settings.config.workspace_trust,
             settings.files.as_ref().map(|f| f.trusted.as_path()),
-            self.project.as_deref(),
+            self.projects().first().map(PathBuf::as_path),
         );
         if !trusted && !self.install_failed.contains_key(def.id) {
             self.install_failed.insert(
@@ -631,7 +762,11 @@ impl LspStore {
         self.servers
             .iter()
             .filter(|s| s.state == ServerState::Ready)
-            .filter(|s| s.root.starts_with(project) || project.starts_with(&s.root))
+            .filter(|s| {
+                s.roots
+                    .iter()
+                    .any(|root| root.starts_with(project) || project.starts_with(root))
+            })
             .filter(|s| {
                 s.client.capabilities().is_some_and(|c| {
                     ferrumeditor_core::lsp::features::has_capability(&c, "workspaceSymbolProvider")
@@ -692,6 +827,14 @@ impl LspStore {
 }
 
 /// Applies a `$/progress` notification; true if the text changed.
+/// Whether `server` serves project folders only and follows folder
+/// changes (once ready: its capabilities say so).
+fn follows_folders(server: &Server, projects: &[PathBuf]) -> bool {
+    server.state == ServerState::Ready
+        && server.client.folder_support().change_notifications
+        && server.roots.iter().all(|r| projects.contains(r))
+}
+
 fn update_progress(progress: &mut BTreeMap<String, (String, String)>, params: &Value) -> bool {
     let token = match &params["token"] {
         Value::String(s) => s.clone(),

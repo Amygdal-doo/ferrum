@@ -1,7 +1,8 @@
 //! The status bar: file path, cursor position, selection,
 //! language, indentation, line endings, encoding, problem counts, the
 //! active profile (unless Default), the language server's state, the AI completions switch, and the terminal
-//! toggle in the bottom-right corner.
+//! toggle in the bottom-right corner. With several root folders the path
+//! starts with its root's label and the active file's git branch shows.
 
 use ferrum_ui::prelude::*;
 
@@ -13,14 +14,9 @@ impl Workspace {
         let mut right = h_flex().gap_3().flex_none();
         if let Some(editor) = self.active_editor() {
             let e = editor.read(cx);
-            let path = match (&e.path, &self.root) {
-                (Some(path), Some(root)) => path
-                    .strip_prefix(root)
-                    .unwrap_or(path)
-                    .to_string_lossy()
-                    .to_string(),
-                (Some(path), None) => path.to_string_lossy().to_string(),
-                (None, _) => "untitled".into(),
+            let path = match &e.path {
+                Some(path) => self.display_path(path),
+                None => "untitled".into(),
             };
             left = left.child(
                 Label::new(path)
@@ -73,7 +69,30 @@ impl Workspace {
                 right = right.child(Label::new(item).size(LabelSize::Small));
             }
         }
-        // The project folder and git branch are in the project bar above.
+        // The project folder and git branch are in the project bar above;
+        // with several roots, the active file's branch is here.
+        if let Some(branch) = self
+            .active_repo
+            .branch
+            .clone()
+            .filter(|_| self.roots.len() > 1)
+        {
+            left = left.child(
+                h_flex()
+                    .debug_selector(|| "status-branch".into())
+                    .gap_1()
+                    .child(
+                        Icon::new(IconName::GitBranch)
+                            .size(IconSize::XSmall)
+                            .color(Color::Muted),
+                    )
+                    .child(
+                        Label::new(branch)
+                            .size(LabelSize::Small)
+                            .color(Color::Muted),
+                    ),
+            );
+        }
         left = left.children(self.render_debug_status(cx));
         if let Some(profile) = super::profiles::status_label(cx) {
             right = right.child(
@@ -91,6 +110,31 @@ impl Workspace {
             .border_color(gpui::transparent_black())
             .child(left)
             .child(right)
+    }
+
+    /// `path` relative to its root, after the root's label when there are
+    /// several (`api/src/main.rs`); outside every root, in full.
+    pub(crate) fn display_path(&self, path: &std::path::Path) -> String {
+        let Some(root) = self.root_of(path) else {
+            return path.to_string_lossy().to_string();
+        };
+        let relative = path
+            .strip_prefix(root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .to_string();
+        if self.roots.len() < 2 {
+            return relative;
+        }
+        let labels = ferrumeditor_core::workspace_file::labels(&self.roots);
+        let label = self
+            .roots
+            .iter()
+            .zip(labels)
+            .find(|(r, _)| r.path == root)
+            .map(|(_, label)| label)
+            .unwrap_or_default();
+        format!("{label}/{relative}")
     }
 
     /// "Editor: Toggle AI Completions", with a notice of the new state.

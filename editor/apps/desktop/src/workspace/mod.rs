@@ -80,6 +80,8 @@ pub struct Workspace {
     workspace_file: Option<PathBuf>,
     /// Its settings, laid under each root's own.
     workspace_settings: toml::Table,
+    /// The active file's repository and branch (several roots; `git.rs`).
+    active_repo: git::ActiveRepo,
     /// The shared project bar, inline under the sidebar's title row (name,
     /// branch, switcher).
     project_bar: Entity<ProjectBar>,
@@ -113,7 +115,8 @@ pub struct Workspace {
     /// sites move onto it one by one.
     #[allow(dead_code)]
     pub(crate) host: std::sync::Arc<dyn ferrumeditor_core::host::Host>,
-    file_list: Option<std::sync::Arc<Vec<PathBuf>>>,
+    /// Every root's files, for the file finder and Search Everywhere.
+    file_list: Option<std::sync::Arc<Vec<overlays::ListedFile>>>,
     file_list_task: Option<Task<()>>,
     window_title: String,
     /// Places to return to after go to definition.
@@ -208,6 +211,15 @@ impl Workspace {
                 this.set_root(path.clone(), window, cx);
             }),
         ];
+        // A closed window's roots no longer keep their servers.
+        let id = cx.entity_id();
+        subscriptions.push(cx.on_release(move |_, cx| {
+            if let Some(store) = crate::lsp_store::LspStore::global(cx) {
+                store.update(cx, |store, cx| {
+                    store.set_window_projects(id, Vec::new(), cx)
+                });
+            }
+        }));
         // Problem counts and server state live in the status bar.
         if let Some(store) = crate::lsp_store::LspStore::global(cx) {
             subscriptions.push(cx.observe(&store, |_, _, cx| cx.notify()));
@@ -221,6 +233,7 @@ impl Workspace {
             roots: Vec::new(),
             workspace_file: None,
             workspace_settings: toml::Table::new(),
+            active_repo: git::ActiveRepo::default(),
             project_bar,
             tree: None,
             tree_visible: true,
@@ -499,6 +512,7 @@ impl Render for Workspace {
         self.update_window_title(window, cx);
         self.sync_chat_visibility(cx);
         self.follow_outline(cx);
+        self.follow_active_repo(cx);
         let colors = cx.theme().colors().clone();
         if !cx.has_active_drag() {
             self.tools.dragging = false;
