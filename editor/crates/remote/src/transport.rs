@@ -1,5 +1,5 @@
 //! How a [`crate::RemoteHost`] reaches its server: anything that yields a
-//! byte stream each way. SSH and `docker exec -i` come later; [`Loopback`]
+//! byte stream each way: [`crate::ssh::SshTransport`]; [`Loopback`]
 //! runs the server on this machine (tests, and trying the remote path
 //! without a remote).
 
