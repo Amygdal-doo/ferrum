@@ -6,6 +6,7 @@
 //! from `ferrum-account-ui`). Pages are drawn with [`widgets`].
 
 pub(crate) mod about_page;
+mod default_apps_page;
 mod integrations_page;
 pub(crate) mod interface_page;
 mod notifications_page;
@@ -88,6 +89,7 @@ pub(crate) fn shared_pages() -> (Pages, Pages) {
         vec![
             Rc::new(shortcuts_page::ShortcutsPage::default()),
             Rc::new(system_page::SystemPage::default()),
+            Rc::new(default_apps_page::DefaultAppsPage),
             Rc::new(integrations_page::IntegrationsPage),
             Rc::new(notifications_page::NotificationsPage),
             Rc::new(about_page::AboutPage),

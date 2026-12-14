@@ -3,7 +3,7 @@
 use crate::AppServices;
 use ferrumapi_domain::{Collection, Environment, HttpRequest};
 use ferrumapi_interop::detect::{self, Imported};
-use ferrumapi_interop::{InteropError, curl, postman};
+use ferrumapi_interop::{InteropError, curl, postman, request_files};
 use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
@@ -33,6 +33,36 @@ impl AppServices {
     ) -> Result<(Collection, &'static str), TransferError> {
         let text = tokio::fs::read_to_string(&path).await?;
         let (collection, format) = detect::import_collection(&text)?;
+        self.save_collection(&collection).await?;
+        Ok((collection, format))
+    }
+
+    /// A file opened from Finder: `.http` / `.rest` and `.har` by their
+    /// own formats, anything else as [`Self::import_collection_file`].
+    /// Saves the collection and returns it with the format.
+    pub async fn import_opened_file(
+        &self,
+        path: PathBuf,
+    ) -> Result<(Collection, &'static str), TransferError> {
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (collection, format) = match ext.as_str() {
+            "http" | "rest" => {
+                let text = tokio::fs::read_to_string(&path).await?;
+                (request_files::import_http_file(&text, &name)?, "HTTP file")
+            }
+            "har" => {
+                let text = tokio::fs::read_to_string(&path).await?;
+                (request_files::import_har(&text, &name)?, "HTTP Archive")
+            }
+            _ => return self.import_collection_file(path).await,
+        };
         self.save_collection(&collection).await?;
         Ok((collection, format))
     }

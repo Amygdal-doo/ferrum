@@ -815,3 +815,31 @@ Nothing is sent over the network except installs you trigger, what the agents yo
 the CI page's GitHub API requests (only once you open it); the Logs page runs the commands
 and tails the files you add as sources; git
 information comes from the `git` CLI (`git show HEAD:<path>`) and `.git/HEAD`.
+
+## Make FerrumIDE your default
+
+FerrumIDE opens plain text and logs, config files (`.conf`, `.ini`, …),
+Markdown, JSON, YAML, TOML, XML, CSV/TSV, HTML, CSS, JavaScript/TypeScript
+(`.js`, `.jsx`, `.ts`, `.tsx`), Rust, Go, Python, Ruby, C/C++, Swift,
+Java/Kotlin, PHP, Lua, SQL and shell scripts, and folders (Open With only).
+It never takes a type over by itself: every type is declared at rank
+*Alternate*.
+
+- **macOS:** Finder lists FerrumIDE under *Open With* for these types after
+  installing; **Settings › Default Apps** shows who opens each type now and
+  makes FerrumIDE the default for one type (*Make FerrumIDE default*) or all
+  (*Make default for all*) through NSWorkspace (macOS 12+; macOS may ask you
+  to confirm). *Restore previous* gives each type back to the app that had it
+  (remembered in `~/.ferrum/default-apps.json`). Finder's Get Info › Open
+  with › Change All works too. FerrumLauncher's **Default apps** view (★ in
+  its title bar) has the same buttons for every installed app.
+- **Linux:** the `.deb`'s desktop entry lists the MIME types (`MimeType=`);
+  the buttons run `xdg-mime default ferrum-<id>.desktop <type>`.
+- **Windows:** the installer registers FerrumIDE under *Open With* and in
+  Settings › Apps › Default apps; Windows doesn't let apps make themselves
+  the default, so the button opens that Settings page.
+
+Every Ferrum app also has **Settings › Default Apps › Inside Ferrum**: the
+terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE,
+VS Code, Zed, Cursor) that Ferrum's own *Open in terminal* / *Open in editor*
+buttons use, kept in `~/.ferrum/default-apps.json`.

@@ -65,6 +65,14 @@ pub const RELEASES: &[Release] = &[
                 "Sticky scroll",
                 "The first lines of the function, impl or class you are scrolling through stay pinned at the top; click one to jump to it. Settings › Editor turns it and the breadcrumbs off.",
             ),
+            Highlight::new(
+                "Make FerrumIDE your default",
+                "Finder offers FerrumIDE in Open With for Markdown, text, config files and source code. Settings › Default Apps shows who opens each type and makes FerrumIDE the default for one or all of them; Restore previous gives them back.",
+            ),
+            Highlight::new(
+                "Your terminal and editor",
+                "Settings › Default Apps › Inside Ferrum picks the terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE, VS Code, Zed, Cursor) Ferrum's Open in terminal / editor buttons use.",
+            ),
         ],
         fixed: &[],
     },

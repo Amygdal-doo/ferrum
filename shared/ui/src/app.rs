@@ -33,6 +33,10 @@ pub struct AppConfig {
     /// Called with the URLs (`file://` for files) the platform asks the
     /// running app to open: Finder's Open With, a drop on the Dock icon.
     pub open_urls: Option<Box<dyn FnMut(Vec<String>)>>,
+    /// See [`AppConfig::on_open`].
+    pub open_handler: Option<crate::open::OpenHandler>,
+    /// See [`AppConfig::open_args`].
+    pub open_args: bool,
 }
 
 /// How the main window was opened, for [`open_app_window`].
@@ -56,6 +60,8 @@ impl AppConfig {
             unified_titlebar: false,
             status_item: true,
             open_urls: None,
+            open_handler: None,
+            open_args: false,
         }
     }
 
@@ -109,9 +115,26 @@ pub fn run<V: Render + 'static>(
         // (Elsewhere `Headless` would mean no display at all.)
         application = application.with_windowing(gpui::WindowingRequest::Headless);
     }
-    if let Some(open_urls) = config.open_urls.take() {
-        application.on_open_urls(open_urls);
+    let open_channel = config
+        .open_handler
+        .is_some()
+        .then(|| crate::open::OpenChannel::new(config.open_args));
+    let mut open_urls = config.open_urls.take();
+    let open_sender = open_channel.as_ref().map(|c| c.sender.clone());
+    if open_urls.is_some() || open_sender.is_some() {
+        application.on_open_urls(move |urls| {
+            if let Some(sender) = &open_sender {
+                let items = crate::open::from_urls(&urls);
+                if !items.is_empty() {
+                    sender.unbounded_send(items).ok();
+                }
+            }
+            if let Some(open_urls) = open_urls.as_mut() {
+                open_urls(urls);
+            }
+        });
     }
+    let open_handler = config.open_handler.take();
     application.run(move |cx: &mut App| {
         let info = config.app.unwrap_or_else(|| {
             let binary =
@@ -146,6 +169,10 @@ pub fn run<V: Render + 'static>(
             eprintln!("{}: failed to open window: {error:#}", config.title);
             cx.quit();
             return;
+        }
+        // After the window, so the handler finds the app's view.
+        if let (Some(channel), Some(handler)) = (open_channel, open_handler) {
+            channel.serve(handler, cx);
         }
         if hidden_from_dock {
             crate::dock::set_dock_icon_visible(false);
