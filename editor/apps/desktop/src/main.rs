@@ -60,6 +60,8 @@ mod tests_lsp_editing;
 #[cfg(test)]
 mod tests_lsp_nav;
 #[cfg(test)]
+mod tests_profiles;
+#[cfg(test)]
 mod tests_project;
 #[cfg(test)]
 mod tests_replace;
@@ -157,7 +159,7 @@ fn main() {
         // in place before the base bindings are captured.
         init_tools(cx);
         actions::capture_base_bindings(cx);
-        let settings = Settings::load(UserFiles::locate(), Settings::default_commands());
+        let settings = Settings::load_startup(UserFiles::locate(), Settings::default_commands());
         let mut problems = settings.problems.clone();
         let theme = settings.theme.clone();
         let restore = settings.config.restore_session;

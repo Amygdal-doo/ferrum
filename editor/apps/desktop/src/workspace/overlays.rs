@@ -51,6 +51,11 @@ impl Workspace {
             PickerKind::Theme | PickerKind::IconTheme => Self::theme_items(kind, cx),
             PickerKind::Problems => (self.problem_items(cx), "Go to problem…"),
             PickerKind::Tabs => (self.tab_items(cx), "Go to tab…"),
+            PickerKind::Profiles => {
+                let items = std::mem::take(&mut self.location_items);
+                let placeholder = Self::profile_picker_placeholder(&items);
+                (items, placeholder)
+            }
             PickerKind::Locations => (
                 std::mem::take(&mut self.location_items),
                 "Go to definition…",
@@ -274,6 +279,7 @@ impl Workspace {
             PickerKind::DebugConfigs => self.debug_payload(&payload, cx),
             PickerKind::LocalHistory => self.open_snapshot_payload(&payload, window, cx),
             PickerKind::Tabs => self.activate_listed_tab(&payload, window, cx),
+            PickerKind::Profiles => self.profile_payload(&payload, window, cx),
             PickerKind::Theme | PickerKind::IconTheme => {}
         }
     }

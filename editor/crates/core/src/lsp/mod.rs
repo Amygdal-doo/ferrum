@@ -27,7 +27,7 @@ pub mod types;
 
 use std::path::{Path, PathBuf};
 
-pub use client::{Client, Launch, ServerEvent};
+pub use client::{Client, FolderSupport, Launch, ServerEvent};
 pub use edit::{EditOp, WorkspaceEdit};
 pub use position::{LspRange, Position, PositionEncoding};
 pub use types::{CompletionItem, Diagnostic, Location, Severity, TextEdit};
