@@ -12,8 +12,11 @@
 //!   retry, and [`scheduler::Scheduler::subscribe`] for a UI.
 //! - [`runner`]: one run of a task (setup, chat session, unattended
 //!   permission answers, commit).
+//! - [`finish`]: Apply (merge / squash / cherry-pick), Create PR and
+//!   Discard, each only on the user's action.
 
 pub mod config;
+pub mod finish;
 pub mod git;
 pub mod model;
 pub mod paths;
@@ -22,6 +25,7 @@ pub mod scheduler;
 pub mod store;
 
 pub use config::RepoAgentsConfig;
+pub use finish::{ApplyMode, FinishError};
 pub use model::{BackgroundTask, LogEntry, LogKind, Outcome, TaskStatus, TaskUpdate};
 pub use scheduler::{LaunchRequest, Scheduler, SchedulerConfig};
 pub use store::TaskStore;
