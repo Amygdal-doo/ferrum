@@ -1,11 +1,13 @@
 //! Panes (tab stacks) and their split layout: adding / activating /
-//! closing items, splitting right or down, moving focus, rendering tabs.
+//! closing items, splitting right or down, moving focus, rendering tabs
+//! (dragging, pinning and the tab list are in `tabs`).
 
 use ferrum_ui::components::{IconButton, IconName, IconSize};
 use ferrum_ui::prelude::*;
 use ferrumeditor_core::session::SplitAxis;
 
 use super::Workspace;
+use super::tabs::DraggedTab;
 use crate::editor::{EditorEvent, EditorView};
 use crate::file_viewer::{FileViewer, FileViewerEvent};
 use crate::markdown_preview::MarkdownPreview;
@@ -52,6 +54,10 @@ pub struct Pane {
     pub id: usize,
     pub items: Vec<PaneItem>,
     pub active: usize,
+    /// The first `pinned` items are pinned tabs.
+    pub pinned: usize,
+    /// Horizontal scroll of the tab bar (tells when tabs overflow).
+    pub tab_scroll: gpui::ScrollHandle,
 }
 
 impl Pane {
@@ -60,6 +66,8 @@ impl Pane {
             id,
             items: Vec::new(),
             active: 0,
+            pinned: 0,
+            tab_scroll: gpui::ScrollHandle::new(),
         }
     }
 
@@ -146,7 +154,7 @@ impl Workspace {
         {
             pane.active = index;
         } else {
-            let at = (pane.active + 1).min(pane.items.len());
+            let at = (pane.active + 1).max(pane.pinned).min(pane.items.len());
             pane.items.insert(at, item.clone());
             pane.active = at;
             match &item {
@@ -178,6 +186,10 @@ impl Workspace {
                 }
                 if let EditorEvent::EditBreakpoint(line) = event {
                     this.edit_breakpoint_in(editor, *line, window, cx);
+                    return;
+                }
+                if *event == EditorEvent::RestoreSnapshot {
+                    this.restore_snapshot(editor, window, cx);
                     return;
                 }
                 if matches!(
@@ -289,6 +301,9 @@ impl Workspace {
             return;
         }
         let removed = p.items.remove(index);
+        if index < p.pinned {
+            p.pinned -= 1;
+        }
         if let Some(path) = removed.path(cx) {
             self.closed_tabs.push(path);
         }
@@ -304,6 +319,7 @@ impl Workspace {
                 p.items
                     .retain(|i| !matches!(i, PaneItem::Preview(_, source) if *source == editor));
                 p.active = p.active.min(p.items.len().saturating_sub(1));
+                p.pinned = p.pinned.min(p.items.len());
             }
         }
         if self.panes[pane].items.is_empty() && self.panes.len() > 1 {
@@ -397,7 +413,10 @@ impl Workspace {
         }
     }
 
-    /// The tabs of pane `index`: rounded, the active one lighter.
+    /// The tabs of pane `index`: rounded, the active one lighter, pinned
+    /// ones first with a pin instead of the close button. Each can be
+    /// dragged onto another tab (reorder, or move to that tab's pane) or
+    /// onto a pane.
     pub(super) fn pane_tabs(&self, index: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(pane) = self.panes.get(index) else {
             return Vec::new();
@@ -408,16 +427,14 @@ impl Workspace {
             .iter()
             .enumerate()
             .map(|(i, item)| {
-                let (title, dirty, path) = match item {
+                let title = super::tabs::tab_title(item, cx);
+                let (dirty, path) = match item {
                     PaneItem::Editor(editor) => {
                         let editor = editor.read(cx);
-                        (editor.title(), editor.is_dirty(), editor.path.clone())
+                        (editor.is_dirty(), editor.path.clone())
                     }
-                    PaneItem::Preview(preview, _) => (preview.read(cx).title(cx), false, None),
-                    PaneItem::Viewer(viewer) => {
-                        let viewer = viewer.read(cx);
-                        (viewer.title(), false, Some(viewer.path.clone()))
-                    }
+                    PaneItem::Preview(..) => (false, None),
+                    PaneItem::Viewer(viewer) => (false, Some(viewer.read(cx).path.clone())),
                 };
                 let icon = path.and_then(|path| {
                     crate::file_icons::icon_element(
@@ -427,8 +444,32 @@ impl Workspace {
                     )
                 });
                 let active = i == pane.active;
-                ferrum_ui::header_tab(("tab", id * 10_000 + i), active, cx)
+                let pinned = i < pane.pinned;
+                let button = if pinned {
+                    IconButton::new(("unpin-tab", id * 10_000 + i), IconName::MapPin)
+                        .icon_size(IconSize::XSmall)
+                        .tooltip(Tooltip::text("Unpin Tab"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.activate_item(index, i, window, cx);
+                            this.toggle_pin_tab(window, cx);
+                        }))
+                } else {
+                    IconButton::new(("close-tab", id * 10_000 + i), IconName::Close)
+                        .icon_size(IconSize::XSmall)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.request_close_item(index, i, window, cx);
+                        }))
+                };
+                let dragged = DraggedTab {
+                    pane: id,
+                    index: i,
+                    title: title.clone(),
+                };
+                let tab = ferrum_ui::header_tab(("tab", id * 10_000 + i), active, cx)
                     .group("tab")
+                    .debug_selector(move || format!("tab-{id}-{i}"))
                     .pl_2()
                     .pr_0p5()
                     .gap_1()
@@ -459,27 +500,63 @@ impl Workspace {
                                             .invisible()
                                             .group_hover("tab", |s| s.visible())
                                     })
-                                    .child(
-                                        IconButton::new(
-                                            ("close-tab", id * 10_000 + i),
-                                            IconName::Close,
-                                        )
-                                        .icon_size(IconSize::XSmall)
-                                        .on_click(
-                                            cx.listener(move |this, _, window, cx| {
-                                                cx.stop_propagation();
-                                                this.request_close_item(index, i, window, cx);
-                                            }),
-                                        ),
-                                    ),
+                                    .child(button),
                             ),
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.activate_item(index, i, window, cx)
                     }))
+                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                    .drag_over::<DraggedTab>(|style, _, _, cx| {
+                        style.bg(cx.theme().colors().drop_target_background)
+                    })
+                    .on_drop(cx.listener(move |this, dragged: &DraggedTab, window, cx| {
+                        cx.stop_propagation();
+                        this.move_tab(dragged, id, Some(i), window, cx);
+                    }));
+                // A press on a tab must not reach the title row around the
+                // header tabs, which would drag the window instead.
+                div()
+                    .flex_none()
+                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(tab)
                     .into_any_element()
             })
             .collect()
+    }
+
+    /// The tab bar's contents for pane `index`: the scrolling tabs (drop
+    /// on the empty part to move a tab to the end) and, when they don't
+    /// fit, the ⌄ that lists them.
+    pub(super) fn tab_strip(
+        &self,
+        index: usize,
+        tabs: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Some(pane) = self.panes.get(index) else {
+            return h_flex();
+        };
+        let id = pane.id;
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(
+                h_flex()
+                    .id(("tabs", id))
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .gap_1()
+                    .overflow_x_scroll()
+                    .track_scroll(&pane.tab_scroll)
+                    .on_drop(cx.listener(move |this, dragged: &DraggedTab, window, cx| {
+                        this.move_tab(dragged, id, None, window, cx);
+                    }))
+                    .children(tabs),
+            )
+            .children(self.tab_overflow_button(index, cx))
     }
 
     /// One pane: its tab bar (unless the tabs are in the editor card's
@@ -491,10 +568,13 @@ impl Workspace {
         let pane = &self.panes[index];
         let colors = cx.theme().colors().clone();
         let own_tab_bar = !matches!(self.layout, PaneNode::Leaf(_)) && !pane.items.is_empty();
-        let tabs = if own_tab_bar {
-            self.pane_tabs(index, cx)
-        } else {
-            Vec::new()
+        let tab_bar = own_tab_bar.then(|| {
+            let tabs = self.pane_tabs(index, cx);
+            self.tab_strip(index, tabs, cx)
+        });
+        let breadcrumbs = match pane.active_item() {
+            Some(PaneItem::Editor(editor)) => self.render_breadcrumbs(id, editor, cx),
+            _ => None,
         };
         let content = match pane.active_item() {
             Some(PaneItem::Editor(editor)) => editor.clone().into_any_element(),
@@ -508,6 +588,7 @@ impl Workspace {
         };
         v_flex()
             .size_full()
+            .debug_selector(move || format!("pane-{id}"))
             // Files dragged in from Finder open in this pane.
             .drag_over::<gpui::ExternalPaths>(|style, _, _, cx| {
                 super::drop::drop_highlight(style, cx)
@@ -517,6 +598,11 @@ impl Workspace {
                     this.open_dropped(paths, Some(index), window, cx)
                 }),
             )
+            // A tab dropped on the pane moves to its end.
+            .drag_over::<DraggedTab>(|style, _, _, cx| super::drop::drop_highlight(style, cx))
+            .on_drop(cx.listener(move |this, dragged: &DraggedTab, window, cx| {
+                this.move_tab(dragged, id, None, window, cx);
+            }))
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(move |this, _, _, cx| {
@@ -526,23 +612,21 @@ impl Workspace {
                     }
                 }),
             )
-            .when(own_tab_bar, |this| {
+            .when_some(tab_bar, |this, tab_bar| {
                 this.child(
                     h_flex()
-                        .id(("tab-bar", id))
                         .flex_none()
                         .h(px(34.))
                         .w_full()
                         .px_1()
-                        .gap_1()
-                        .overflow_x_scroll()
                         .border_b_1()
                         .border_color(colors.border_variant)
                         // The active pane's tabs at full strength.
                         .when(index != self.active_pane, |bar| bar.opacity(0.75))
-                        .children(tabs),
+                        .child(tab_bar),
                 )
             })
+            .children(breadcrumbs)
             .child(div().flex_1().min_h_0().child(content))
             .into_any_element()
     }

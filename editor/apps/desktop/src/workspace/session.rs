@@ -1,11 +1,45 @@
 //! Session save / restore: the open folder, pane layout, tabs, cursor and
-//! scroll positions (`~/.ferrum/editor/session.json`).
+//! scroll positions (`~/.ferrum/editor/session.json`). Hot exit adds the
+//! unsaved buffers, as backup files the tabs refer to.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 use ferrum_ui::prelude::*;
 use ferrumeditor_core::session::{self, PaneLayout, PaneSession, Session, TabSession};
+use gpui::EntityId;
 
 use super::{Pane, PaneItem, PaneNode, Workspace};
+use crate::editor::EditorView;
 use crate::settings::Settings;
+
+/// Unsaved buffers written while saving a hot-exit session, one backup
+/// per editor (an editor shown in two panes is written once).
+struct Backups {
+    dir: PathBuf,
+    names: HashMap<EntityId, String>,
+}
+
+impl Backups {
+    /// The backup holding `editor`'s unsaved contents, written on first
+    /// use; `None` when it has nothing unsaved.
+    fn backup(&mut self, editor: &Entity<EditorView>, cx: &App) -> Option<String> {
+        let view = editor.read(cx);
+        if !view.is_dirty() {
+            return None;
+        }
+        if let Some(name) = self.names.get(&editor.entity_id()) {
+            return Some(name.clone());
+        }
+        let name = format!("{}.txt", self.names.len());
+        if let Err(error) = session::write_backup(&self.dir, &name, &view.state.text()) {
+            eprintln!("ferrumeditor: could not keep unsaved changes: {error}");
+            return None;
+        }
+        self.names.insert(editor.entity_id(), name.clone());
+        Some(name)
+    }
+}
 
 impl Workspace {
     fn session_path(cx: &App) -> Option<std::path::PathBuf> {
@@ -25,15 +59,68 @@ impl Workspace {
             .unwrap_or_default()
     }
 
+    fn backups_dir(cx: &App) -> Option<PathBuf> {
+        cx.global::<Settings>()
+            .files
+            .as_ref()
+            .map(|f| f.backups_dir.clone())
+    }
+
     pub fn save_session(&self, cx: &App) {
+        self.write_session(None, &[], cx);
+    }
+
+    /// Hot exit: saves the session with every unsaved buffer (untitled
+    /// ones too), including `others` from other windows, which join the
+    /// active pane. False when there is nowhere to keep them.
+    pub fn save_session_hot(&self, others: &[Entity<EditorView>], cx: &App) -> bool {
+        let Some(dir) = Self::backups_dir(cx) else {
+            return false;
+        };
+        if Self::session_path(cx).is_none() || session::clear_backups(&dir).is_err() {
+            return false;
+        }
+        let mut backups = Backups {
+            dir,
+            names: HashMap::new(),
+        };
+        self.write_session(Some(&mut backups), others, cx)
+    }
+
+    /// Whether the last session holds unsaved buffers from a hot exit (to
+    /// restore even when the window opens with files or without
+    /// `restore_session`).
+    pub fn unsaved_session_pending(cx: &App) -> bool {
+        cx.global::<Settings>().config.hot_exit
+            && Self::session_path(cx).is_some_and(|p| session::load(&p).has_backups())
+    }
+
+    fn write_session(
+        &self,
+        mut backups: Option<&mut Backups>,
+        others: &[Entity<EditorView>],
+        cx: &App,
+    ) -> bool {
         let Some(path) = Self::session_path(cx) else {
-            return;
+            return false;
         };
         let order = self.layout.leaves();
         let active_id = self.panes.get(self.active_pane).map(|p| p.id);
+        let mut layout = self.layout_session(&self.layout, &mut backups, cx);
+        if backups.is_some() {
+            let active = order
+                .iter()
+                .position(|id| Some(*id) == active_id)
+                .unwrap_or(0);
+            if let Some(pane) = layout.panes_mut().into_iter().nth(active) {
+                for editor in others {
+                    pane.tabs.extend(editor_tab(editor, &mut backups, cx));
+                }
+            }
+        }
         let session = Session {
             folder: self.root.clone(),
-            layout: self.layout_session(&self.layout, cx),
+            layout,
             active_pane: order
                 .iter()
                 .position(|id| Some(*id) == active_id)
@@ -49,20 +136,28 @@ impl Workspace {
         };
         if let Err(error) = session::save(&path, &session) {
             eprintln!("ferrumeditor: could not save the session: {error}");
+            return false;
         }
+        true
     }
 
-    fn layout_session(&self, node: &PaneNode, cx: &App) -> PaneLayout {
+    fn layout_session(
+        &self,
+        node: &PaneNode,
+        backups: &mut Option<&mut Backups>,
+        cx: &App,
+    ) -> PaneLayout {
         match node {
-            PaneNode::Leaf(id) => PaneLayout::Pane(
-                self.pane_index(*id)
-                    .map_or_else(PaneSession::default, |i| pane_session(&self.panes[i], cx)),
-            ),
+            PaneNode::Leaf(id) => {
+                PaneLayout::Pane(self.pane_index(*id).map_or_else(PaneSession::default, |i| {
+                    pane_session(&self.panes[i], backups, cx)
+                }))
+            }
             PaneNode::Split { axis, children } => PaneLayout::Split {
                 axis: *axis,
                 children: children
                     .iter()
-                    .map(|c| self.layout_session(c, cx))
+                    .map(|c| self.layout_session(c, backups, cx))
                     .collect(),
             },
         }
@@ -77,6 +172,12 @@ impl Workspace {
             return false;
         }
         let saved = session::load(&path);
+        if saved.has_backups() {
+            // Restored once: later windows must not bring them back again.
+            let mut rest = saved.clone();
+            rest.drop_backups();
+            session::save(&path, &rest).ok();
+        }
         self.tools.saved = saved.tools.clone();
         self.load_tool_layout(cx);
         if let Some(folder) = saved.folder.clone().filter(|f| f.is_dir()) {
@@ -115,12 +216,32 @@ impl Workspace {
                 self.next_pane_id += 1;
                 self.panes.push(Pane::new(id));
                 self.active_pane = self.panes.len() - 1;
+                let backups = Self::backups_dir(cx);
                 for tab in &saved.tabs {
-                    if !tab.path.is_file() {
-                        continue;
-                    }
-                    if let Some(editor) = self.open_file(&tab.path, window, cx) {
-                        editor.update(cx, |e, _| {
+                    let unsaved = tab
+                        .backup
+                        .as_deref()
+                        .zip(backups.as_deref())
+                        .and_then(|(name, dir)| session::read_backup(dir, name));
+                    let editor = if tab.is_untitled() {
+                        let Some(text) = unsaved.as_deref() else {
+                            continue;
+                        };
+                        let editor = cx.new(|cx| EditorView::new(text, None, window, cx));
+                        self.add_item(PaneItem::Editor(editor.clone()), window, cx);
+                        Some(editor)
+                    } else if tab.path.is_file() || unsaved.is_some() {
+                        self.open_file(&tab.path, window, cx)
+                    } else {
+                        None
+                    };
+                    if let Some(editor) = editor {
+                        editor.update(cx, |e, cx| {
+                            if let Some(text) = &unsaved
+                                && e.path.is_some()
+                            {
+                                e.restore_unsaved(text, cx);
+                            }
                             e.state.go_to_point(tab.line, tab.column);
                             e.set_scroll_line(tab.scroll_line);
                         });
@@ -148,30 +269,43 @@ impl Workspace {
     }
 }
 
-fn pane_session(pane: &Pane, cx: &App) -> PaneSession {
+/// An editor's tab: files always; untitled buffers only with a backup
+/// (hot exit); snapshot views never.
+fn editor_tab(
+    editor: &Entity<EditorView>,
+    backups: &mut Option<&mut Backups>,
+    cx: &App,
+) -> Option<TabSession> {
+    let backup = backups.as_deref_mut().and_then(|b| b.backup(editor, cx));
+    let view = editor.read(cx);
+    if view.read_only() || (view.path.is_none() && backup.is_none()) {
+        return None;
+    }
+    let point = view.cursor_point();
+    Some(TabSession {
+        path: view.path.clone().unwrap_or_default(),
+        line: point.row,
+        column: point.col,
+        scroll_line: view.scroll_line(),
+        backup,
+    })
+}
+
+fn pane_session(pane: &Pane, backups: &mut Option<&mut Backups>, cx: &App) -> PaneSession {
     let mut tabs = Vec::new();
     let mut active = 0;
     for (i, item) in pane.items.iter().enumerate() {
         let tab = match item {
             PaneItem::Editor(editor) => {
-                let editor = editor.read(cx);
-                let Some(path) = editor.path.clone() else {
+                let Some(tab) = editor_tab(editor, backups, cx) else {
                     continue;
                 };
-                let point = editor.cursor_point();
-                TabSession {
-                    path,
-                    line: point.row,
-                    column: point.col,
-                    scroll_line: editor.scroll_line(),
-                }
+                tab
             }
             // Images reopen in a viewer.
             PaneItem::Viewer(viewer) => TabSession {
                 path: viewer.read(cx).path.clone(),
-                line: 0,
-                column: 0,
-                scroll_line: 0,
+                ..TabSession::default()
             },
             PaneItem::Preview(..) => continue,
         };

@@ -1,0 +1,31 @@
+[package]
+name = "ferrum-defaults"
+description = "Which files and links each Ferrum app opens, the Info.plist / .desktop / installer entries for them, and making a Ferrum app the default (LaunchServices, xdg-mime, Windows Settings)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+# Regenerates the packaging fragments under packaging/ from the table.
+name = "ferrum-assoc"
+path = "src/bin/ferrum_assoc.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# NSWorkspace's default-application API (macOS 12+) and UTType, safe bindings.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-uniform-type-identifiers", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSBundle", "NSError", "NSArray", "NSProcessInfo"] }
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTType"] }
+block2 = "0.6"
+
+[lints]
+workspace = true

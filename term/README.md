@@ -228,3 +228,36 @@ win over the host's global bindings, elsewhere they do nothing. Hosts with their
 port-forward definitions; no secrets); the window keeps sidebar state and recent custom agent commands
 in `gui-state` (plain `key=value`). The socket is at `$TMPDIR/ferrumterm-$USER/server.sock`, in a 0700
 directory with 0600 permissions. Override with `FTERM_STATE_DIR` / `FTERM_SOCKET`.
+
+## Make FerrumTerm your default
+
+Like Ghostty, FerrumTerm opens terminal scripts (`.command`, `.tool`), shell
+scripts (`.sh`, `.bash`, `.zsh`, `.csh`, `.fish`) and Unix executables (run in
+a new tab in their folder; scripts without the execute bit run through their
+shell), folders (a new tab there; Open With only), and `ssh://user@host:port`
+links (`ssh -p port user@host` in a new tab). `ferrumterm -e <command>…` runs a
+command, so FerrumTerm works with xdg-terminal-exec; on Linux the Default
+Apps page also puts `ferrum-term.desktop` first in
+`~/.config/xdg-terminals.list`. On Windows the installer adds *Open in
+FerrumTerm* to folders' context menu. (Finder's *New FerrumTerm Tab Here*
+service is not offered yet: macOS services need a services provider object,
+which can't be installed without `unsafe` code, and the workspace forbids it.)
+
+- **macOS:** Finder lists FerrumTerm under *Open With* for these types after
+  installing; **Settings › Default Apps** shows who opens each type now and
+  makes FerrumTerm the default for one type (*Make FerrumTerm default*) or all
+  (*Make default for all*) through NSWorkspace (macOS 12+; macOS may ask you
+  to confirm). *Restore previous* gives each type back to the app that had it
+  (remembered in `~/.ferrum/default-apps.json`). Finder's Get Info › Open
+  with › Change All works too. FerrumLauncher's **Default apps** view (★ in
+  its title bar) has the same buttons for every installed app.
+- **Linux:** the `.deb`'s desktop entry lists the MIME types (`MimeType=`);
+  the buttons run `xdg-mime default ferrum-<id>.desktop <type>`.
+- **Windows:** the installer registers FerrumTerm under *Open With* and in
+  Settings › Apps › Default apps; Windows doesn't let apps make themselves
+  the default, so the button opens that Settings page.
+
+Every Ferrum app also has **Settings › Default Apps › Inside Ferrum**: the
+terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE,
+VS Code, Zed, Cursor) that Ferrum's own *Open in terminal* / *Open in editor*
+buttons use, kept in `~/.ferrum/default-apps.json`.

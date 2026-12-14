@@ -29,6 +29,11 @@ syntect = { version = "5", default-features = false, features = ["default-fancy"
 gpui = { workspace = true, features = ["test-support"] }
 # A scripted model for the AI draft tests.
 ferrumagent-core.workspace = true
+# A fake forge for the pull request tests.
+async-trait.workspace = true
+serde_json.workspace = true
+ferrumgit-credentials.workspace = true
+ferrumgit-git.workspace = true
 tempfile.workspace = true
 
 [lints]
