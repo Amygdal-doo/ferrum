@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use ferrum_ui::components::{Button, ButtonCommon, ButtonStyle, Clickable};
 use ferrum_ui::prelude::*;
 use ferrum_ui::{Modal, TextInput, TextInputEvent};
-use ferrumeditor_core::file_tree::{create_dir, create_file, rename};
+use ferrumeditor_core::file_tree::{create_dir_with, create_file_with, rename_with};
 use gpui::PromptLevel;
 
 use super::Workspace;
@@ -64,7 +64,11 @@ impl Workspace {
             TreeEvent::Move { from, to_dir } => {
                 self.move_tree_entry(from.clone(), to_dir.clone(), window, cx)
             }
-            TreeEvent::RevealInFinder(path) => cx.reveal_path(path),
+            TreeEvent::RevealInFinder(path) => {
+                if self.local_only("Reveal in Finder", cx) {
+                    cx.reveal_path(path)
+                }
+            }
             TreeEvent::CompareWithActive(path) => {
                 self.compare_active_with(path.clone(), window, cx)
             }
@@ -147,12 +151,15 @@ impl Workspace {
             return;
         }
         let target = PathBuf::from(input.read(cx).text().trim());
+        let host = self.host.clone();
         let result = match kind {
-            DialogKind::NewFile => create_file(&target).map(|()| Some(target.clone())),
-            DialogKind::NewFolder => create_dir(&target).map(|()| None),
+            DialogKind::NewFile => {
+                create_file_with(host.fs(), &target).map(|()| Some(target.clone()))
+            }
+            DialogKind::NewFolder => create_dir_with(host.fs(), &target).map(|()| None),
             DialogKind::Rename(from) => {
                 let from = from.clone();
-                rename(&from, &target).map(|()| {
+                rename_with(host.fs(), &from, &target).map(|()| {
                     self.retarget_editors(&from, &target, cx);
                     None
                 })
@@ -218,7 +225,7 @@ impl Workspace {
                 return;
             }
             this.update_in(cx, |this, window, cx| {
-                if let Err(error) = trash::delete(&path) {
+                if let Err(error) = this.host.fs().trash(&path) {
                     this.error(format!("Could not move to Trash: {error}"), cx);
                     return;
                 }

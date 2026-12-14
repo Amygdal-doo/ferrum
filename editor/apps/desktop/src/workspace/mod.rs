@@ -20,6 +20,7 @@ mod files;
 mod git;
 mod hierarchy;
 mod host;
+pub(crate) use host::host_fs;
 mod local_history;
 mod logs;
 mod lsp;

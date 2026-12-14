@@ -389,6 +389,17 @@ impl EditorView {
         this
     }
 
+    /// Opens a loaded file (of this machine).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn from_file(
+        file: LoadedFile,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::from_file_on(Arc::new(LocalHost), file, path, window, cx)
+    }
+
     /// Opens a file loaded from `host`.
     pub fn from_file_on(
         host: Arc<dyn Host>,

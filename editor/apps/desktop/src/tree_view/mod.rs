@@ -10,8 +10,10 @@ mod render;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ferrumeditor_core::file_tree::{FileTree, VisibleEntry};
+use ferrumeditor_core::host::{Fs, Host};
 use ferrumeditor_core::workspace_file::{self, WorkspaceRoot};
 use gpui::{
     App, Context, EventEmitter, FocusHandle, Focusable, Pixels, Point, ScrollStrategy,
@@ -80,19 +82,19 @@ struct RootTree {
 }
 
 impl RootTree {
-    fn new(root: PathBuf) -> Self {
-        let branch = branch_of(&root);
+    fn new(host: &Arc<dyn Host>, root: PathBuf) -> Self {
+        let branch = branch_of(host.fs(), &root);
         Self {
-            tree: FileTree::new(root),
+            tree: FileTree::new_with(crate::workspace::host_fs(host.clone()), root),
             label: String::new(),
             branch,
         }
     }
 }
 
-fn branch_of(root: &Path) -> Option<String> {
-    ferrumeditor_core::git::repo_root(root)
-        .and_then(|repo| ferrumeditor_core::git::current_branch(&repo))
+fn branch_of(fs: &dyn Fs, root: &Path) -> Option<String> {
+    ferrumeditor_core::git::repo_root_with(fs, root)
+        .and_then(|repo| ferrumeditor_core::git::current_branch_with(fs, &repo))
 }
 
 pub struct TreeView {
@@ -108,6 +110,9 @@ pub struct TreeView {
     focus_handle: FocusHandle,
     scroll: UniformListScrollHandle,
     menu: Option<ContextMenuState>,
+    /// The machine the folders are on; read on the UI thread, as the tree
+    /// always has been.
+    host: Arc<dyn Host>,
 }
 
 impl EventEmitter<TreeEvent> for TreeView {}
@@ -121,6 +126,7 @@ impl Focusable for TreeView {
 impl TreeView {
     /// A tree of one or more root folders.
     pub fn with_roots(
+        host: Arc<dyn Host>,
         roots: Vec<WorkspaceRoot>,
         _window: &mut Window,
         cx: &mut Context<Self>,
@@ -134,6 +140,7 @@ impl TreeView {
             focus_handle: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
             menu: None,
+            host,
         };
         this.set_roots(roots, cx);
         this
@@ -176,7 +183,7 @@ impl TreeView {
             .map(|(root, label)| {
                 let mut tree = match old.iter().position(|r| r.tree.root() == root.path) {
                     Some(index) => old.swap_remove(index),
-                    None => RootTree::new(root.path.clone()),
+                    None => RootTree::new(&self.host, root.path.clone()),
                 };
                 tree.label = label;
                 tree
@@ -228,7 +235,7 @@ impl TreeView {
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         for root in &mut self.roots {
             root.tree.refresh();
-            root.branch = branch_of(root.tree.root());
+            root.branch = branch_of(self.host.fs(), root.tree.root());
         }
         self.rebuild(cx);
     }
@@ -308,11 +315,19 @@ impl TreeView {
     /// parent, or the root.
     fn target_dir(&self) -> PathBuf {
         match self.selected.as_ref() {
-            Some(path) if path.is_dir() => path.clone(),
+            Some(path) if self.is_dir(path) => path.clone(),
             Some(path) => path
                 .parent()
                 .map_or_else(|| self.root().to_path_buf(), Path::to_path_buf),
             None => self.root().to_path_buf(),
+        }
+    }
+
+    /// Whether `path` is a folder: as listed, else asked of the host.
+    fn is_dir(&self, path: &Path) -> bool {
+        match self.entries.iter().find(|e| e.path == path) {
+            Some(entry) => entry.is_dir,
+            None => self.host.fs().is_dir(path),
         }
     }
 
@@ -325,7 +340,7 @@ impl TreeView {
                 self.collapsed_roots.insert(path);
             }
             self.rebuild(cx);
-        } else if path.is_dir() {
+        } else if self.is_dir(&path) {
             if let Some(tree) = self.tree_for(&path) {
                 tree.toggle(&path);
             }

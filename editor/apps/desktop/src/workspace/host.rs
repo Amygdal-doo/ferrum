@@ -3,10 +3,17 @@
 //! tree, search, tasks, git and language servers go through it; features
 //! that only make sense on this machine check [`Workspace::local_only`].
 
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use ferrum_ui::prelude::*;
-use ferrumeditor_core::host::Host;
+use ferrumeditor_core::host::{
+    DirEntryInfo, FindError, Fs, Host, Metadata, ProjectSearchResult, SearchLimits, SearchQuery,
+    Watch, WatchCallback,
+};
 
 use super::Workspace;
 
@@ -37,5 +44,77 @@ impl Workspace {
             cx,
         );
         false
+    }
+}
+
+/// A host's file system as an owned `Arc<dyn Fs>` (for a `FileTree`).
+pub(crate) fn host_fs(host: Arc<dyn Host>) -> Arc<dyn Fs> {
+    Arc::new(HostFs(host))
+}
+
+struct HostFs(Arc<dyn Host>);
+
+impl Fs for HostFs {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.0.fs().read(path)
+    }
+
+    fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.0.fs().write_atomic(path, bytes)
+    }
+
+    fn metadata(&self, path: &Path) -> io::Result<Metadata> {
+        self.0.fs().metadata(path)
+    }
+
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        self.0.fs().canonicalize(path)
+    }
+
+    fn read_dir(&self, dir: &Path) -> io::Result<Vec<DirEntryInfo>> {
+        self.0.fs().read_dir(dir)
+    }
+
+    fn create_file(&self, path: &Path) -> io::Result<()> {
+        self.0.fs().create_file(path)
+    }
+
+    fn create_dir(&self, path: &Path) -> io::Result<()> {
+        self.0.fs().create_dir(path)
+    }
+
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.0.fs().rename(from, to)
+    }
+
+    fn trash(&self, path: &Path) -> io::Result<()> {
+        self.0.fs().trash(path)
+    }
+
+    fn list_files(&self, root: &Path, limit: usize) -> Vec<PathBuf> {
+        self.0.fs().list_files(root, limit)
+    }
+
+    fn search(
+        &self,
+        root: &Path,
+        query: &SearchQuery,
+        limits: &SearchLimits,
+        cancel: &AtomicBool,
+        allow: &dyn Fn(&Path) -> bool,
+        buffers: &HashMap<PathBuf, String>,
+    ) -> Result<ProjectSearchResult, FindError> {
+        self.0
+            .fs()
+            .search(root, query, limits, cancel, allow, buffers)
+    }
+
+    fn watch(
+        &self,
+        path: &Path,
+        recursive: bool,
+        on_change: WatchCallback,
+    ) -> io::Result<Box<dyn Watch>> {
+        self.0.fs().watch(path, recursive, on_change)
     }
 }

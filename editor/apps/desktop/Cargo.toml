@@ -18,7 +18,6 @@ ferrum-ui.workspace = true
 ferrum-account-ui.workspace = true
 gpui.workspace = true
 anyhow.workspace = true
-trash.workspace = true
 futures.workspace = true
 serde_json.workspace = true
 # Multi-root workspace files' shared settings (a table, as core reads it).

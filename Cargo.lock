@@ -3152,7 +3152,6 @@ dependencies = [
  "tokio",
  "toml 0.9.8",
  "tracing",
- "trash",
 ]
 
 [[package]]
