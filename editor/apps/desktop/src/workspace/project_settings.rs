@@ -18,10 +18,16 @@ impl Workspace {
         if self.roots.is_empty() {
             return;
         }
+        // On the UI thread, as always: a read or two per root.
+        let fs = super::host_fs(self.host.clone());
         let mut warnings = Vec::new();
         for root in self.root_paths() {
             let settings = cx.global_mut::<Settings>();
-            warnings.extend(settings.load_project_with(&root, &self.workspace_settings));
+            warnings.extend(settings.load_project_with(
+                fs.clone(),
+                &root,
+                &self.workspace_settings,
+            ));
         }
         for editor in self.all_editors() {
             editor.update(cx, |e, cx| e.apply_settings(cx));
@@ -62,17 +68,18 @@ impl Workspace {
             return;
         };
         let path = root.join(PROJECT_FILE);
-        if !path.exists() {
+        let host = self.host.clone();
+        if !host.fs().exists(&path) {
             let from_vscode = cx
                 .global::<Settings>()
                 .project(&root)
                 .filter(|p| matches!(p.layer.source, Some(ProjectSource::VsCode(_))))
                 .map(|p| p.layer.table.clone())
                 .unwrap_or_default();
-            let created = path
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::write(&path, template(&from_vscode)));
+            let created = host
+                .fs()
+                .create_file(&path)
+                .and_then(|()| host.fs().write_atomic(&path, template(&from_vscode).as_bytes()));
             if let Err(error) = created {
                 self.error(format!("Could not create {}: {error}", path.display()), cx);
                 return;
