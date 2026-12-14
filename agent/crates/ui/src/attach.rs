@@ -1,14 +1,20 @@
 //! Adding context from the composer: the + menu (files, a folder, the git
-//! diff, terminal output, a web page, @-mentions), the 📎 file picker and
-//! the microphone (macOS Dictation into the composer).
+//! diff, terminal output, a web page, a symbol (`@#name`, found by the
+//! host's [`SymbolSearch`]), the project's docs (`@docs:name`),
+//! @-mentions), problems the editor hands over (Fix with Agent, Add to
+//! Chat), the 📎 file picker and the microphone (macOS Dictation into the
+//! composer).
 
 use std::path::Path;
 
 use ferrum_ui::Notice;
 use ferrum_ui::components::ContextMenu;
 use ferrum_ui::prelude::*;
-use ferrumagent_core::context::Mention;
+use ferrumagent_core::context::{Mention, SymbolHit};
+use ferrumagent_core::modes::Mode;
+use ferrumagent_core::problem::Problem;
 use ferrumagent_core::thread::Block;
+use futures::future::BoxFuture;
 use gpui::{Context, Entity, PathPromptOptions, Window};
 
 use crate::actions::*;
@@ -26,6 +32,20 @@ pub(crate) const DICTATION_HINT: &str = if cfg!(target_os = "macos") {
 } else {
     "Dictate with your system's speech input — the text goes into the composer."
 };
+
+/// The host's symbol search behind `@#name`: called on the UI thread with
+/// the name typed so far, it answers off it (a language server's
+/// `workspace/symbol`, else the files' syntax trees). Set with
+/// [`ChatView::set_symbol_search`].
+pub type SymbolSearch = std::rc::Rc<dyn Fn(String, &mut App) -> BoxFuture<'static, Vec<SymbolHit>>>;
+
+/// Rows of the picker for a symbol query.
+pub(crate) const SYMBOL_ROWS: usize = 8;
+
+/// The symbol name in an `@#name` query.
+pub(crate) fn symbol_query(query: &str) -> Option<&str> {
+    query.strip_prefix('#')
+}
 
 /// A picked path as a mention: project files and folders by their path
 /// relative to `root`; text files elsewhere by their content.
@@ -128,6 +148,34 @@ impl ChatView {
         &self.mentions
     }
 
+    /// Lets `@#name` find symbols (without one the picker stays empty).
+    pub fn set_symbol_search(&mut self, search: Option<SymbolSearch>) {
+        self.symbol_search = search;
+    }
+
+    pub fn has_symbol_search(&self) -> bool {
+        self.symbol_search.is_some()
+    }
+
+    /// "Fix with Agent": a new Agent thread gets the problem, its place and
+    /// the code around it, and starts at once.
+    pub fn fix_problem(&mut self, problem: &Problem, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_task(Mode::Agent, Some(problem.prompt()), window, cx);
+    }
+
+    /// "Add to Chat": the code around the problem as a chip and the
+    /// problem in the composer, for the user to finish and send.
+    pub fn add_problem(&mut self, problem: &Problem, window: &mut Window, cx: &mut Context<Self>) {
+        self.add_mention(problem.mention(), cx);
+        let text = self.composer.read(cx).text().to_string();
+        let sep = if text.is_empty() || text.ends_with(char::is_whitespace) {
+            ""
+        } else {
+            " "
+        };
+        self.insert_in_composer(&format!("{sep}{} ", problem.summary()), window, cx);
+    }
+
     /// The output of the thread's last command.
     fn add_terminal_output(&mut self, cx: &mut Context<Self>) {
         let last = self
@@ -204,6 +252,16 @@ impl ChatView {
                     "Web page…",
                     IconName::Link,
                     run(|v, window, cx| v.insert_in_composer("@https://", window, cx)),
+                )
+                .icon_entry(
+                    "Symbol…",
+                    IconName::Braces,
+                    run(|v, window, cx| v.insert_in_composer("@#", window, cx)),
+                )
+                .icon_entry(
+                    "Docs…",
+                    IconName::BookOpen,
+                    run(|v, window, cx| v.insert_in_composer("@docs:", window, cx)),
                 )
                 .separator()
                 .icon_entry(

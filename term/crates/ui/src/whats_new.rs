@@ -32,6 +32,10 @@ pub const RELEASES: &[Release] = &[Release {
             "What's new",
             "After an update FerrumTerm shows what changed, once. The app menu's What's New… shows it again.",
         ),
+        Highlight::new(
+            "⌘K: a command from words",
+            "In the command editor ⌘K opens a prompt: describe what you want and the model of Models and API keys writes the command into the editor. Read it, change it, then press ⏎ — it never runs on its own.",
+        ),
     ],
     fixed: &[],
 }];

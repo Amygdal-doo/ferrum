@@ -28,6 +28,7 @@ pub mod keymap;
 pub mod language;
 pub mod lsp;
 pub mod markdown;
+pub mod outline;
 pub mod paths;
 pub mod project_search;
 pub mod selection;

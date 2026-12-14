@@ -1,5 +1,7 @@
 //! @-mentions: files, folders, an editor selection, the git diff, terminal
-//! output (handed over by the host) and URLs, resolved into
+//! output (handed over by the host), URLs, symbols (found by the host: a
+//! language server or the syntax tree) and the project's documentation
+//! sites (`@docs:<name>`, see [`crate::docs`]), resolved into
 //! [`Attachment`]s sent with the user's message. Also the picker's
 //! suggestions and parsing `@path` tokens typed in the composer.
 
@@ -15,6 +17,8 @@ const FOLDER_LIMIT: usize = 300;
 /// Bytes downloaded from a web page at most.
 const URL_DOWNLOAD_LIMIT: usize = 200 * 1024;
 const URL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Lines of a symbol's definition attached at most.
+const SYMBOL_LINES: usize = 400;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -39,6 +43,21 @@ pub enum Mention {
     Url {
         url: String,
     },
+    /// A definition: `path` relative to the project, 1-based lines.
+    Symbol {
+        name: String,
+        /// "function", "struct"… (`kind` is the mention's tag).
+        #[serde(rename = "symbol_kind")]
+        kind: String,
+        path: String,
+        start_line: usize,
+        end_line: usize,
+    },
+    /// A page of `.ferrum/docs.toml`.
+    Docs {
+        name: String,
+        url: String,
+    },
 }
 
 impl Mention {
@@ -56,13 +75,22 @@ impl Mention {
             Mention::GitDiff => "git diff".into(),
             Mention::Terminal { title, .. } => format!("terminal: {title}"),
             Mention::Url { url } => url.clone(),
+            Mention::Symbol {
+                name,
+                path,
+                start_line,
+                ..
+            } => format!("{name} ({path}:{start_line})"),
+            Mention::Docs { name, .. } => format!("docs: {name}"),
         }
     }
 
     /// Project files it names (relative), for rule globs.
     pub fn files(&self) -> Vec<PathBuf> {
         match self {
-            Mention::File { path } | Mention::Selection { path, .. } => vec![PathBuf::from(path)],
+            Mention::File { path }
+            | Mention::Selection { path, .. }
+            | Mention::Symbol { path, .. } => vec![PathBuf::from(path)],
             Mention::Folder { path } => vec![PathBuf::from(path).join("_")],
             _ => Vec::new(),
         }
@@ -87,6 +115,18 @@ pub async fn resolve(mention: &Mention, sandbox: &Sandbox, http: &reqwest::Clien
         Mention::GitDiff => git_diff(sandbox.root()),
         Mention::Terminal { text, .. } => Ok(crate::tools::runner::tail(text, FILE_LIMIT)),
         Mention::Url { url } => fetch(http, url).await,
+        Mention::Symbol {
+            name,
+            kind,
+            path,
+            start_line,
+            end_line,
+        } => read_lines(sandbox, path, *start_line, *end_line).map(|code| {
+            format!("{kind} `{name}` in {path} lines {start_line}-{end_line}:\n{code}")
+        }),
+        Mention::Docs { name, url } => fetch(http, url)
+            .await
+            .map(|page| format!("Documentation “{name}”: {page}")),
     };
     Attachment {
         label,
@@ -111,6 +151,86 @@ fn read_file(sandbox: &Sandbox, path: &str) -> Result<String, String> {
         ""
     };
     Ok(format!("```{path}\n{}{more}\n```", &text[..end]))
+}
+
+/// Lines `start..=end` (1-based) of a project file, as a fenced block.
+fn read_lines(sandbox: &Sandbox, path: &str, start: usize, end: usize) -> Result<String, String> {
+    let abs = sandbox.resolve(path).map_err(|e| e.to_string())?;
+    let text = std::fs::read_to_string(&abs).map_err(|e| e.to_string())?;
+    let start = start.max(1);
+    let end = end.max(start);
+    let take = (end - start + 1).min(SYMBOL_LINES);
+    let lines: Vec<&str> = text.lines().skip(start - 1).take(take).collect();
+    if lines.is_empty() {
+        return Err(format!("{path} has no line {start}"));
+    }
+    let more = if end - start + 1 > take {
+        "\n…(truncated)"
+    } else {
+        ""
+    };
+    Ok(format!("```{path}\n{}{more}\n```", lines.join("\n")))
+}
+
+/// A symbol a host found (language server or syntax tree).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SymbolHit {
+    pub name: String,
+    /// "function", "struct"…
+    pub kind: String,
+    /// Relative to the project root.
+    pub path: String,
+    /// 1-based, inclusive.
+    pub start_line: usize,
+    pub end_line: usize,
+}
+
+impl SymbolHit {
+    pub fn mention(&self) -> Mention {
+        Mention::Symbol {
+            name: self.name.clone(),
+            kind: self.kind.clone(),
+            path: self.path.clone(),
+            start_line: self.start_line,
+            end_line: self.end_line.max(self.start_line),
+        }
+    }
+
+    /// Its picker row.
+    pub fn suggestion(&self) -> Suggestion {
+        Suggestion {
+            mention: self.mention(),
+            label: self.name.clone(),
+            detail: format!("{} · {}:{}", self.kind, self.path, self.start_line),
+        }
+    }
+}
+
+/// The best `limit` of `hits` for `query` (fuzzy on the name; exact and
+/// prefix matches first), without duplicates.
+pub fn rank_symbols(mut hits: Vec<SymbolHit>, query: &str, limit: usize) -> Vec<SymbolHit> {
+    let q = query.trim().to_lowercase();
+    let mut seen = std::collections::HashSet::new();
+    hits.retain(|h| seen.insert((h.path.clone(), h.start_line, h.name.clone())));
+    let mut scored: Vec<(i64, SymbolHit)> = hits
+        .into_iter()
+        .filter_map(|h| {
+            let name = h.name.to_lowercase();
+            let mut score = fuzzy_score(&name, &q)?;
+            if name == q {
+                score += 10_000;
+            } else if name.starts_with(&q) {
+                score += 1_000;
+            }
+            Some((score, h))
+        })
+        .collect();
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.name.cmp(&b.1.name))
+            .then_with(|| a.1.path.cmp(&b.1.path))
+    });
+    scored.into_iter().take(limit).map(|(_, h)| h).collect()
 }
 
 fn list_folder(sandbox: &Sandbox, path: &str) -> Result<String, String> {
@@ -309,12 +429,20 @@ pub fn suggest(root: &Path, query: &str, limit: usize) -> Vec<Suggestion> {
         });
         return out;
     }
+    if let Some(name) = q.strip_prefix("docs:") {
+        out.extend(docs_rows(root, name));
+        out.truncate(limit);
+        return out;
+    }
     if "diff".starts_with(&q) || "git diff".starts_with(&q) {
         out.push(Suggestion {
             mention: Mention::GitDiff,
             label: "git diff".into(),
             detail: "Uncommitted changes".into(),
         });
+    }
+    if !q.is_empty() && "docs".starts_with(&q) {
+        out.extend(docs_rows(root, ""));
     }
     let mut scored: Vec<(i64, Suggestion)> = Vec::new();
     for entry in ignore::WalkBuilder::new(root)
@@ -354,6 +482,23 @@ pub fn suggest(root: &Path, query: &str, limit: usize) -> Vec<Suggestion> {
     out.extend(scored.into_iter().map(|(_, s)| s));
     out.truncate(limit);
     out
+}
+
+/// The project's documentation sites whose name matches `query`.
+fn docs_rows(root: &Path, query: &str) -> Vec<Suggestion> {
+    crate::docs::DocsList::load(root)
+        .docs
+        .into_iter()
+        .filter(|d| fuzzy_score(&d.name.to_lowercase(), query).is_some())
+        .map(|d| Suggestion {
+            label: format!("docs:{}", d.name),
+            detail: d.url.clone(),
+            mention: Mention::Docs {
+                name: d.name,
+                url: d.url,
+            },
+        })
+        .collect()
 }
 
 /// Subsequence match score: consecutive runs and matches in the file
@@ -404,6 +549,13 @@ pub fn parse_inline(root: &Path, text: &str) -> Vec<Mention> {
             Some(Mention::GitDiff)
         } else if token.starts_with("http://") || token.starts_with("https://") {
             Some(Mention::Url { url: token.into() })
+        } else if let Some(name) = token.strip_prefix("docs:") {
+            crate::docs::DocsList::load(root)
+                .get(name)
+                .map(|d| Mention::Docs {
+                    name: d.name.clone(),
+                    url: d.url.clone(),
+                })
         } else if !token.is_empty() && !token.contains("..") {
             let path = root.join(token);
             if path.is_dir() {
@@ -494,6 +646,111 @@ mod tests {
             &http,
         ));
         assert!(bad_url.text.contains("only http(s)"));
+    }
+
+    #[test]
+    fn symbols_and_docs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("src")).expect("mkdir");
+        std::fs::write(
+            root.join("src/lib.rs"),
+            "use x;\n\npub fn parse_config() {\n    1\n}\n",
+        )
+        .expect("write");
+        let mut docs = crate::docs::DocsList::default();
+        docs.add("tokio", "https://docs.rs/tokio").expect("add");
+        docs.add("serde", "file-less").ok();
+        docs.save(root).expect("save");
+
+        let hit = SymbolHit {
+            name: "parse_config".into(),
+            kind: "function".into(),
+            path: "src/lib.rs".into(),
+            start_line: 3,
+            end_line: 5,
+        };
+        let other = SymbolHit {
+            name: "ParserConfig".into(),
+            start_line: 9,
+            ..hit.clone()
+        };
+        let ranked = rank_symbols(
+            vec![
+                other.clone(),
+                hit.clone(),
+                hit.clone(),
+                SymbolHit {
+                    name: "unrelated".into(),
+                    ..hit.clone()
+                },
+            ],
+            "parse_config",
+            5,
+        );
+        assert_eq!(ranked, [hit.clone()][..]);
+        assert_eq!(
+            rank_symbols(vec![other.clone(), hit.clone()], "parse_c", 5)[0],
+            hit
+        );
+        let row = hit.suggestion();
+        assert_eq!(row.detail, "function · src/lib.rs:3");
+        assert_eq!(row.mention.label(), "parse_config (src/lib.rs:3)");
+        assert_eq!(row.mention.files(), [PathBuf::from("src/lib.rs")]);
+
+        let sandbox = Sandbox::new(root).expect("sandbox");
+        let http = reqwest::Client::new();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("rt");
+        let attached = rt.block_on(resolve(&row.mention, &sandbox, &http));
+        assert_eq!(
+            attached.text,
+            "function `parse_config` in src/lib.rs lines 3-5:\n```src/lib.rs\npub fn parse_config() {\n    1\n}\n```"
+        );
+        let missing = rt.block_on(resolve(
+            &SymbolHit {
+                start_line: 90,
+                end_line: 91,
+                ..hit
+            }
+            .mention(),
+            &sandbox,
+            &http,
+        ));
+        assert!(
+            missing.text.starts_with("(could not include"),
+            "{}",
+            missing.text
+        );
+
+        let tokio_docs = Mention::Docs {
+            name: "tokio".into(),
+            url: "https://docs.rs/tokio".into(),
+        };
+        assert_eq!(suggest(root, "docs:tok", 5)[0].mention, tokio_docs);
+        assert_eq!(suggest(root, "docs:", 5).len(), 1);
+        assert!(suggest(root, "docs:zz", 5).is_empty());
+        assert!(
+            suggest(root, "do", 5)
+                .iter()
+                .any(|s| s.mention == tokio_docs)
+        );
+        assert_eq!(tokio_docs.label(), "docs: tokio");
+        assert_eq!(
+            parse_inline(root, "read @docs:tokio, not @docs:nope"),
+            [tokio_docs]
+        );
+        let bad = rt.block_on(resolve(
+            &Mention::Docs {
+                name: "x".into(),
+                url: "ftp://x".into(),
+            },
+            &sandbox,
+            &http,
+        ));
+        assert!(bad.text.contains("only http(s)"), "{}", bad.text);
     }
 
     #[test]

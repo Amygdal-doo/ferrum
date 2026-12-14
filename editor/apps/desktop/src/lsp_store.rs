@@ -579,6 +579,22 @@ impl LspStore {
             .any(|s| !matches!(s.state, ServerState::Stopped(_)))
     }
 
+    /// Ready servers of `project` that answer `workspace/symbol` (the
+    /// Agent pane's `@#name`).
+    pub fn workspace_symbol_clients(&self, project: &Path) -> Vec<Client> {
+        self.servers
+            .iter()
+            .filter(|s| s.state == ServerState::Ready)
+            .filter(|s| s.root.starts_with(project) || project.starts_with(&s.root))
+            .filter(|s| {
+                s.client.capabilities().is_some_and(|c| {
+                    ferrumeditor_core::lsp::features::has_capability(&c, "workspaceSymbolProvider")
+                })
+            })
+            .map(|s| s.client.clone())
+            .collect()
+    }
+
     /// Status of the server that handles `path` in `language`.
     pub fn status_for(&self, server_id: Option<u64>, language: Language) -> Option<ServerStatus> {
         let def = servers::server_for(language)?;

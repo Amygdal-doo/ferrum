@@ -309,6 +309,8 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:page-down", E, &["pagedown"]),
     ("editor:select-page-up", E, &["shift-pageup"]),
     ("editor:select-page-down", E, &["shift-pagedown"]),
+    // Agent context: the project's documentation for @docs:<name>
+    ("agents:manage-docs", W, &[]),
 ];
 
 pub struct Builtins;

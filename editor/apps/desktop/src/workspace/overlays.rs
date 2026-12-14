@@ -234,7 +234,7 @@ impl Workspace {
             PickerKind::Problems | PickerKind::Locations => {
                 self.open_location_payload(&payload, window, cx);
             }
-            PickerKind::CodeActions => self.run_code_action_payload(&payload, cx),
+            PickerKind::CodeActions => self.run_code_action_payload(&payload, window, cx),
             PickerKind::Agents => self.agent_payload(&payload, window, cx),
             PickerKind::DebugConfigs => self.debug_payload(&payload, cx),
             PickerKind::Theme | PickerKind::IconTheme => {}
