@@ -268,6 +268,21 @@ pub(super) fn builtin_registry() -> CommandRegistry {
             w.run_notebook_command(name, window, cx)
         });
     }
+    // Profiles (switch, new, rename, delete, export, import)
+    for name in [
+        "profiles:switch",
+        "profiles:new-empty",
+        "profiles:new-from-current",
+        "profiles:rename",
+        "profiles:delete",
+        "profiles:export",
+        "profiles:import",
+        "profiles:import-from-vscode",
+    ] {
+        r.register(name, move |w, window, cx| {
+            w.run_profile_command(name, window, cx)
+        });
+    }
     r
 }
 

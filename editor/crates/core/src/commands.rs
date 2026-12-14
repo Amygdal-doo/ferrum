@@ -398,6 +398,15 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("notebook:restart-and-run-all", W, &[]),
     ("notebook:clear-outputs", W, &[]),
     ("notebook:select-kernel", W, &[]),
+    // Profiles: named sets of config, keymap, snippets and theme
+    ("profiles:switch", W, &[]),
+    ("profiles:new-empty", W, &[]),
+    ("profiles:new-from-current", W, &[]),
+    ("profiles:rename", W, &[]),
+    ("profiles:delete", W, &[]),
+    ("profiles:export", W, &[]),
+    ("profiles:import", W, &[]),
+    ("profiles:import-from-vscode", W, &[]),
 ];
 
 pub struct Builtins;

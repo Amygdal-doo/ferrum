@@ -23,6 +23,14 @@ pub struct Session {
     /// Tool pane layout (Git, Agent, Term… docks) per project folder, keyed
     /// by [`tools_key`].
     pub tools: BTreeMap<String, ToolLayout>,
+    /// The active profile; `None` (or one that no longer exists) is
+    /// Default. Profiles are app-wide, so every window writes the same.
+    pub profile: Option<String>,
+    /// The multi-root workspace file the window had open, if any.
+    pub workspace_file: Option<PathBuf>,
+    /// Every root folder of the window (`folder` is the first), so a
+    /// multi-root window without a workspace file comes back whole.
+    pub roots: Vec<PathBuf>,
 }
 
 /// The [`Session::tools`] key of a project folder (`""` without one).
@@ -63,6 +71,9 @@ impl Default for Session {
             tree_visible: true,
             tree_width: 240.,
             tools: BTreeMap::new(),
+            profile: None,
+            workspace_file: None,
+            roots: Vec::new(),
         }
     }
 }
@@ -259,6 +270,9 @@ mod tests {
                 tools.set_open(crate::tool_layout::ToolKind::Term, true);
                 tools
             })]),
+            profile: Some("Work".into()),
+            workspace_file: Some(PathBuf::from("/project/app.ferrum-workspace")),
+            roots: vec![PathBuf::from("/project"), PathBuf::from("/shared")],
         }
     }
 
@@ -299,6 +313,9 @@ mod tests {
         assert_eq!(session.folder, Some(PathBuf::from("/x")));
         assert_eq!(session.tree_width, 240.);
         assert_eq!(session.layout, PaneLayout::default());
+        assert_eq!(session.profile, None);
+        assert_eq!(session.workspace_file, None);
+        assert!(session.roots.is_empty());
         let layout: PaneLayout =
             serde_json::from_str(r#"{"type":"pane","tabs":[{"path":"/a"}]}"#).expect("parse");
         assert_eq!(layout.panes()[0].tabs[0].line, 0);
