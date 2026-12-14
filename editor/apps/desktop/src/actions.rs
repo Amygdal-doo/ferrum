@@ -142,6 +142,7 @@ pub fn set_menus(cx: &mut App) {
             MenuItem::action("What's New…", ferrum_ui::ShowWhatsNew),
             item("Config File…", "application:open-config"),
             item("Project Config File…", "application:open-project-config"),
+            item("Extensions…", "extensions:open"),
             item("Keyboard Shortcuts…", "application:open-keymap"),
             item("Keymap File…", "application:open-keymap-file"),
             item("Snippets…", "application:open-snippets"),

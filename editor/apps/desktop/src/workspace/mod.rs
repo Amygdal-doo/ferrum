@@ -15,6 +15,7 @@ mod dialogs;
 mod diff;
 mod drop;
 mod edit_preview;
+mod extensions;
 mod files;
 mod git;
 mod hierarchy;
@@ -142,6 +143,8 @@ pub struct Workspace {
     /// The Keyboard Shortcuts editor, while open.
     keymap_page: Option<Entity<crate::keymap_page::KeymapPage>>,
     keymap_subscription: Option<Subscription>,
+    extensions_page: Option<Entity<crate::extensions_page::ExtensionsPage>>,
+    extensions_subscription: Option<Subscription>,
     /// Zen mode, and what it hid (see `zen.rs`).
     zen: Option<zen::Zen>,
     /// Go to Symbol's preview, the workspace symbol search, the Outline.
@@ -261,6 +264,8 @@ impl Workspace {
             problems,
             keymap_page: None,
             keymap_subscription: None,
+            extensions_page: None,
+            extensions_subscription: None,
             zen: None,
             symbol_ui: symbols::SymbolUi::default(),
             vscode_home: None,
@@ -396,6 +401,26 @@ impl Workspace {
     pub fn run_command(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(handler) = self.registry.get(name) {
             handler(self, window, cx);
+            return;
+        }
+        // An extension's command runs built-in ones (never another
+        // extension's, so this cannot loop).
+        let run = cx
+            .global::<crate::settings::Settings>()
+            .extension_commands
+            .get(name)
+            .map(|c| c.run.clone());
+        if let Some(run) = run {
+            for target in run {
+                if cx
+                    .global::<crate::settings::Settings>()
+                    .extension_commands
+                    .get(&target)
+                    .is_none()
+                {
+                    self.run_command(&target, window, cx);
+                }
+            }
             return;
         }
         if name.starts_with("editor:") {
@@ -707,6 +732,9 @@ impl Render for Workspace {
                 )
             })
             .when_some(self.render_keymap_page(cx), |this, page| this.child(page))
+            .when_some(self.render_extensions_page(cx), |this, page| {
+                this.child(page)
+            })
             .when_some(self.search.as_ref(), |this, search| {
                 this.child(ferrum_ui::search::search_overlay(search))
             })

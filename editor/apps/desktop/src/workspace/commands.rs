@@ -262,6 +262,14 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("agents:manage-docs", |w, window, cx| {
         w.manage_docs(window, cx)
     });
+    // Extensions (see `extensions.rs`)
+    r.register("extensions:open", |w, window, cx| {
+        w.open_extensions_page(window, cx)
+    });
+    r.register("extensions:install-dev", |w, window, cx| {
+        w.install_dev_extension(window, cx)
+    });
+    r.register("extensions:reload", |w, _, cx| w.reload_extensions(cx));
     // Jupyter notebooks: each runs on the active notebook.
     for name in crate::notebook::COMMANDS {
         r.register(name, move |w, window, cx| {

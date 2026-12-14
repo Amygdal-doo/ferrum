@@ -376,6 +376,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("git:compare-selected-files", W, &[]),
     // Agent context: the project's documentation for @docs:<name>
     ("agents:manage-docs", W, &[]),
+    // Extensions: the page (Installed / Browse / Dev), a folder loaded in
+    // place for development, re-reading every extension
+    ("extensions:open", W, &["cmd-shift-x"]),
+    ("extensions:install-dev", W, &[]),
+    ("extensions:reload", W, &[]),
     // Jupyter notebooks (.ipynb). Their keys only work in a notebook and
     // are fixed (see the desktop app's `notebook::key_bindings`).
     ("notebook:add-code-cell", W, &[]),

@@ -75,6 +75,24 @@ impl SnippetSet {
         out
     }
 
+    /// Adds one snippet for a language id (or `"*"`).
+    pub fn add(&mut self, language: &str, snippet: Snippet) {
+        self.by_language
+            .entry(language.to_string())
+            .or_default()
+            .push(snippet);
+    }
+
+    /// Adds every snippet of `other` after this set's own.
+    pub fn extend(&mut self, other: SnippetSet) {
+        for (language, snippets) in other.by_language {
+            self.by_language
+                .entry(language)
+                .or_default()
+                .extend(snippets);
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.by_language.values().map(Vec::len).sum()
     }

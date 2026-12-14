@@ -7,6 +7,7 @@ mod ci;
 mod debug;
 mod diff_view;
 mod editor;
+mod extensions_page;
 mod file_icons;
 mod file_viewer;
 mod find_bar;
@@ -44,6 +45,8 @@ mod tests_debug;
 mod tests_debug_lldb;
 #[cfg(test)]
 mod tests_drop;
+#[cfg(test)]
+mod tests_extensions;
 #[cfg(test)]
 mod tests_git;
 #[cfg(test)]

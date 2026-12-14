@@ -22,6 +22,10 @@ pub const RELEASES: &[Release] = &[
                 "Keep separate settings, key bindings, snippets and theme overrides for work, teaching or streaming. Profiles: Switch… changes them in every window and the status bar names the active one; make profiles empty or from the current one, export and import them as .ferrum-profile files, or bring your VS Code profiles over.",
             ),
             Highlight::new(
+                "Extensions",
+                "Extensions: Open (⇧⌘X) browses the extension registry and installs themes, icon themes, snippets and commands, VS Code theme and snippet files included. You see what an extension may do before it is installed, and again if an update asks for more. Dev extensions load from a folder in place.",
+            ),
+            Highlight::new(
                 "Local history, auto-save and hot exit",
                 "Every save keeps a snapshot: Local History: Show lists the file's versions to open read-only and restore. auto_save saves by itself after a pause or when focus leaves, and quitting keeps unsaved files for next time.",
             ),
