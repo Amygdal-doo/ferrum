@@ -309,6 +309,9 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:page-down", E, &["pagedown"]),
     ("editor:select-page-up", E, &["shift-pageup"]),
     ("editor:select-page-down", E, &["shift-pagedown"]),
+    // Local history (a snapshot of every save)
+    ("local-history:show", W, &[]),
+    ("local-history:restore", W, &[]),
 ];
 
 pub struct Builtins;

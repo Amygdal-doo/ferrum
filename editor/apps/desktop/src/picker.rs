@@ -35,6 +35,8 @@ pub enum PickerKind {
     Agents,
     /// Debug launch configurations.
     DebugConfigs,
+    /// Local history snapshots of the current file.
+    LocalHistory,
 }
 
 #[derive(Debug, Clone)]

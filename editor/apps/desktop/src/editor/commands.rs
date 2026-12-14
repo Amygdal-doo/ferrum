@@ -31,6 +31,9 @@ impl EditorView {
 
     /// Runs an editor command; false if `name` is not one.
     pub fn run_command(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.blocks_command(name) {
+            return true;
+        }
         // Keys typed into the rename input must not edit the buffer.
         if self.rename_focused(window, cx) {
             if name == "editor:cancel" {

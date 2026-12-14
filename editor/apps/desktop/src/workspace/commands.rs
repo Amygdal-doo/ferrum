@@ -199,6 +199,7 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("theme:use-light", |w, _, cx| {
         w.use_theme("ferrum-light", cx)
     });
+    super::local_history::register(&mut r);
     r
 }
 

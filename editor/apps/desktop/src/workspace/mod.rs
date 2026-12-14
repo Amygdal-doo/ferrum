@@ -13,6 +13,7 @@ mod drop;
 mod edit_preview;
 mod files;
 mod git;
+mod local_history;
 mod logs;
 mod lsp;
 mod lsp_edits;
@@ -130,6 +131,11 @@ impl Workspace {
                     if let Some(store) = crate::lsp_store::LspStore::global(cx) {
                         let project = this.root.clone();
                         store.update(cx, |store, _| store.set_project(project));
+                    }
+                } else {
+                    // Auto-save on_window_change / on_focus_change.
+                    for editor in this.all_editors() {
+                        editor.update(cx, |e, cx| e.on_window_deactivated(cx));
                     }
                 }
             }),

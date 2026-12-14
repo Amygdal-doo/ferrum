@@ -9,6 +9,10 @@ pub const RELEASES: &[Release] = &[Release {
     date: "Dec 4",
     highlights: &[
         Highlight::new(
+            "Local history, auto-save and hot exit",
+            "Every save keeps a snapshot: Local History: Show lists the file's versions to open read-only and restore. auto_save saves by itself after a pause or when focus leaves, and quitting keeps unsaved files for next time.",
+        ),
+        Highlight::new(
             "What's new",
             "After an update FerrumIDE shows what changed, once. The app menu's What's New… shows it again.",
         ),

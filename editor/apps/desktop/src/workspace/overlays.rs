@@ -66,6 +66,10 @@ impl Workspace {
                 Some(items) => (items, "Start debugging…"),
                 None => return,
             },
+            PickerKind::LocalHistory => match self.local_history_items(cx) {
+                Some(items) => (items, "Timeline: open a saved version…"),
+                None => return,
+            },
             PickerKind::Tasks => {
                 let items = self.task_items();
                 if items.is_empty() {
@@ -237,6 +241,7 @@ impl Workspace {
             PickerKind::CodeActions => self.run_code_action_payload(&payload, cx),
             PickerKind::Agents => self.agent_payload(&payload, window, cx),
             PickerKind::DebugConfigs => self.debug_payload(&payload, cx),
+            PickerKind::LocalHistory => self.open_snapshot_payload(&payload, window, cx),
             PickerKind::Theme | PickerKind::IconTheme => {}
         }
     }

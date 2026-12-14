@@ -1,6 +1,7 @@
 //! Closing a window and quitting with several windows open: quitting asks
-//! about unsaved changes in every window; closing one of several windows
-//! asks about its own and leaves the others running.
+//! about unsaved changes in every window (or, with `hot_exit`, keeps them
+//! for the next launch); closing one of several windows asks about its own
+//! and leaves the others running.
 
 use ferrum_ui::prelude::*;
 use gpui::PromptLevel;
@@ -81,6 +82,13 @@ impl Workspace {
             .collect();
         let own = dirty.len();
         dirty.extend(elsewhere.iter().cloned());
+        // Hot exit: unsaved buffers come back next launch, no questions.
+        if cx.global::<crate::settings::Settings>().config.hot_exit
+            && self.save_session_hot(&elsewhere, cx)
+        {
+            cx.quit();
+            return;
+        }
         if dirty.is_empty() {
             self.save_session(cx);
             cx.quit();

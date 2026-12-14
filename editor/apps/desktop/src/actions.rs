@@ -167,6 +167,7 @@ pub fn set_menus(cx: &mut App) {
             item("Save As…", "core:save-as"),
             item("Save All", "core:save-all"),
             item("Reload File", "core:reload-file"),
+            item("Local History…", "local-history:show"),
             MenuItem::separator(),
             item("Reopen Closed Tab", "core:reopen-closed-tab"),
             item("Close Tab", "core:close-tab"),

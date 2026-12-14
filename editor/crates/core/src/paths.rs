@@ -26,6 +26,10 @@ pub struct UserFiles {
     pub icon_themes_dir: PathBuf,
     /// Language servers (and Node.js / Go) installed by the editor.
     pub servers_dir: PathBuf,
+    /// Local history: a snapshot of every saved file.
+    pub history_dir: PathBuf,
+    /// Hot exit: unsaved buffers kept between launches.
+    pub backups_dir: PathBuf,
 }
 
 impl UserFiles {
@@ -41,6 +45,8 @@ impl UserFiles {
             themes_dir: dir.join("themes"),
             icon_themes_dir: dir.join("icon-themes"),
             servers_dir: dir.join("servers"),
+            history_dir: dir.join("history"),
+            backups_dir: dir.join("backups"),
             dir,
         }
     }
