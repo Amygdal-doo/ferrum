@@ -113,6 +113,7 @@ impl Workspace {
                 tree.update(cx, |tree, cx| tree.refresh(cx));
             }
         }
+        self.update_code_index(&paths, cx);
         let open_changed = self
             .all_editors()
             .iter()
@@ -143,6 +144,7 @@ impl Workspace {
         for editor in self.all_editors() {
             editor.update(cx, |e, cx| e.apply_settings(cx));
         }
+        self.refresh_trust(cx);
         match problems.first() {
             Some(first) => {
                 let more = problems.len() - 1;
