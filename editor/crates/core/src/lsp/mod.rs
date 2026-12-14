@@ -11,6 +11,7 @@ pub mod install;
 pub mod position;
 pub mod preview;
 pub mod servers;
+pub mod symbols;
 pub mod transport;
 pub mod types;
 

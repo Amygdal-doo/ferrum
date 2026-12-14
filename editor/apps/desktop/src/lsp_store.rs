@@ -573,6 +573,21 @@ impl LspStore {
         }
     }
 
+    /// Clients of the ready servers that search the project's symbols
+    /// (`workspace/symbol`).
+    pub fn symbol_clients(&self) -> Vec<Client> {
+        self.servers
+            .iter()
+            .filter(|s| s.state == ServerState::Ready)
+            .filter(|s| {
+                s.client.capabilities().is_some_and(|c| {
+                    ferrumeditor_core::lsp::features::has_capability(&c, "workspaceSymbolProvider")
+                })
+            })
+            .map(|s| s.client.clone())
+            .collect()
+    }
+
     pub fn has_servers(&self) -> bool {
         self.servers
             .iter()

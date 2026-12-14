@@ -37,6 +37,12 @@ impl EditorView {
             self.minimap_scroll_to(event.position, cx);
             return;
         }
+        if let Some(index) = layout.sticky_line_at(event.position)
+            && self.click_sticky(index, cx)
+        {
+            self.drag = None;
+            return;
+        }
         let offset = layout.offset_at(event.position, &self.state, &self.display_map);
         let in_gutter = event.position.x < layout.bounds.left() + layout.gutter_width;
         // The gutter's left lane toggles breakpoints.

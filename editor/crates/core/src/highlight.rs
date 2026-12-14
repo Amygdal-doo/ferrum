@@ -159,6 +159,15 @@ pub(crate) fn grammar(language: Language) -> Option<tree_sitter::Language> {
     config(language).map(|config| config.language.clone())
 }
 
+/// The syntax tree of `source` (for folding and the outline); `None` for
+/// plain text or when parsing fails.
+pub fn parse_tree(language: Language, source: &str) -> Option<tree_sitter::Tree> {
+    let grammar = grammar(language)?;
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(&grammar).ok()?;
+    parser.parse(source, None)
+}
+
 fn markdown_inline_config() -> Option<&'static HighlightConfiguration> {
     static INLINE: Slot = OnceLock::new();
     INLINE

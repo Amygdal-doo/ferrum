@@ -16,12 +16,14 @@ mod git;
 mod logs;
 mod lsp;
 mod lsp_edits;
+mod outline;
 mod overlays;
 mod panes;
 mod quit;
 mod search;
 mod session;
 mod status_bar;
+mod symbols;
 mod tasks;
 mod terminal;
 mod themes;
@@ -108,6 +110,8 @@ pub struct Workspace {
     logs_options: Option<crate::logs::Options>,
     debugger: Entity<crate::debug::Debugger>,
     debug_panel: Entity<crate::debug::DebugPanel>,
+    /// Go to Symbol's preview, the workspace symbol search, the Outline.
+    symbol_ui: symbols::SymbolUi,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -189,6 +193,7 @@ impl Workspace {
             logs_options: None,
             debugger,
             debug_panel,
+            symbol_ui: symbols::SymbolUi::default(),
             _subscriptions: subscriptions,
         };
         // Tool pane layouts of every project (also when not restoring).
@@ -393,6 +398,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.update_window_title(window, cx);
         self.sync_chat_visibility(cx);
+        self.follow_outline(cx);
         let colors = cx.theme().colors().clone();
         if !cx.has_active_drag() {
             self.tools.dragging = false;
@@ -597,6 +603,10 @@ impl Workspace {
 
     pub fn picker_open(&self) -> bool {
         self.picker.is_some()
+    }
+
+    pub fn picker(&self) -> Option<Entity<Picker>> {
+        self.picker.clone()
     }
 
     pub fn debugger(&self) -> &Entity<crate::debug::Debugger> {

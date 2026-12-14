@@ -74,9 +74,29 @@ pub struct LayoutSnapshot {
     pub rows: Vec<RowLayout>,
     /// The minimap strip, when shown.
     pub minimap: Option<super::minimap::MinimapLayout>,
+    /// Buffer rows of the header lines sticky scroll pinned at the top.
+    pub sticky_rows: Vec<usize>,
 }
 
 impl LayoutSnapshot {
+    /// Which pinned sticky line is under `position`, if any (the minimap
+    /// and scrollbar beside them excluded).
+    pub fn sticky_line_at(&self, position: Point<Pixels>) -> Option<usize> {
+        let y = position.y - self.bounds.top();
+        if self.sticky_rows.is_empty() || y < px(0.) || position.x < self.bounds.left() {
+            return None;
+        }
+        if self
+            .minimap
+            .as_ref()
+            .is_some_and(|m| position.x >= m.bounds.left())
+        {
+            return None;
+        }
+        let index = (y / self.line_height).floor() as usize;
+        (index < self.sticky_rows.len()).then_some(index)
+    }
+
     pub fn display_row_at(&self, y: Pixels) -> isize {
         ((y - self.bounds.top() + self.scroll_y) / self.line_height).floor() as isize
     }

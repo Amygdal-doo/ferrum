@@ -149,6 +149,7 @@ impl EditorView {
             "editor:toggle-line-numbers" => self.show_line_numbers = !self.show_line_numbers,
             "editor:toggle-indent-guides" => self.show_indent_guides = !self.show_indent_guides,
             "editor:toggle-minimap" => self.show_minimap = !self.show_minimap,
+            "editor:toggle-sticky-scroll" => self.show_sticky_scroll = !self.show_sticky_scroll,
             _ => return false,
         }
         self.marked_range = None;

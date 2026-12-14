@@ -108,6 +108,7 @@ impl EditorView {
             synced: self.state.buffer().version(),
         });
         self.refresh_diagnostics(cx);
+        self.schedule_symbols(false, cx);
         cx.notify();
     }
 
@@ -118,6 +119,10 @@ impl EditorView {
         self.lsp.hover = None;
         self.completion = None;
         self.actions = Default::default();
+        if self.symbols_from_server() {
+            cx.emit(EditorEvent::SymbolsChanged);
+        }
+        self.clear_lsp_symbols();
         if let Some(doc) = self.lsp.doc.take() {
             doc.client.notify(
                 "textDocument/didClose",
@@ -141,6 +146,7 @@ impl EditorView {
             {
                 self.attach_lsp(cx);
             }
+            LspEvent::Status if self.wants_lsp_symbols() => self.schedule_symbols(false, cx),
             LspEvent::Restarted => {
                 // The old server is gone; don't send it didClose.
                 self.lsp.doc = None;

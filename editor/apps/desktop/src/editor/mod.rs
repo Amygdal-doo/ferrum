@@ -4,7 +4,8 @@
 //! dispatch in `commands`, background work in `background`, find support
 //! in `search`, code folding in `folding`, the minimap in `minimap`,
 //! ⌘K agent edits in `inline_edit`; language server features in `lsp`, `lsp_actions`,
-//! `completion` and `popups`.
+//! `completion` and `popups`; the file's symbols in `symbols`, sticky scroll
+//! in `sticky`.
 
 mod background;
 mod commands;
@@ -20,6 +21,8 @@ mod lsp_actions;
 mod minimap;
 mod popups;
 mod search;
+mod sticky;
+mod symbols;
 
 use ferrum_ui::theme::ActiveTheme as _;
 use std::ops::Range;
@@ -91,6 +94,8 @@ pub enum EditorEvent {
     CodeActions(Vec<ferrumeditor_core::lsp::features::CodeAction>),
     /// The breakpoint lane of the gutter was clicked at this 0-based line.
     ToggleBreakpoint(usize),
+    /// The file's symbols changed (breadcrumbs and outline redraw).
+    SymbolsChanged,
 }
 
 /// Debugger marks for the gutter: breakpoints (0-based line, verified by
@@ -129,6 +134,7 @@ pub struct EditorView {
     pub show_line_numbers: bool,
     pub show_indent_guides: bool,
     pub show_minimap: bool,
+    pub show_sticky_scroll: bool,
     /// A click in the minimap is being dragged.
     minimap_drag: bool,
     scroll_y: Pixels,
@@ -158,6 +164,7 @@ pub struct EditorView {
     /// Widest line in chars (for horizontal scrolling), keyed by version.
     widest_line: (u64, usize),
     pub(crate) lsp: lsp::LspState,
+    symbols: symbols::SymbolState,
     actions: lsp_actions::LspActions,
     completion: Option<completion::CompletionMenu>,
     completion_task: Option<Task<()>>,
@@ -213,6 +220,7 @@ impl EditorView {
             show_line_numbers: config.show_line_numbers,
             show_indent_guides: config.show_indent_guides,
             show_minimap: config.minimap,
+            show_sticky_scroll: config.sticky_scroll,
             minimap_drag: false,
             scroll_y: px(0.),
             scroll_x: px(0.),
@@ -236,6 +244,7 @@ impl EditorView {
             last_layout: None,
             widest_line: (u64::MAX, 0),
             lsp: lsp::LspState::default(),
+            symbols: symbols::SymbolState::default(),
             actions: lsp_actions::LspActions::default(),
             completion: None,
             completion_task: None,
@@ -286,6 +295,7 @@ impl EditorView {
         self.show_line_numbers = settings.config.show_line_numbers;
         self.show_indent_guides = settings.config.show_indent_guides;
         self.show_minimap = settings.config.minimap;
+        self.show_sticky_scroll = settings.config.sticky_scroll;
         cx.notify();
     }
 
@@ -397,6 +407,7 @@ impl EditorView {
         self.schedule_highlight(cx);
         self.schedule_git_diff(cx);
         self.schedule_lsp_sync(cx);
+        self.schedule_symbols(true, cx);
         self.hide_hover(cx);
         self.search.refresh(&self.state);
         cx.emit(EditorEvent::Edited);

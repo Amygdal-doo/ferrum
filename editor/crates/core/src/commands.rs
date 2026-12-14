@@ -122,7 +122,13 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("tree-view:collapse", T, &["left"]),
     ("tree-view:open-selected", T, &["enter", "space"]),
     ("tree-view:reveal-in-finder", T, &[]),
-    ("fuzzy-finder:toggle-file-finder", W, &["cmd-p", "cmd-t"]),
+    ("fuzzy-finder:toggle-file-finder", W, &["cmd-p"]),
+    // Symbols: ⌘R as in Atom / Sublime (⇧⌘O, VS Code's, opens a folder
+    // here), ⌘T as in VS Code.
+    ("symbols:go-to-symbol-in-file", W, &["cmd-r"]),
+    ("symbols:go-to-symbol-in-workspace", W, &["cmd-t"]),
+    ("outline:toggle", W, &[]),
+    ("breadcrumbs:toggle", W, &[]),
     ("command-palette:toggle", W, &["cmd-shift-p"]),
     ("go-to-line:toggle", W, &["ctrl-g"]),
     ("find-and-replace:show", W, &["cmd-f"]),
@@ -201,6 +207,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:toggle-line-numbers", W, &[]),
     ("editor:toggle-indent-guides", W, &[]),
     ("editor:toggle-minimap", W, &[]),
+    ("editor:toggle-sticky-scroll", W, &[]),
     // Editing
     ("editor:undo", E, &["cmd-z"]),
     ("editor:redo", E, &["cmd-shift-z", "cmd-y"]),

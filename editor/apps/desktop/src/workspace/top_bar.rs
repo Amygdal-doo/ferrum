@@ -93,6 +93,7 @@ impl Workspace {
                 )
                 .child(div().px_1().child(self.project_bar.clone()))
                 .child(div().flex_1().min_h_0().child(tree))
+                .children(self.render_outline(cx))
                 .into_any_element(),
         )
     }

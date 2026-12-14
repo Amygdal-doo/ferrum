@@ -458,6 +458,10 @@ fn initialize_params(root: &Path, initialization_options: Option<Value>) -> Valu
                 },
                 "executeCommand": { "dynamicRegistration": false },
                 "didChangeWatchedFiles": { "dynamicRegistration": false },
+                "symbol": {
+                    "dynamicRegistration": false,
+                    "symbolKind": { "valueSet": (1..=26).collect::<Vec<u32>>() },
+                },
             },
             "window": { "workDoneProgress": true },
             "textDocument": {
@@ -479,6 +483,10 @@ fn initialize_params(root: &Path, initialization_options: Option<Value>) -> Valu
                 "hover": { "contentFormat": ["markdown", "plaintext"] },
                 "definition": { "linkSupport": true },
                 "references": { "dynamicRegistration": false },
+                "documentSymbol": {
+                    "hierarchicalDocumentSymbolSupport": true,
+                    "symbolKind": { "valueSet": (1..=26).collect::<Vec<u32>>() },
+                },
                 "rename": { "prepareSupport": true, "honorsChangeAnnotations": false },
                 "codeAction": {
                     "codeActionLiteralSupport": {

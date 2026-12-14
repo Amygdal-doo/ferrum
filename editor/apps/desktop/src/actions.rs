@@ -212,6 +212,11 @@ pub fn set_menus(cx: &mut App) {
         ]),
         Menu::new("Code").items([
             item("Go to Definition", "editor:go-to-definition"),
+            item("Go to Symbol in File…", "symbols:go-to-symbol-in-file"),
+            item(
+                "Go to Symbol in Workspace…",
+                "symbols:go-to-symbol-in-workspace",
+            ),
             item("Find All References", "editor:find-references"),
             item("Rename Symbol…", "editor:rename-symbol"),
             item("Code Actions…", "editor:show-code-actions"),
@@ -255,6 +260,9 @@ pub fn set_menus(cx: &mut App) {
             item("Toggle Line Numbers", "editor:toggle-line-numbers"),
             item("Toggle Indent Guides", "editor:toggle-indent-guides"),
             item("Toggle Minimap", "editor:toggle-minimap"),
+            item("Toggle Sticky Scroll", "editor:toggle-sticky-scroll"),
+            item("Toggle Breadcrumbs", "breadcrumbs:toggle"),
+            item("Toggle Outline", "outline:toggle"),
             MenuItem::separator(),
             item("Fold", "editor:fold"),
             item("Unfold", "editor:unfold"),

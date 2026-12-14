@@ -50,6 +50,12 @@ handling are its own; nothing from Zed's editor stack (`editor`, `language`, `pr
 | Autocomplete: as you type (and on trigger characters such as `.`) or with Ctrl+Space / Cmd+I; server items (snippets with tab stops, auto-import edits) or words from the file when there is no server; ↑/↓, Enter / Tab to insert, Escape to close; `autocomplete = false` turns off the automatic menu | ✅ ranking / snippets unit-tested; typing → menu → insert headless-tested; menu drawing not hand-tested |
 | Problems: wavy underlines and gutter dots coloured by severity, hover (or Cmd+K Cmd+I) for the message and the server's type / docs, F8 / Shift+F8 to step through, error / warning counts in the status bar, Ctrl+Shift+M lists every problem in the project | ✅ mapping and list headless-tested; drawing not hand-tested |
 | Go to definition: F12 or Cmd+click; several results open a picker; Ctrl+- / Ctrl+Shift+- go back / forward | ✅ headless-tested |
+| Document symbols: `textDocument/documentSymbol` (hierarchical `DocumentSymbol[]` and flat `SymbolInformation[]`, nested by their ranges), asked again 300 ms after edits; files without a server get a tree-sitter outline (Rust, JS/TS/TSX, Python, Go, Bash, CSS, Markdown sections, JSON / YAML / TOML keys, HTML elements) | ✅ parsing and outlines unit-tested; both answer shapes and edits headless-tested with a scripted server |
+| Go to Symbol in File (⌘R): the file's symbols in order, indented, with kind badges; starts on the symbol at the caret; ↑/↓ moves the editor to the symbol, Escape puts it back, Enter goes there (Ctrl+- returns); typing fuzzy-filters | ✅ preview / Escape / Enter / back headless-tested; drawing not hand-tested |
+| Go to Symbol in Workspace (⌘T): `workspace/symbol` on every ready server that offers it, asked as you type (120 ms pause), Enter opens the file at the symbol; without such a server, the open files' symbols | ✅ server search and the fallback headless-tested |
+| Breadcrumbs above each editor (`breadcrumbs = true`, *Breadcrumbs: Toggle*, Settings › Editor): folders (click reveals in the tree), the file (click: Go to Symbol), then the symbols around the caret (click: a picker of that symbol's level, starting on it) | ✅ chain and symbol click headless-tested; drawing not hand-tested |
+| Outline section under the tree view: the active file's symbols with kind badges, the one at the caret highlighted and scrolled into view, click to go there; *Outline: Toggle* hides it | ✅ click headless-tested; following and drawing not hand-tested |
+| Sticky scroll (`sticky_scroll = true`, *Editor: Toggle Sticky Scroll*, Settings › Editor): the first lines of the scopes around the top line (the tree-sitter folding regions) pinned above the text with their line numbers, at most 5 (a third of the view); a click on one jumps there; the caret is kept out from under them | ✅ header choice unit-tested; pinning, click and toggle headless-tested; drawing not hand-tested |
 | Rename symbol (F2): `prepareRename`, an inline input over the symbol (Enter renames, Escape cancels), a preview of every changed line per file (Enter / *Apply* applies, Escape / *Cancel* drops it), then the `WorkspaceEdit` applied across files (`changes` or `documentChanges`, incl. create / rename / delete file operations); each open file changes as one undo step, files that are not open are edited on disk (servers are told via `didChangeWatchedFiles`) | ✅ edit parsing / applying unit-tested; preview unit-tested; F2 → input → preview → cancel / apply across an open and an unopened file → undo headless-tested |
 | Find all references (Shift+F12): results grouped by file with preview lines in the bottom panel; click to open | ✅ grouping unit-tested; headless-tested |
 | Code actions / quick fixes (Cmd+.): actions for the selection and the problems under it (preferred and quick fixes first) in a picker; edits applied, commands run with `workspace/executeCommand`, edits the server sends back (`workspace/applyEdit`) applied and answered; `codeAction/resolve` when needed | ✅ parsing unit-tested; edit and command actions headless-tested |
@@ -73,8 +79,10 @@ pane's tab titles come from FerrumTerm (a task's tab shows `sh`, its OSC title a
 styles (bold / italic) and semantic token colours are not imported; icon SVGs are single-colour
 masks (multi-colour icons are flattened to one tint).
 Language servers: range / on-type formatting, a lightbulb or gutter hint for code actions,
-inlay hints, semantic highlighting, workspace symbols, incremental document
-sync; undo for edits a rename makes in files that are not open (they are saved directly);
+inlay hints, semantic highlighting, incremental document
+sync; `workspaceSymbol/resolve` (a symbol with only a file opens at its top); sticky scroll does
+not push the last pinned line up as its scope ends, and the Outline only shows while the tree
+view does (a folder is open); undo for edits a rename makes in files that are not open (they are saved directly);
 updating installed servers (Language Server: Install reinstalls the latest). The project bar's
 recent-projects list is not updated by the headless tests (they never write
 `~/.ferrum/projects.json`).
@@ -111,7 +119,7 @@ the other apps; before the rename to FerrumIDE it opened `config.toml`.
 - **`config.toml`** — font family/size, line height, `theme`, `icon_theme`, `show_file_icons`,
   `[[agents]]` and `agent_idle_seconds` (see [AI agents](#ai-agents)),
   `terminal_shell` (empty = your login shell), tab size, soft tabs, soft wrap,
-  line numbers, indent guides, current-line highlight, auto-close, auto-indent, trim trailing
+  line numbers, indent guides, minimap, `breadcrumbs`, `sticky_scroll`, current-line highlight, auto-close, auto-indent, trim trailing
   whitespace, final newline, scroll past end, session restore, `format_on_save`, and
   `[languages.<id>]` overrides (`tab_size`, `soft_tabs`, `soft_wrap`, `format_on_save`).
 - **`keymap.toml`** — `"keys" = "command:name"` under `[bindings]`; `""` unbinds. The default
@@ -171,7 +179,11 @@ stop…):
 | `tree-view:collapse` | `left` | tree view |
 | `tree-view:open-selected` | `enter`, `space` | tree view |
 | `tree-view:reveal-in-finder` | — | tree view |
-| `fuzzy-finder:toggle-file-finder` | `cmd-p`, `cmd-t` | window |
+| `fuzzy-finder:toggle-file-finder` | `cmd-p` | window |
+| `symbols:go-to-symbol-in-file` | `cmd-r` | window |
+| `symbols:go-to-symbol-in-workspace` | `cmd-t` | window |
+| `outline:toggle` | — | window |
+| `breadcrumbs:toggle` | — | window |
 | `command-palette:toggle` | `cmd-shift-p` | window |
 | `go-to-line:toggle` | `ctrl-g` | window |
 | `find-and-replace:show` | `cmd-f` | window |
@@ -233,6 +245,8 @@ stop…):
 | `editor:toggle-soft-wrap` | `alt-z` | window |
 | `editor:toggle-line-numbers` | — | window |
 | `editor:toggle-indent-guides` | — | window |
+| `editor:toggle-minimap` | — | window |
+| `editor:toggle-sticky-scroll` | — | window |
 | `editor:undo` | `cmd-z` | editor |
 | `editor:redo` | `cmd-shift-z`, `cmd-y` | editor |
 | `editor:copy` | `cmd-c` | editor |
@@ -305,7 +319,7 @@ stop…):
 | `editor:select-page-down` | `shift-pagedown` | editor |
 
 ## Language servers
-Completions, problems, go to definition, rename (F2), references (Shift+F12), code actions
+Completions, problems, go to definition, document / workspace symbols (⌘R / ⌘T), rename (F2), references (Shift+F12), code actions
 (Cmd+.), formatting (Shift+Alt+F, and on save) and signature help come from the language
 server for the file's language. The project switcher (⌥⌘O) is not an editor command: it is
 bound by the shared project bar. You don't need to install anything: the first time you open a Rust, Go, TypeScript /
@@ -716,7 +730,7 @@ apps/desktop/      GPUI app (binary `ferrumeditor`)
                    text runs), input (mouse, scroll, IME), commands, search, background
                    (highlighting, git marks), lsp / lsp_actions / completion / popups
                    (problems, hover, rename input, references, code actions, formatting,
-                   signature help)
+                   signature help), symbols (server / tree-sitter), sticky (sticky scroll)
   workspace/       root view: panes/tabs, files (open/save/close/reload/quit), overlays
                    (palette, finder, go to line, find bar, find in files, preview), themes
                    (selectors, preview, install, VS Code import), tools/ (the tool panes:
@@ -724,7 +738,8 @@ apps/desktop/      GPUI app (binary `ferrumeditor`)
                    commands run in the terminal), top_bar (project bar + [Git] [Agent]
                    [Term]), git / terminal / agents / debug (commands, pickers, glue), lsp /
                    lsp_edits (workspace edits, references panel, code action picker, format
-                   on save), dialogs, watcher, session, status bar
+                   on save), symbols (Go to Symbol in file / workspace), outline
+                   (breadcrumbs, Outline section), dialogs, watcher, session, status bar
   debug/           debugger (session driver over the core DAP client), panel (Debug pane)
   ci/              CI page over `ferrumci-core`: CiView (project → GitHub repo, tabs, status
                    line), load (requests), runs, detail, logview, dispatch, pulls, signin,
@@ -739,7 +754,7 @@ apps/desktop/      GPUI app (binary `ferrumeditor`)
   tests_ci.rs tests_logs.rs   headless GPUI tests
 crates/core/       pure logic, no GPUI: buffer, selection, history, editor/ (all editing
                    commands), text (boundaries), display (tabs, wrap, display map), find,
-                   project_search, fuzzy, language, highlight, git, config, keymap,
+                   project_search, fuzzy, language, highlight, symbols (outline, chains), git, config, keymap,
                    theme/ (tokens, built-ins, Material, TOML format, VS Code import incl.
                    .vsix, registry, overrides), icons/ (built-in and Material sets,
                    manifests, registry), lsp/ (client, edits, features, installers),

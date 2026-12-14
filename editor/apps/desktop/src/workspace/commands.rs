@@ -150,6 +150,7 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("tasks:rerun-last", |w, window, cx| {
         w.rerun_last_task(window, cx)
     });
+    super::symbols::register(&mut r);
     r.register("problems:show", |w, window, cx| {
         w.toggle_picker(PickerKind::Problems, window, cx)
     });

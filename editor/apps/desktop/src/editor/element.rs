@@ -43,6 +43,8 @@ pub struct Frame {
     pub(super) gutter_marks: Vec<PaintQuad>,
     /// The minimap strip (background, visible part, row blocks).
     pub(super) minimap: Vec<PaintQuad>,
+    /// Sticky scroll's pinned header lines.
+    pub(super) sticky: super::sticky::StickyFrame,
     scrollbar: Option<PaintQuad>,
 }
 
@@ -196,10 +198,56 @@ impl Element for EditorElement {
                 }
             },
         );
+        paint_sticky(frame, window, cx);
         if let Some(scrollbar) = frame.scrollbar.take() {
             window.paint_quad(scrollbar);
         }
     }
+}
+
+/// The pinned header lines over the top of the text and gutter.
+fn paint_sticky(frame: &mut Frame, window: &mut Window, cx: &mut App) {
+    if frame.sticky.rows.is_empty() {
+        return;
+    }
+    let line_height = frame.layout.line_height;
+    for quad in frame.sticky.quads.drain(..) {
+        window.paint_quad(quad);
+    }
+    window.with_content_mask(
+        Some(ContentMask {
+            bounds: frame.text_area,
+        }),
+        |window| {
+            let origin_x = frame.layout.text_left - frame.layout.scroll_x;
+            for row in &frame.sticky.rows {
+                if let Err(error) = row.shaped.paint(
+                    point(origin_x, row.top),
+                    line_height,
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                ) {
+                    eprintln!("ferrumeditor: failed to paint a sticky line: {error:#}");
+                }
+            }
+        },
+    );
+    window.with_content_mask(
+        Some(ContentMask {
+            bounds: frame.gutter,
+        }),
+        |window| {
+            for (number, origin) in &frame.sticky.numbers {
+                if let Err(error) =
+                    number.paint(*origin, line_height, TextAlign::Left, None, window, cx)
+                {
+                    eprintln!("ferrumeditor: failed to paint a line number: {error:#}");
+                }
+            }
+        },
+    );
 }
 
 impl EditorView {
@@ -244,8 +292,11 @@ impl EditorView {
             let row = self.display_map.to_display(self.state.buffer(), head).row;
             let top = line_height * row as f32;
             let margin = (line_height * 3.).min(viewport / 4.);
-            if top < self.scroll_y + margin {
-                self.scroll_y = top - margin;
+            // Not under the lines sticky scroll pins.
+            let pinned = self.last_layout.as_ref().map_or(0, |l| l.sticky_rows.len());
+            let top_margin = margin.max(line_height * pinned as f32);
+            if top < self.scroll_y + top_margin {
+                self.scroll_y = top - top_margin;
             } else if top + line_height > self.scroll_y + viewport - margin {
                 self.scroll_y = top + line_height - viewport + margin;
             }
@@ -315,6 +366,7 @@ impl EditorView {
             first_row,
             rows,
             minimap: None,
+            sticky_rows: Vec::new(),
         };
         let mut frame = Frame {
             gutter: Bounds::new(bounds.origin, size(gutter_width, bounds.size.height)),
@@ -333,11 +385,26 @@ impl EditorView {
             numbers: Vec::new(),
             gutter_marks: Vec::new(),
             minimap: Vec::new(),
+            sticky: Default::default(),
             scrollbar: None,
             layout,
         };
         self.decorate(&mut frame, style, &theme);
         self.gutter(&mut frame, style, &theme, window);
+        let sticky_rows = self.sticky_rows(first_row, visible.saturating_sub(1));
+        if !sticky_rows.is_empty() {
+            let text_right = bounds.right() - SCROLLBAR_WIDTH - minimap_width;
+            frame.sticky = self.sticky_frame(
+                &sticky_rows,
+                (bounds, gutter_width, text_right),
+                style,
+                &theme,
+                (text_color, &squiggles),
+                &highlights,
+                window,
+            );
+            frame.layout.sticky_rows = sticky_rows;
+        }
         if self.show_minimap {
             let input = super::minimap::MinimapInput {
                 bounds: Bounds::new(
@@ -376,6 +443,83 @@ impl EditorView {
         }
         self.last_layout = Some(frame.layout.clone());
         frame
+    }
+
+    /// Shapes the pinned header lines and their backgrounds and numbers.
+    #[allow(clippy::too_many_arguments)]
+    fn sticky_frame(
+        &self,
+        sticky_rows: &[usize],
+        (bounds, gutter_width, text_right): (Bounds<Pixels>, Pixels, Pixels),
+        style: &FrameStyle,
+        theme: &ferrumeditor_core::theme::Theme,
+        text: (Hsla, &[(std::ops::Range<usize>, Hsla)]),
+        highlights: &[ferrumeditor_core::highlight::HighlightSpan],
+        window: &mut Window,
+    ) -> super::sticky::StickyFrame {
+        let line_height = style.line_height;
+        let mut out = super::sticky::StickyFrame::default();
+        let height = line_height * sticky_rows.len() as f32;
+        // Opaque, even in translucent window themes: text scrolls under it.
+        let opaque = |color: Hsla| Hsla { a: 1., ..color };
+        out.quads.push(fill(
+            Bounds::new(bounds.origin, size(gutter_width, height)),
+            opaque(ui(theme, "gutter")),
+        ));
+        out.quads.push(fill(
+            Bounds::new(
+                point(bounds.left() + gutter_width, bounds.top()),
+                size(text_right - bounds.left() - gutter_width, height),
+            ),
+            opaque(ui(theme, "editor")),
+        ));
+        out.quads.push(fill(
+            Bounds::new(
+                point(bounds.left(), bounds.top() + height - px(1.)),
+                size(text_right - bounds.left(), px(1.)),
+            ),
+            ui(theme, "border"),
+        ));
+        let number_color = ui(theme, "line_number");
+        for (i, &row) in sticky_rows.iter().enumerate() {
+            let display_row = self.display_map.first_display_row(row);
+            let top = bounds.top() + line_height * i as f32;
+            if let Some(mut layout) = self
+                .shape_rows(
+                    display_row..display_row + 1,
+                    bounds,
+                    style,
+                    theme,
+                    text,
+                    highlights,
+                    window,
+                )
+                .pop()
+            {
+                layout.top = top;
+                out.rows.push(layout);
+            }
+            if self.show_line_numbers {
+                let number: SharedString = (row + 1).to_string().into();
+                let run = TextRun {
+                    len: number.len(),
+                    font: style.font.clone(),
+                    color: number_color,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let shaped = window
+                    .text_system()
+                    .shape_line(number, style.font_size, &[run], None);
+                let x = bounds.left() + gutter_width
+                    - super::folding::FOLD_LANE
+                    - px(2.)
+                    - shaped.width;
+                out.numbers.push((shaped, point(x, top)));
+            }
+        }
+        out
     }
 
     #[allow(clippy::too_many_arguments)]

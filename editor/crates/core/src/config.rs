@@ -23,6 +23,11 @@ pub struct Config {
     pub show_indent_guides: bool,
     /// A minimap of the file at the right of the text.
     pub minimap: bool,
+    /// The path and the symbols at the caret above the editor.
+    pub breadcrumbs: bool,
+    /// The header lines of the scopes around the top line pinned at the
+    /// top of the editor while scrolling.
+    pub sticky_scroll: bool,
     pub highlight_current_line: bool,
     pub auto_close_brackets: bool,
     pub auto_indent: bool,
@@ -144,6 +149,8 @@ impl Default for Config {
             show_line_numbers: true,
             show_indent_guides: true,
             minimap: true,
+            breadcrumbs: true,
+            sticky_scroll: true,
             highlight_current_line: true,
             auto_close_brackets: true,
             auto_indent: true,
@@ -176,6 +183,8 @@ const KNOWN_KEYS: &[&str] = &[
     "show_line_numbers",
     "show_indent_guides",
     "minimap",
+    "breadcrumbs",
+    "sticky_scroll",
     "highlight_current_line",
     "auto_close_brackets",
     "auto_indent",
@@ -318,6 +327,8 @@ soft_wrap = false
 show_line_numbers = true
 show_indent_guides = true
 minimap = true               # a map of the file at the right ("Editor: Toggle Minimap")
+breadcrumbs = true           # path and symbols at the caret above the editor
+sticky_scroll = true         # pin the enclosing scopes' first lines while scrolling
 highlight_current_line = true
 auto_close_brackets = true
 auto_indent = true
