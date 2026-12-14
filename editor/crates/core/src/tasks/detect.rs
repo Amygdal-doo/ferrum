@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use ferrumeditor_host::{Fs, LocalFs};
 use serde_json::Value;
 
 use super::{Task, TaskGroup};
@@ -9,12 +10,17 @@ use super::{Task, TaskGroup};
 /// Every task found in `root`, `.vscode/tasks.json` first (the project's
 /// own choice), then Cargo, Go, package.json scripts and Makefile targets.
 pub fn detect(root: &Path) -> Vec<Task> {
+    detect_with(&LocalFs, root)
+}
+
+/// [`detect`] reading the project from `fs`.
+pub fn detect_with(fs: &dyn Fs, root: &Path) -> Vec<Task> {
     let mut tasks = Vec::new();
-    vscode(root, &mut tasks);
-    cargo(root, &mut tasks);
-    go(root, &mut tasks);
-    node(root, &mut tasks);
-    make(root, &mut tasks);
+    vscode(fs, root, &mut tasks);
+    cargo(fs, root, &mut tasks);
+    go(fs, root, &mut tasks);
+    node(fs, root, &mut tasks);
+    make(fs, root, &mut tasks);
     // Only one default build task.
     let mut seen_default = false;
     for task in &mut tasks {
@@ -39,8 +45,8 @@ fn task(root: &Path, source: &'static str, group: TaskGroup, command: &str) -> T
     }
 }
 
-fn cargo(root: &Path, out: &mut Vec<Task>) {
-    if !root.join("Cargo.toml").is_file() {
+fn cargo(fs: &dyn Fs, root: &Path, out: &mut Vec<Task>) {
+    if !fs.is_file(&root.join("Cargo.toml")) {
         return;
     }
     let mut build = task(root, "cargo", TaskGroup::Build, "cargo build");
@@ -63,8 +69,8 @@ fn cargo(root: &Path, out: &mut Vec<Task>) {
     ));
 }
 
-fn go(root: &Path, out: &mut Vec<Task>) {
-    if !root.join("go.mod").is_file() && !root.join("go.work").is_file() {
+fn go(fs: &dyn Fs, root: &Path, out: &mut Vec<Task>) {
+    if !fs.is_file(&root.join("go.mod")) && !fs.is_file(&root.join("go.work")) {
         return;
     }
     let mut build = task(root, "go", TaskGroup::Build, "go build ./...");
@@ -76,26 +82,26 @@ fn go(root: &Path, out: &mut Vec<Task>) {
 }
 
 /// The package manager a project uses, from its lock file.
-fn package_manager(root: &Path) -> &'static str {
-    if root.join("pnpm-lock.yaml").is_file() {
+fn package_manager(fs: &dyn Fs, root: &Path) -> &'static str {
+    if fs.is_file(&root.join("pnpm-lock.yaml")) {
         "pnpm"
-    } else if root.join("yarn.lock").is_file() {
+    } else if fs.is_file(&root.join("yarn.lock")) {
         "yarn"
-    } else if root.join("bun.lockb").is_file() || root.join("bun.lock").is_file() {
+    } else if fs.is_file(&root.join("bun.lockb")) || fs.is_file(&root.join("bun.lock")) {
         "bun"
     } else {
         "npm"
     }
 }
 
-fn node(root: &Path, out: &mut Vec<Task>) {
-    let Ok(source) = std::fs::read_to_string(root.join("package.json")) else {
+fn node(fs: &dyn Fs, root: &Path, out: &mut Vec<Task>) {
+    let Ok(source) = fs.read_to_string(&root.join("package.json")) else {
         return;
     };
     let Ok(package) = serde_json::from_str::<Value>(&source) else {
         return;
     };
-    let pm = package_manager(root);
+    let pm = package_manager(fs, root);
     let scripts = package["scripts"].as_object();
     let mut has_build = false;
     for name in scripts.into_iter().flat_map(|s| s.keys()) {
@@ -117,7 +123,7 @@ fn node(root: &Path, out: &mut Vec<Task>) {
         out.push(t);
     }
     // TypeScript without a build script: a type check still finds errors.
-    if !has_build && root.join("tsconfig.json").is_file() {
+    if !has_build && fs.is_file(&root.join("tsconfig.json")) {
         let runner = match pm {
             "pnpm" => "pnpm exec",
             "yarn" => "yarn",
@@ -135,10 +141,10 @@ fn node(root: &Path, out: &mut Vec<Task>) {
     }
 }
 
-fn make(root: &Path, out: &mut Vec<Task>) {
+fn make(fs: &dyn Fs, root: &Path, out: &mut Vec<Task>) {
     let Some(source) = ["Makefile", "makefile", "GNUmakefile"]
         .iter()
-        .find_map(|n| std::fs::read_to_string(root.join(n)).ok())
+        .find_map(|n| fs.read_to_string(&root.join(n)).ok())
     else {
         return;
     };
@@ -178,8 +184,8 @@ fn make(root: &Path, out: &mut Vec<Task>) {
 }
 
 /// Shell and process tasks from `.vscode/tasks.json`.
-fn vscode(root: &Path, out: &mut Vec<Task>) {
-    let Ok(source) = std::fs::read_to_string(root.join(".vscode").join("tasks.json")) else {
+fn vscode(fs: &dyn Fs, root: &Path, out: &mut Vec<Task>) {
+    let Ok(source) = fs.read_to_string(&root.join(".vscode").join("tasks.json")) else {
         return;
     };
     let Ok(doc) = crate::theme::jsonc::parse(&source) else {

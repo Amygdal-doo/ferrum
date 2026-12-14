@@ -1,0 +1,28 @@
+[package]
+name = "ferrumeditor-host"
+description = "FerrumIDE host seam: the Host, Fs and Process traits the editor reads files, searches, watches and spawns through, plus LocalHost (this machine) — no GPUI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# `conformance::run_conformance`: the behaviour every Host must match, for
+# other crates' tests (RemoteHost over a loopback transport).
+test-support = []
+
+[dependencies]
+# The project walk and search honour ignore files, as FerrumIDE always has.
+ignore.workspace = true
+notify.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+trash.workspace = true
+
+[dev-dependencies]
+ferrumeditor-host = { path = ".", features = ["test-support"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

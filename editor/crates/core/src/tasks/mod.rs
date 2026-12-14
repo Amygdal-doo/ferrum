@@ -7,7 +7,7 @@ mod matcher;
 
 use std::path::PathBuf;
 
-pub use detect::detect;
+pub use detect::{detect, detect_with};
 pub use matcher::{BuildProblem, parse_problems, strip_ansi};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

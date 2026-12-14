@@ -3,8 +3,8 @@
 //! read HEAD's copy of a file (like FerrumGIT, no libgit2).
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
+use ferrumeditor_host::{Fs, Host, LocalFs, LocalHost, ProcessSpec, StdioMode};
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -93,19 +93,29 @@ pub(crate) fn split_lines(text: &str) -> Vec<&str> {
 /// The working-tree root containing `path` (a file or folder), found by
 /// walking up to the first `.git` directory or file.
 pub fn repo_root(path: &Path) -> Option<PathBuf> {
+    repo_root_with(&LocalFs, path)
+}
+
+/// [`repo_root`] on `fs`.
+pub fn repo_root_with(fs: &dyn Fs, path: &Path) -> Option<PathBuf> {
     path.ancestors()
-        .find(|dir| dir.join(".git").exists())
+        .find(|dir| fs.exists(&dir.join(".git")))
         .map(Path::to_path_buf)
 }
 
 /// The git directory of a working tree: `.git` itself, or the target of a
 /// `gitdir:` file (worktrees, submodules).
 pub fn git_dir(repo_root: &Path) -> Option<PathBuf> {
+    git_dir_with(&LocalFs, repo_root)
+}
+
+/// [`git_dir`] on `fs`.
+pub fn git_dir_with(fs: &dyn Fs, repo_root: &Path) -> Option<PathBuf> {
     let dot_git = repo_root.join(".git");
-    if dot_git.is_dir() {
+    if fs.is_dir(&dot_git) {
         return Some(dot_git);
     }
-    let contents = std::fs::read_to_string(&dot_git).ok()?;
+    let contents = fs.read_to_string(&dot_git).ok()?;
     let target = contents.trim().strip_prefix("gitdir:")?.trim();
     let target = PathBuf::from(target);
     Some(if target.is_absolute() {
@@ -117,7 +127,14 @@ pub fn git_dir(repo_root: &Path) -> Option<PathBuf> {
 
 /// Branch name from HEAD, or the short commit id when detached.
 pub fn current_branch(repo_root: &Path) -> Option<String> {
-    let head = std::fs::read_to_string(git_dir(repo_root)?.join("HEAD")).ok()?;
+    current_branch_with(&LocalFs, repo_root)
+}
+
+/// [`current_branch`] on `fs`.
+pub fn current_branch_with(fs: &dyn Fs, repo_root: &Path) -> Option<String> {
+    let head = fs
+        .read_to_string(&git_dir_with(fs, repo_root)?.join("HEAD"))
+        .ok()?;
     let head = head.trim();
     if let Some(reference) = head.strip_prefix("ref:") {
         let reference = reference.trim();
@@ -134,16 +151,20 @@ pub fn current_branch(repo_root: &Path) -> Option<String> {
 /// HEAD's version of `file`; `None` when git is missing, the file is not in
 /// HEAD, or its contents are not UTF-8.
 pub fn head_contents(repo_root: &Path, file: &Path) -> Option<String> {
-    let relative = relative_path(repo_root, file)?;
-    let output = Command::new("git")
+    head_contents_with(&LocalHost, repo_root, file)
+}
+
+/// [`head_contents`] with `git` run on `host`.
+pub fn head_contents_with(host: &dyn Host, repo_root: &Path, file: &Path) -> Option<String> {
+    let relative = relative_path_with(host.fs(), repo_root, file)?;
+    let spec = ProcessSpec::new("git")
         .arg("-C")
         .arg(repo_root)
         .args(["--no-optional-locks", "-c", "core.quotepath=off", "show"])
         .arg(format!("HEAD:{relative}"))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
+        .stdin(StdioMode::Null)
+        .stderr(StdioMode::Null);
+    let output = host.output(&spec).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -152,11 +173,15 @@ pub fn head_contents(repo_root: &Path, file: &Path) -> Option<String> {
 
 /// `file` relative to `repo_root` with `/` separators.
 pub(crate) fn relative_path(repo_root: &Path, file: &Path) -> Option<String> {
+    relative_path_with(&LocalFs, repo_root, file)
+}
+
+fn relative_path_with(fs: &dyn Fs, repo_root: &Path, file: &Path) -> Option<String> {
     let relative = match file.strip_prefix(repo_root) {
         Ok(relative) => relative.to_path_buf(),
         Err(_) => {
-            let root = repo_root.canonicalize().ok()?;
-            let file = file.canonicalize().ok()?;
+            let root = fs.canonicalize(repo_root).ok()?;
+            let file = fs.canonicalize(file).ok()?;
             file.strip_prefix(root).ok()?.to_path_buf()
         }
     };

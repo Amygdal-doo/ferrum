@@ -10,11 +10,11 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::io::{BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
+use ferrumeditor_host::{Host, LocalHost, Process, ProcessSpec};
 use futures::channel::{mpsc::UnboundedSender, oneshot};
 use serde_json::{Value, json};
 
@@ -88,7 +88,7 @@ impl Shared {
 
 /// Kills the server when the last [`Client`] clone goes away.
 struct ChildGuard {
-    child: Mutex<Option<Child>>,
+    child: Mutex<Option<Box<dyn Process>>>,
     shared: Arc<Shared>,
 }
 
@@ -131,20 +131,35 @@ impl Client {
         initialization_options: Option<Value>,
         events: UnboundedSender<ServerEvent>,
     ) -> std::io::Result<Self> {
-        let mut command = Command::new(&launch.program);
-        command
+        Self::spawn_on(
+            &LocalHost,
+            name,
+            launch,
+            root,
+            initialization_options,
+            events,
+        )
+    }
+
+    /// [`Client::spawn`] with the server started on `host`.
+    pub fn spawn_on(
+        host: &dyn Host,
+        name: &str,
+        launch: &Launch,
+        root: &Path,
+        initialization_options: Option<Value>,
+        events: UnboundedSender<ServerEvent>,
+    ) -> std::io::Result<Self> {
+        let mut spec = ProcessSpec::new(&launch.program)
             .args(&launch.args)
-            .current_dir(root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .cwd(root);
         if let Some(path) = &launch.path_env {
-            command.env("PATH", path);
+            spec = spec.env("PATH", path);
         }
-        let mut child = command.spawn()?;
-        let stdin = child.stdin.take().ok_or_else(missing_pipe)?;
-        let stdout = child.stdout.take().ok_or_else(missing_pipe)?;
-        let stderr = child.stderr.take().ok_or_else(missing_pipe)?;
+        let mut child = host.spawn(&spec)?;
+        let stdin = child.take_stdin().ok_or_else(missing_pipe)?;
+        let stdout = child.take_stdout().ok_or_else(missing_pipe)?;
+        let stderr = child.take_stderr().ok_or_else(missing_pipe)?;
         let client = Self::start(
             name,
             stdout,
@@ -169,7 +184,7 @@ impl Client {
         root: &Path,
         initialization_options: Option<Value>,
         events: UnboundedSender<ServerEvent>,
-        child: Option<Child>,
+        child: Option<Box<dyn Process>>,
     ) -> Self {
         let (tx, rx) = mpsc::channel::<Value>();
         let shared = Arc::new(Shared {
