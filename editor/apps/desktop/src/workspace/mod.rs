@@ -25,6 +25,7 @@ mod lsp_nav;
 mod outline;
 mod overlays;
 mod panes;
+mod profiles;
 mod project_settings;
 mod quit;
 mod replace;
