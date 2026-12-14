@@ -15,7 +15,8 @@ use ferrum_ui::search::{
 };
 use ferrumeditor_core::find::SearchQuery;
 use ferrumeditor_core::keymap::display_keys;
-use ferrumeditor_core::project_search::{SearchLimits, search_roots};
+use ferrumeditor_core::host::Host;
+use ferrumeditor_core::project_search::{SearchLimits, search_roots_with};
 use ferrumeditor_core::workspace_file::WorkspaceRoot;
 
 use super::Workspace;
@@ -49,7 +50,8 @@ impl Workspace {
             items = self.search_file_items();
             items.extend(self.search_command_items(cx));
         }
-        let searcher = (!self.roots.is_empty()).then(|| project_searcher(self.roots.clone()));
+        let searcher = (!self.roots.is_empty())
+            .then(|| project_searcher(self.host.clone(), self.roots.clone()));
         if mode == SearchMode::FindInFiles && searcher.is_none() {
             self.info("Open a folder first (⌘⇧O)", cx);
             return;
@@ -58,7 +60,8 @@ impl Workspace {
             .active_editor()
             .and_then(|e| e.read(cx).selected_text())
             .filter(|t| !t.contains('\n'));
-        let semantic = (mode == SearchMode::FindInFiles)
+        // The codebase index reads this machine's files.
+        let semantic = (mode == SearchMode::FindInFiles && self.host.id().is_local())
             .then(|| self.root.clone().map(semantic_searcher))
             .flatten();
         let search = cx.new(|cx| {
@@ -135,7 +138,7 @@ impl Workspace {
 
     /// Re-indexes changed project files, once the code index is in use.
     pub(super) fn update_code_index(&self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        let Some(root) = self.root.clone() else {
+        let Some(root) = self.root.clone().filter(|_| self.host.id().is_local()) else {
             return;
         };
         let Some(index) = ferrumagent_index::loaded(&root) else {
@@ -189,7 +192,7 @@ impl Workspace {
 
 /// Text search over the roots' files (respecting `.gitignore`); with
 /// several roots each file reads `root/path`.
-fn project_searcher(roots: Vec<WorkspaceRoot>) -> TextSearcher {
+fn project_searcher(host: Arc<dyn Host>, roots: Vec<WorkspaceRoot>) -> TextSearcher {
     Arc::new(move |query, cancel, limit| {
         let matcher = TextMatcher::new(query)?;
         let search = SearchQuery {
@@ -203,7 +206,8 @@ fn project_searcher(roots: Vec<WorkspaceRoot>) -> TextSearcher {
             ..SearchLimits::default()
         };
         let allow = |rel: &std::path::Path| matcher.allows(&rel.to_string_lossy());
-        let found = search_roots(
+        let found = search_roots_with(
+            host.fs(),
             &roots,
             &search,
             &limits,
@@ -296,7 +300,7 @@ impl Workspace {
             text: text.into(),
             ..Default::default()
         };
-        let hits = project_searcher(self.roots.clone())(
+        let hits = project_searcher(self.host.clone(), self.roots.clone())(
             &query,
             &std::sync::atomic::AtomicBool::new(false),
             100,

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use ferrum_ui::prelude::*;
 use ferrumeditor_core::find::SearchQuery;
-use ferrumeditor_core::project_replace::{ReplaceTarget, replace_on_disk};
+use ferrumeditor_core::project_replace::{ReplaceTarget, replace_on_disk_with};
 
 use super::Workspace;
 use crate::lsp_store::LspStore;
@@ -74,7 +74,7 @@ impl Workspace {
                     e.replace_matches(&compiled, replacement, target, cx)
                 })
             } else {
-                match replace_on_disk(path, &compiled, replacement, target) {
+                match replace_on_disk_with(self.host.fs(), path, &compiled, replacement, target) {
                     Ok(count) => {
                         if count > 0 {
                             summary.on_disk.push(path.clone());

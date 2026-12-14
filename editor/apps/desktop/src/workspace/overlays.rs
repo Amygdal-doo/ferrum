@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ferrum_ui::prelude::*;
-use ferrumeditor_core::file_tree::list_project_files;
+use ferrumeditor_core::file_tree::list_project_files_with;
+use ferrumeditor_core::host::Fs;
 use ferrumeditor_core::keymap::display_keys;
 use ferrumeditor_core::language::Language;
 use ferrumeditor_core::session::SplitAxis;
@@ -33,7 +34,11 @@ pub(crate) struct ListedFile {
 
 /// The files of every root, in root order, `limit` in all. A file inside
 /// a root nested in another is listed under the inner one only.
-pub(crate) fn list_root_files(roots: &[WorkspaceRoot], limit: usize) -> Vec<ListedFile> {
+pub(crate) fn list_root_files(
+    fs: &dyn Fs,
+    roots: &[WorkspaceRoot],
+    limit: usize,
+) -> Vec<ListedFile> {
     let labels = workspace_file::labels(roots);
     let multi = roots.len() > 1;
     let mut out = Vec::new();
@@ -43,7 +48,7 @@ pub(crate) fn list_root_files(roots: &[WorkspaceRoot], limit: usize) -> Vec<List
             .map(|r| &r.path)
             .filter(|p| **p != root.path && p.starts_with(&root.path))
             .collect();
-        for relative in list_project_files(&root.path, limit.saturating_sub(out.len())) {
+        for relative in list_project_files_with(fs, &root.path, limit.saturating_sub(out.len())) {
             let path = root.path.join(&relative);
             if inner.iter().any(|i| path.starts_with(i)) {
                 continue;
@@ -197,10 +202,11 @@ impl Workspace {
             return;
         }
         let roots = self.roots.clone();
+        let host = self.host.clone();
         self.file_list_task = Some(cx.spawn(async move |this, cx| {
             let list = cx
                 .background_executor()
-                .spawn(async move { list_root_files(&roots, FILE_LIMIT) })
+                .spawn(async move { list_root_files(host.fs(), &roots, FILE_LIMIT) })
                 .await;
             this.update(cx, |this, cx| {
                 this.file_list = Some(Arc::new(list));

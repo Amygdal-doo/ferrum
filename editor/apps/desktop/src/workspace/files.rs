@@ -75,8 +75,9 @@ impl Workspace {
     /// Find in files searches the window's folders.
     pub(super) fn sync_project_find_roots(&self, cx: &mut Context<Self>) {
         let roots = self.roots().to_vec();
+        let host = self.host.clone();
         self.project_find
-            .update(cx, |pf, cx| pf.set_roots(roots, cx));
+            .update(cx, |pf, cx| pf.set_roots(host, roots, cx));
     }
 
     /// Shows the root in the project bar, which also records it as the
