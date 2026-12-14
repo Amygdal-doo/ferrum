@@ -42,6 +42,7 @@ mod tests_logs;
 mod tests_lsp;
 #[cfg(test)]
 mod tests_lsp_assist;
+mod tests_project;
 #[cfg(test)]
 mod tests_themes;
 #[cfg(test)]

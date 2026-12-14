@@ -3,10 +3,10 @@
 //! matches. Rendering lives in `element`, input in `input`, command
 //! dispatch in `commands`, background work in `background`, find support
 //! in `search`, code folding in `folding`, the minimap in `minimap`,
-//! ⌘K agent edits in `inline_edit`; language server features in `lsp`, `lsp_actions`,
-//! `completion`, `popups`, `lsp_decor` (inlay hints), `semantic` (semantic
-//! tokens) and `lsp_assist` (lightbulb, symbol highlights, format selection
-//! and on type).
+//! rulers and whitespace marks in `marks`, ⌘K agent edits in `inline_edit`; language server
+//! features in `lsp`, `lsp_actions`, `completion`, `popups`, `lsp_decor` (inlay hints),
+//! `semantic` (semantic tokens) and `lsp_assist` (lightbulb, symbol highlights, format
+//! selection and on type).
 
 mod background;
 mod commands;
@@ -21,6 +21,7 @@ mod lsp;
 mod lsp_actions;
 mod lsp_assist;
 mod lsp_decor;
+mod marks;
 mod minimap;
 mod popups;
 mod search;
@@ -134,6 +135,9 @@ pub struct EditorView {
     pub show_line_numbers: bool,
     pub show_indent_guides: bool,
     pub show_minimap: bool,
+    /// Ruler columns and whitespace marks (config, per language and project).
+    pub rulers: Vec<usize>,
+    pub render_whitespace: ferrumeditor_core::whitespace::RenderWhitespace,
     /// A click in the minimap is being dragged.
     minimap_drag: bool,
     scroll_y: Pixels,
@@ -206,7 +210,7 @@ impl EditorView {
             .as_deref()
             .map_or(Language::PlainText, |p| Language::detect(p, first_line));
         let settings = cx.global::<Settings>();
-        let config = &settings.config;
+        let config = settings.config_for(path.as_deref());
         let state = EditorState::new(text, language, config.edit_settings(language));
         let git_repo = path.as_deref().and_then(ferrumeditor_core::git::repo_root);
         let mut this = Self {
@@ -221,6 +225,8 @@ impl EditorView {
             show_line_numbers: config.show_line_numbers,
             show_indent_guides: config.show_indent_guides,
             show_minimap: config.minimap,
+            rulers: config.rulers_for(language),
+            render_whitespace: config.render_whitespace,
             minimap_drag: false,
             scroll_y: px(0.),
             scroll_x: px(0.),
@@ -289,14 +295,18 @@ impl EditorView {
         }
     }
 
-    /// Re-reads per-language settings after config.toml changed.
+    /// Re-reads per-language settings after config.toml (or the project's
+    /// settings) changed.
     pub fn apply_settings(&mut self, cx: &mut Context<Self>) {
-        let settings = cx.global::<Settings>();
-        self.state.settings = settings.config.edit_settings(self.state.language);
-        self.soft_wrap = settings.config.soft_wrap_for(self.state.language);
-        self.show_line_numbers = settings.config.show_line_numbers;
-        self.show_indent_guides = settings.config.show_indent_guides;
-        self.show_minimap = settings.config.minimap;
+        let config = cx.global::<Settings>().config_for(self.path.as_deref());
+        let language = self.state.language;
+        self.state.settings = config.edit_settings(language);
+        self.soft_wrap = config.soft_wrap_for(language);
+        self.show_line_numbers = config.show_line_numbers;
+        self.show_indent_guides = config.show_indent_guides;
+        self.show_minimap = config.minimap;
+        self.rulers = config.rulers_for(language);
+        self.render_whitespace = config.render_whitespace;
         self.apply_inlay_setting(cx);
         cx.notify();
     }
@@ -317,12 +327,13 @@ impl EditorView {
     }
 
     pub fn save_options(&self, cx: &App) -> SaveOptions {
-        let config = &cx.global::<Settings>().config;
+        let config = cx.global::<Settings>().config_for(self.path.as_deref());
+        let language = self.state.language;
         SaveOptions {
             line_ending: self.line_ending,
             bom: self.bom,
-            trim_trailing_whitespace: config.trim_trailing_whitespace,
-            ensure_final_newline: config.ensure_final_newline,
+            trim_trailing_whitespace: config.trim_trailing_whitespace_for(language),
+            ensure_final_newline: config.ensure_final_newline_for(language),
         }
     }
 

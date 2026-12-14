@@ -10,6 +10,18 @@ pub const RELEASES: &[Release] = &[
         date: "Dec 14",
         highlights: &[
             Highlight::new(
+                "Import from VS Code",
+                "Application: Import from VS Code… brings your settings, key bindings, snippets and colour theme from VS Code, Cursor, VSCodium or Windsurf. Your files are backed up first, and a report shows what could not be imported. It is offered once on first launch.",
+            ),
+            Highlight::new(
+                "Settings per project",
+                "A .ferrum/editor.toml at a project's root sets tab size, wrapping, formatting, rulers and language settings for that project only (Application: Open Project Config). Without one, the matching keys of .vscode/settings.json are used.",
+            ),
+            Highlight::new(
+                "Rulers and whitespace",
+                "rulers = [80, 100] draws lines at those columns; render_whitespace = \"boundary\" or \"all\" shows spaces and tabs.",
+            ),
+            Highlight::new(
                 "Inlay hints and semantic colours",
                 "Parameter names and inferred types from the language server appear muted between the characters (View → Toggle Inlay Hints), and its semantic tokens colour the code over the syntax highlighting.",
             ),

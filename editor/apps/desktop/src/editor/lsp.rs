@@ -305,7 +305,7 @@ impl EditorView {
     /// Why go to definition / completion can't ask a server, for a notice.
     pub(super) fn no_server_message(&self, cx: &Context<Self>) -> String {
         let language = self.state.language;
-        let config = &cx.global::<Settings>().config.lsp;
+        let config = &cx.global::<Settings>().config_for(self.path.as_deref()).lsp;
         if !config.enabled {
             return "Language servers are turned off ([lsp] enabled = false in config.toml)"
                 .to_string();
