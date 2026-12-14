@@ -1,0 +1,24 @@
+[package]
+name = "ferrumagent-background"
+description = "Background agents: tasks that run a FerrumChat agent unattended in their own git worktree and branch, a queue with a concurrency limit, saved state and logs, and finishing a task (merge, pull request, discard) — no GPUI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+directories.workspace = true
+ferrumagent-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+toml.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

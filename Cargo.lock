@@ -2520,6 +2520,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferrumagent-background"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "directories",
+ "ferrumagent-core",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "toml 0.9.8",
+ "uuid",
+]
+
+[[package]]
 name = "ferrumagent-core"
 version = "0.1.0"
 dependencies = [
