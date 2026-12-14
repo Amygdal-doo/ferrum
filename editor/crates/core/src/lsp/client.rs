@@ -268,7 +268,7 @@ impl Client {
         &self,
         method: &str,
         params: Value,
-    ) -> impl Future<Output = Result<Value, String>> + Send + 'static {
+    ) -> impl Future<Output = Result<Value, String>> + Send + 'static + use<> {
         let id = self.shared.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         lock(&self.shared.pending).insert(id, tx);
@@ -348,6 +348,19 @@ fn read_loop(reader: impl Read, shared: &Shared, events: &UnboundedSender<Server
             }
             (Some(id), Some(method)) => {
                 shared.send_now(answer_server_request(id, &method, &message["params"]));
+                // Asks to re-request hints / tokens: the app hears it as a
+                // notification once answered.
+                if matches!(
+                    method.as_str(),
+                    "workspace/inlayHint/refresh" | "workspace/semanticTokens/refresh"
+                ) {
+                    events
+                        .unbounded_send(ServerEvent::Notification {
+                            method,
+                            params: Value::Null,
+                        })
+                        .ok();
+                }
             }
             (None, Some(method)) => {
                 let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -462,10 +475,34 @@ fn initialize_params(root: &Path, initialization_options: Option<Value>) -> Valu
                     "dynamicRegistration": false,
                     "symbolKind": { "valueSet": (1..=26).collect::<Vec<u32>>() },
                 },
+                "inlayHint": { "refreshSupport": true },
+                "semanticTokens": { "refreshSupport": true },
             },
             "window": { "workDoneProgress": true },
             "textDocument": {
                 "synchronization": { "didSave": true, "dynamicRegistration": false },
+                "inlayHint": { "dynamicRegistration": false },
+                "semanticTokens": {
+                    "dynamicRegistration": false,
+                    "requests": { "full": { "delta": true } },
+                    "tokenTypes": [
+                        "namespace", "type", "class", "enum", "interface", "struct",
+                        "typeParameter", "parameter", "variable", "property", "enumMember",
+                        "event", "function", "method", "macro", "keyword", "modifier",
+                        "comment", "string", "number", "regexp", "operator", "decorator",
+                        "label",
+                    ],
+                    "tokenModifiers": [
+                        "declaration", "definition", "readonly", "static", "deprecated",
+                        "abstract", "async", "modification", "documentation", "defaultLibrary",
+                    ],
+                    "formats": ["relative"],
+                    "overlappingTokenSupport": false,
+                    "multilineTokenSupport": false,
+                },
+                "documentHighlight": { "dynamicRegistration": false },
+                "rangeFormatting": { "dynamicRegistration": false },
+                "onTypeFormatting": { "dynamicRegistration": false },
                 "publishDiagnostics": { "relatedInformation": false, "versionSupport": true },
                 "completion": {
                     "completionItem": {
@@ -605,6 +642,14 @@ mod tests {
                         )
                         .expect("test value");
                     }
+                    // Asks the client to refresh its inlay hints.
+                    "refresh" => {
+                        write_message(
+                            &mut server_write,
+                            &json!({"jsonrpc": "2.0", "id": "rf", "method": "workspace/inlayHint/refresh"}),
+                        )
+                        .expect("test value");
+                    }
                     "exit" => break,
                     _ => {}
                 }
@@ -667,6 +712,23 @@ mod tests {
     }
 
     #[test]
+    fn refresh_requests_are_answered_and_forwarded() {
+        let (client, mut events) = fake_server();
+        client.notify("refresh", Value::Null);
+        loop {
+            match block_on(events.next()) {
+                Some(ServerEvent::Notification { method, .. })
+                    if method == "workspace/inlayHint/refresh" =>
+                {
+                    break;
+                }
+                Some(_) => {}
+                None => panic!("events ended"),
+            }
+        }
+    }
+
+    #[test]
     fn initialize_advertises_editing_features() {
         let params = initialize_params(Path::new("/tmp/p"), None);
         let caps = &params["capabilities"];
@@ -677,6 +739,15 @@ mod tests {
         assert!(caps["textDocument"]["formatting"].is_object());
         assert!(caps["textDocument"]["signatureHelp"].is_object());
         assert!(caps["textDocument"]["references"].is_object());
+        assert!(caps["textDocument"]["inlayHint"].is_object());
+        assert_eq!(
+            caps["textDocument"]["semanticTokens"]["requests"]["full"]["delta"],
+            true
+        );
+        assert!(caps["textDocument"]["documentHighlight"].is_object());
+        assert!(caps["textDocument"]["rangeFormatting"].is_object());
+        assert!(caps["textDocument"]["onTypeFormatting"].is_object());
+        assert_eq!(caps["workspace"]["inlayHint"]["refreshSupport"], true);
     }
 
     #[test]

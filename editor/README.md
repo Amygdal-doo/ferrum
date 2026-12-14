@@ -40,13 +40,21 @@ handling are its own; nothing from Zed's editor stack (`editor`, `language`, `pr
 | Session restore (folder, pane layout, tabs, cursor and scroll) | ✅ headless-tested |
 | User dir `~/.ferrum/editor/`: `config.toml`, `keymap.toml`, `theme.toml`, `snippets.toml` created with documented defaults, watched and applied live (problems shown as a notice) | ✅ parsing tested; live reload headless-tested |
 | Snippets with `$1`, `${1:placeholder}`, mirrored stops, `$0`, Tab / Shift+Tab navigation | ✅ tested |
+| Per-project settings: `.ferrum/editor.toml` at the project root laid over `config.toml` (tab size, soft tabs, wrap, format on save, trim / final newline, rulers, render whitespace, auto-close / auto-indent, indent guides, `[languages.<id>]`, `[lsp] enabled`, `[lsp.<id>] enabled / initialization_options`; other keys warn and are ignored, and a project file can never choose a server's `command` / `args`); without it, the matching keys of `.vscode/settings.json` (JSONC); both watched live; *Application: Open Project Config* creates the file (pre-filled from `.vscode/settings.json`) | ✅ layering / filtering unit-tested; open, live reload, fallback and save headless-tested |
+| *Application: Import from VS Code…* (VS Code, Cursor, VSCodium, Windsurf; a picker when several are installed; offered once on first launch in a dismissible dialog): `settings.json` (font, size, line height, tab size, spaces, word wrap, minimap, render whitespace, format on save, rulers, trim / final newline, line numbers, indent guides, current line, auto-close, auto-indent, quick suggestions, scroll past end, restore windows, `[lang]` blocks); `workbench.colorTheme` converted from the installed extension in `~/.vscode/extensions` (VS Code's built-in themes → `ferrum-dark` / `ferrum-light`); `keybindings.json` through a table of ~140 common command ids; user `snippets/*.json` and `*.code-snippets` → `snippets.toml` (`$1`, `${1:x}`, `$0` kept; choices keep the first option; variables become their default). Written with comments kept, changed files backed up to `backups/vscode-import-<time>/`, idempotent; `vscode-import-report.md` lists what was imported, approximated and skipped and opens in a tab. `FERRUM_VSCODE_HOME` overrides the home folder searched | ✅ mappings unit-tested with JSONC fixtures; import, re-import, dialog and first-run offer headless-tested against a temp home; not tried against a real VS Code install |
+| Rulers (`rulers = [80, 100]`, per language too) and render whitespace (`render_whitespace = "none"` / `"boundary"` / `"all"`) | ✅ whitespace rules unit-tested; settings reaching the editor headless-tested; drawing not hand-tested |
 | Project bar at the top of the window (the shared Ferrum `ProjectBar`): project name with a switcher of recent projects from every Ferrum app (⌥⌘O, or click the name; picking one opens it like *Open Folder*), the path (click a segment to reveal it, right-click copies), the git branch (kept current after checkouts), buttons to open the project in FerrumGIT / FerrumTerm; the **[Git] [Agent] [Term]** pane toggles sit at its right end (see [Tool panes](#tool-panes)) | ✅ open-from-switcher headless-tested; drawing not hand-tested |
 | Built-in `ferrum-dark` / `ferrum-light` themes applied to the whole UI, plus bundled Material themes (Default, Darker, Palenight, Ocean, Deep Ocean, Lighter) | ✅ token tables unit-tested; selector headless-tested; not hand-tested |
 | Loadable themes in `~/.ferrum/editor/themes/`: our TOML format and VS Code colour themes (`.json`, comments / trailing commas / `include` allowed; workbench `colors` → UI + terminal tokens, `tokenColors` TextMate scopes → tree-sitter names); theme selector with live preview, Enter saves to `config.toml`, Escape reverts; install from file; folder watched live; bad files → notice | ✅ parsing / mapping unit-tested; selector headless-tested |
 | *Theme: Import VS Code Theme…*: a `.json` theme (its `include` chain resolved) or a `.vsix` extension (every theme in `package.json` → `contributes.themes`, light/dark from `uiTheme`) converted to Ferrum TOML in `themes/` and applied | ✅ fixtures unit-tested (JSONC, include, vsix); import headless-tested |
 | File icons (own SVG set, tinted per type) in the tree view, tabs, file finder and find-in-files results; a bundled `material` icon theme (solid Material-style glyphs, folders coloured by role: `src`, `tests`, `docs`, `node_modules`, `.github`, `dist`/`target`…); icon themes in `~/.ferrum/editor/icon-themes/<name>/`; icon theme selector with preview; `show_file_icons` | ✅ resolution unit- and headless-tested; drawing not hand-tested |
 | Tool panes inside the window: Git (FerrumGIT's `GitView`), Agent (FerrumChat's `ChatView`), Term (FerrumTerm's `TermView`), CI, Logs and Debug as split panes docked right / left / bottom; several open at once; drag a pane's header or use its ⋯ menu to move it, drag dividers to resize, close from the header; layout saved per project | ✅ open-all / move / resize / close / restore and event wiring headless-tested; drawing and dragging not hand-tested |
-| Language servers (LSP): one server per language and project folder, found on your login shell's `PATH` (rust-analyzer, typescript-language-server, pyright / pylsp, gopls, vscode-json/css/html, taplo, yaml-language-server, bash-language-server; override in `[lsp.<id>]`); full-text sync, UTF-8 / UTF-16 positions | ✅ client unit-tested over pipes; end to end headless-tested with a scripted server |
+| Language servers (LSP): one server per language and project folder, found on your login shell's `PATH` (rust-analyzer, typescript-language-server, pyright / pylsp, gopls, vscode-json/css/html, taplo, yaml-language-server, bash-language-server; override in `[lsp.<id>]`); incremental sync (range changes built from the buffer's edit journal when the server offers `TextDocumentSyncKind.Incremental`, whole text otherwise or before `initialize` is answered), UTF-8 / UTF-16 positions | ✅ client and range changes unit-tested (incl. a randomised round trip in both encodings); end to end headless-tested with scripted servers (full sync, and incremental sync checked against the server's copy of the text after edits behind an emoji) |
+| Inlay hints (`inlay_hints = true`, *Editor: Toggle Inlay Hints*): parameter names and types drawn muted between the characters for the visible rows (±100), asked again after edits (300 ms pause), on scroll and on `workspace/inlayHint/refresh`; they move with the text meanwhile; carets, clicks and selections skip over them | ✅ parsing and the caret ↔ x mapping unit-tested; hints, caret round trip, toggle and a second file headless-tested; drawing not hand-tested; `inlayHint/resolve` (tooltips) not used |
+| Semantic highlighting (`semantic_highlighting = true`): `semanticTokens/full`, then `/full/delta` when the server offers it; token types and modifiers mapped onto the theme's syntax names and laid over the tree-sitter colours | ✅ decoding, delta edits, mapping and overlay unit-tested; full answer and delta headless-tested |
+| Lightbulb: a bulb in the gutter's left lane on the caret's line when the server has code actions there (asked 250 ms after the caret settles); a click opens the Cmd+. picker (instead of toggling a breakpoint on that line) | ✅ show / hide / click → picker → fix headless-tested; drawing not hand-tested |
+| Symbol highlights: the other occurrences of the symbol at the caret (`documentHighlight`), written ones stronger | ✅ headless-tested; drawing not hand-tested |
+| Format selection (Cmd+K Cmd+F; the caret's line when nothing is selected) and format on type (`format_on_type = true`, off by default as in VS Code; the server's trigger characters such as `;`, `}` or Enter) | ✅ both headless-tested with a scripted server |
 | Autocomplete: as you type (and on trigger characters such as `.`) or with Ctrl+Space / Cmd+I; server items (snippets with tab stops, auto-import edits) or words from the file when there is no server; ↑/↓, Enter / Tab to insert, Escape to close; `autocomplete = false` turns off the automatic menu | ✅ ranking / snippets unit-tested; typing → menu → insert headless-tested; menu drawing not hand-tested |
 | Problems: wavy underlines and gutter dots coloured by severity, hover (or Cmd+K Cmd+I) for the message and the server's type / docs, F8 / Shift+F8 to step through, error / warning counts in the status bar, Ctrl+Shift+M lists every problem in the project | ✅ mapping and list headless-tested; drawing not hand-tested |
 | Go to definition: F12 or Cmd+click; several results open a picker; Ctrl+- / Ctrl+Shift+- go back / forward | ✅ headless-tested |
@@ -78,11 +86,11 @@ choice by drop position), docks cannot be nested beyond left / right / bottom, a
 pane's tab titles come from FerrumTerm (a task's tab shows `sh`, its OSC title aside). VS Code font
 styles (bold / italic) and semantic token colours are not imported; icon SVGs are single-colour
 masks (multi-colour icons are flattened to one tint).
-Language servers: range / on-type formatting, a lightbulb or gutter hint for code actions,
-inlay hints, semantic highlighting, incremental document
-sync; `workspaceSymbol/resolve` (a symbol with only a file opens at its top); sticky scroll does
-not push the last pinned line up as its scope ends, and the Outline only shows while the tree
-view does (a folder is open); undo for edits a rename makes in files that are not open (they are saved directly);
+Language servers: `workspaceSymbol/resolve` (a symbol with only a file opens at its top);
+inlay hint tooltips (`inlayHint/resolve`) and semantic tokens for a range only; hints are not
+counted when soft wrap or the horizontal scroll measure lines; sticky scroll does not push the
+last pinned line up as its scope ends, and the Outline only shows while the tree view does (a
+folder is open); undo for edits a rename makes in files that are not open (they are saved directly);
 updating installed servers (Language Server: Install reinstalls the latest). The project bar's
 recent-projects list is not updated by the headless tests (they never write
 `~/.ferrum/projects.json`).
@@ -90,7 +98,7 @@ Incremental tree-sitter reparsing (every edit reparses the whole file in the bac
 the session restores only the window that quit last; packages/plugins (a `Package` trait and command registry seam exist);
 cursor blinking; encodings other than UTF-8; editing files
 over 64 MB; a project-wide replace; drag-and-drop of tabs or files; tree view drag-to-move;
-tab overflow menu; per-project settings; Linux/Windows key defaults beyond a mechanical
+tab overflow menu; Linux/Windows key defaults beyond a mechanical
 `cmd`→`ctrl` translation.
 Agents: CLI agents started with *Agents: New Session* are plain terminal tabs (no snapshot /
 diff review of their own; FerrumChat's review covers chat sessions). Debugger: conditional / log breakpoints, function and exception breakpoints (the
@@ -119,9 +127,14 @@ the other apps; before the rename to FerrumIDE it opened `config.toml`.
 - **`config.toml`** — font family/size, line height, `theme`, `icon_theme`, `show_file_icons`,
   `[[agents]]` and `agent_idle_seconds` (see [AI agents](#ai-agents)),
   `terminal_shell` (empty = your login shell), tab size, soft tabs, soft wrap,
-  line numbers, indent guides, minimap, `breadcrumbs`, `sticky_scroll`, current-line highlight, auto-close, auto-indent, trim trailing
-  whitespace, final newline, scroll past end, session restore, `format_on_save`, and
-  `[languages.<id>]` overrides (`tab_size`, `soft_tabs`, `soft_wrap`, `format_on_save`).
+  line numbers, indent guides, minimap, `breadcrumbs`, `sticky_scroll`, current-line highlight,
+  auto-close, auto-indent, trim trailing
+  whitespace, final newline, scroll past end, session restore, `format_on_save`, `rulers`,
+  `render_whitespace`, and `[languages.<id>]` overrides (`tab_size`, `soft_tabs`, `soft_wrap`,
+  `format_on_save`, `rulers`, `trim_trailing_whitespace`, `ensure_final_newline`).
+- **`<project>/.ferrum/editor.toml`** — the per-project keys above, laid over `config.toml`
+  for that project's files (*Application: Open Project Config*); without it,
+  `.vscode/settings.json` is read. See [What works today](#what-works-today) for the keys.
 - **`keymap.toml`** — `"keys" = "command:name"` under `[bindings]`; `""` unbinds. The default
   file lists every command and its default keys.
 - **`theme.toml`** — override any UI, syntax or terminal colour token of the selected theme
@@ -150,6 +163,8 @@ stop…):
 | `application:open-keymap` | — | window |
 | `application:open-snippets` | — | window |
 | `application:open-theme` | — | window |
+| `application:open-project-config` | — | window |
+| `application:import-from-vscode` | — | window |
 | `application:about` | — | window |
 | `application:quit` | `cmd-q` | window |
 | `core:save` | `cmd-s` | window |
@@ -243,6 +258,7 @@ stop…):
 | `icon-theme:open-folder` | — | window |
 | `icon-theme:reload` | — | window |
 | `editor:toggle-soft-wrap` | `alt-z` | window |
+| `editor:toggle-inlay-hints` | — | window |
 | `editor:toggle-line-numbers` | — | window |
 | `editor:toggle-indent-guides` | — | window |
 | `editor:toggle-minimap` | — | window |
@@ -289,6 +305,7 @@ stop…):
 | `editor:find-references` | `shift-f12` | editor |
 | `editor:show-code-actions` | `cmd-.` | editor |
 | `editor:format-document` | `shift-alt-f` | editor |
+| `editor:format-selection` | `cmd-k cmd-f` | editor |
 | `editor:show-signature-help` | `cmd-shift-space` | editor |
 | `editor:show-hover` | `cmd-k cmd-i` | editor |
 | `editor:go-to-next-problem` | `f8` | editor |
@@ -319,9 +336,11 @@ stop…):
 | `editor:select-page-down` | `shift-pagedown` | editor |
 
 ## Language servers
-Completions, problems, go to definition, document / workspace symbols (⌘R / ⌘T), rename (F2), references (Shift+F12), code actions
-(Cmd+.), formatting (Shift+Alt+F, and on save) and signature help come from the language
-server for the file's language. The project switcher (⌥⌘O) is not an editor command: it is
+Completions, problems, go to definition, document / workspace symbols (⌘R / ⌘T), rename (F2),
+references (Shift+F12), code actions
+(Cmd+., or the gutter lightbulb), formatting (Shift+Alt+F, Cmd+K Cmd+F for the selection, on
+save and on type), signature help, inlay hints, semantic colours and symbol highlights come
+from the language server for the file's language. The project switcher (⌥⌘O) is not an editor command: it is
 bound by the shared project bar. You don't need to install anything: the first time you open a Rust, Go, TypeScript /
 JavaScript (or Python, JSON, CSS, HTML, YAML, TOML, shell) file without its server,
 FerrumIDE installs it into `~/.ferrum/editor/servers/` and starts it; the status bar shows
@@ -354,6 +373,9 @@ status bar shows its state (`rust-analyzer`, its indexing progress, `Installing 
 ```toml
 autocomplete = true          # menu while typing; Ctrl+Space always asks
 format_on_save = true        # Rust, Go, TS/JS by default when the server can format
+format_on_type = false       # format after the server's trigger characters (`;`, `}`, Enter…)
+inlay_hints = true           # parameter names / types between the characters
+semantic_highlighting = true # server colours over tree-sitter's
 
 [languages.python]
 format_on_save = true        # opt a language in (or out with false)

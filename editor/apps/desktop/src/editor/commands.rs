@@ -150,6 +150,7 @@ impl EditorView {
             "editor:toggle-indent-guides" => self.show_indent_guides = !self.show_indent_guides,
             "editor:toggle-minimap" => self.show_minimap = !self.show_minimap,
             "editor:toggle-sticky-scroll" => self.show_sticky_scroll = !self.show_sticky_scroll,
+            "editor:toggle-inlay-hints" => self.toggle_inlay_hints(cx),
             _ => return false,
         }
         self.marked_range = None;
@@ -161,6 +162,9 @@ impl EditorView {
         }
         if matches!(name, "editor:backspace" | "editor:delete-word-left") {
             self.refilter_completion(cx);
+        }
+        if name == "editor:newline" && self.state.buffer().version() != version {
+            self.format_on_type("\n", cx);
         }
         self.request_autoscroll();
         cx.notify();
@@ -179,6 +183,7 @@ impl EditorView {
             "editor:format-document" => {
                 self.format_document(true, cx);
             }
+            "editor:format-selection" => self.format_selection(cx),
             "editor:show-signature-help" => self.request_signature_help(None, cx),
             "editor:go-to-next-problem" | "editor:go-to-previous-problem" => {
                 if self.go_to_problem(name.ends_with("next-problem"), cx) {

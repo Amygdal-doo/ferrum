@@ -22,6 +22,7 @@ impl EditorView {
         let language = self.state.language;
         if !highlight::supports(language) || self.state.buffer().len() > HIGHLIGHT_LIMIT {
             self.highlights = Arc::default();
+            self.merge_semantic_tokens();
             self.fold_regions = Arc::default();
             self.set_syntax_symbols(Vec::new(), cx);
             self.highlight_version = Some(version);
@@ -59,6 +60,7 @@ impl EditorView {
             }
             this.update(cx, |this, cx| {
                 this.highlights = Arc::new(spans);
+                this.merge_semantic_tokens();
                 this.fold_regions = Arc::new(regions);
                 this.set_syntax_symbols(outline, cx);
                 this.highlight_version = Some(version);

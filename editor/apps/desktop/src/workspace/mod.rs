@@ -19,6 +19,7 @@ mod lsp_edits;
 mod outline;
 mod overlays;
 mod panes;
+mod project_settings;
 mod quit;
 mod search;
 mod session;
@@ -29,6 +30,7 @@ mod terminal;
 mod themes;
 mod tools;
 mod top_bar;
+mod vscode_import;
 mod watcher;
 
 use std::path::PathBuf;
@@ -112,6 +114,9 @@ pub struct Workspace {
     debug_panel: Entity<crate::debug::DebugPanel>,
     /// Go to Symbol's preview, the workspace symbol search, the Outline.
     symbol_ui: symbols::SymbolUi,
+    /// Home folder the VS Code import looks in (tests use a temp folder;
+    /// `None` = `$FERRUM_VSCODE_HOME` or the real home).
+    pub(crate) vscode_home: Option<PathBuf>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -194,6 +199,7 @@ impl Workspace {
             debugger,
             debug_panel,
             symbol_ui: symbols::SymbolUi::default(),
+            vscode_home: None,
             _subscriptions: subscriptions,
         };
         // Tool pane layouts of every project (also when not restoring).
@@ -212,6 +218,17 @@ impl Workspace {
             this.notice = None
         }));
         cx.notify();
+    }
+
+    /// The editors the import dialog offers, while it is open.
+    #[cfg(test)]
+    pub fn import_dialog_sources(&self) -> Option<Vec<&'static str>> {
+        match &self.dialog {
+            Some(Dialog::ImportVsCode { sources, .. }) => {
+                Some(sources.iter().map(|s| s.app).collect())
+            }
+            _ => None,
+        }
     }
 
     pub fn info(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -301,6 +318,9 @@ impl Workspace {
 
     /// Escape with nothing else to do: close the find bar / panel.
     fn dismiss_transient(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dismiss_import_dialog(window, cx) {
+            return;
+        }
         if self.find_visible {
             self.hide_find_bar(window, cx);
         } else if self.project_find_visible {
@@ -469,6 +489,14 @@ impl Render for Workspace {
             .track_focus(&self.focus_handle)
             .key_context("FerrumWorkspace")
             .on_action(cx.listener(Self::on_run_command))
+            .on_action(
+                cx.listener(|this, _: &ferrum_ui::menu::Cancel, window, cx| {
+                    // Only the import dialog's Escape; everyone else's goes on.
+                    if !this.dismiss_import_dialog(window, cx) {
+                        cx.propagate();
+                    }
+                }),
+            )
             .on_modifiers_changed(cx.listener(
                 |this, event: &gpui::ModifiersChangedEvent, window, cx| {
                     if this.double_shift.modifiers_changed(&event.modifiers) {

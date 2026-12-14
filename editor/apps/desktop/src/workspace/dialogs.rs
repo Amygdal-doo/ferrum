@@ -28,6 +28,11 @@ pub enum Dialog {
     About,
     /// A rename's changes, waiting for Apply / Cancel.
     EditPreview(Box<super::edit_preview::EditPreview>),
+    /// Which VS Code-like editor to import from (also the first-run offer).
+    ImportVsCode {
+        sources: Vec<ferrumeditor_core::vscode_import::Source>,
+        first_run: bool,
+    },
 }
 
 impl Workspace {
@@ -234,6 +239,9 @@ impl Workspace {
                 )
             }
             Dialog::EditPreview(preview) => Some(self.render_edit_preview(preview, cx)),
+            Dialog::ImportVsCode { sources, first_run } => {
+                Some(self.render_import_dialog(sources, *first_run, cx))
+            }
             Dialog::About => Some(
                 Modal::new("FerrumIDE")
                     .on_dismiss(dismiss)
