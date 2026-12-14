@@ -80,6 +80,9 @@ impl Workspace {
                 None => return,
             },
             PickerKind::Tasks => {
+                if !self.require_trust("Running tasks", cx) {
+                    return;
+                }
                 let items = self.task_items();
                 if items.is_empty() {
                     self.info(
@@ -266,7 +269,7 @@ impl Workspace {
             PickerKind::DocumentSymbols => {
                 self.confirm_symbol(symbol_preview, &payload, window, cx);
             }
-            PickerKind::CodeActions => self.run_code_action_payload(&payload, cx),
+            PickerKind::CodeActions => self.run_code_action_payload(&payload, window, cx),
             PickerKind::Agents => self.agent_payload(&payload, window, cx),
             PickerKind::DebugConfigs => self.debug_payload(&payload, cx),
             PickerKind::LocalHistory => self.open_snapshot_payload(&payload, window, cx),

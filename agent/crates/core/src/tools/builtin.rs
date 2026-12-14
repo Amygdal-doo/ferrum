@@ -1,6 +1,7 @@
-//! The built-in tools: read_file, list_dir, grep, edit_file, write_file,
-//! delete_file, run_command, git_status, git_diff and write_plan. Paths go
-//! through the [`Sandbox`](super::Sandbox); writes through the change set.
+//! The built-in tools: read_file, list_dir, grep, codebase_search,
+//! edit_file, write_file, delete_file, run_command, git_status, git_diff and
+//! write_plan, plus the opt-in web_search. Paths go through the
+//! [`Sandbox`](super::Sandbox); writes through the change set.
 
 use std::path::Path;
 use std::time::Duration;
@@ -64,6 +65,15 @@ pub fn defs() -> Vec<ToolDef> {
             }, "required": ["pattern"]}),
         ),
         def(
+            "codebase_search",
+            Access::Read,
+            "Search the project's code index by meaning words (BM25 over functions, classes and line windows; respects .gitignore). Use it to find where something is implemented before grepping exact text. Returns ranked path:lines with the first lines of each chunk.",
+            json!({"type": "object", "properties": {
+                "query": {"type": "string", "description": "Words describing the code, e.g. 'send breakpoints to the adapter'"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 30}
+            }, "required": ["query"]}),
+        ),
+        def(
             "edit_file",
             Access::Write,
             "Replace old_string with new_string in a file. old_string must match exactly once unless replace_all is true. Include enough context to make it unique.",
@@ -122,6 +132,43 @@ pub fn defs() -> Vec<ToolDef> {
     ]
 }
 
+/// The opt-in web search (offered only when turned on in the settings and
+/// a key is set; see [`super::web_search`]).
+pub const WEB_SEARCH: &str = "web_search";
+const SEARCH_RESULTS: usize = 5;
+
+/// `web_search`: it leaves the machine, so it asks like an MCP tool.
+pub fn web_search_def() -> ToolDef {
+    def(
+        WEB_SEARCH,
+        Access::External,
+        "Search the web. Returns titles, URLs and snippets of the top results. Use it for current information, documentation and error messages not in the project.",
+        json!({"type": "object", "properties": {
+            "query": {"type": "string"},
+            "count": {"type": "integer", "minimum": 1, "maximum": 10}
+        }, "required": ["query"]}),
+    )
+}
+
+/// Runs `web_search` with `provider`.
+pub async fn web_search(
+    provider: &dyn super::web_search::SearchProvider,
+    input: &Value,
+) -> ToolOutput {
+    let query = match str_arg(input, "query") {
+        Ok(q) if !q.trim().is_empty() => q.trim(),
+        Ok(_) => return ToolOutput::error("query is empty"),
+        Err(e) => return ToolOutput::error(e),
+    };
+    let count = input["count"]
+        .as_u64()
+        .map_or(SEARCH_RESULTS, |c| c.clamp(1, 10) as usize);
+    match provider.search(query, count).await {
+        Ok(results) => ToolOutput::ok(super::web_search::format_results(query, &results)),
+        Err(e) => ToolOutput::error(format!("web search failed: {e}")),
+    }
+}
+
 fn str_arg<'a>(input: &'a Value, key: &str) -> Result<&'a str, String> {
     input[key]
         .as_str()
@@ -133,7 +180,7 @@ pub async fn run(ctx: &ToolContext, name: &str, input: Value) -> ToolOutput {
     let result = match name {
         "run_command" => return run_command(ctx, &input).await,
         "read_file" | "list_dir" | "grep" | "edit_file" | "write_file" | "delete_file"
-        | "git_status" | "git_diff" => {
+        | "git_status" | "git_diff" | "codebase_search" => {
             let ctx = ctx.clone();
             let name = name.to_string();
             tokio::task::spawn_blocking(move || blocking(&ctx, &name, &input))
@@ -151,6 +198,7 @@ fn blocking(ctx: &ToolContext, name: &str, input: &Value) -> Result<ToolOutput, 
         "read_file" => read_file(ctx, input),
         "list_dir" => list_dir(ctx, input),
         "grep" => grep(ctx, input),
+        "codebase_search" => codebase_search(ctx.sandbox.root(), input),
         "edit_file" => edit_file(ctx, input),
         "write_file" => write_file(ctx, input),
         "delete_file" => delete_file(ctx, input),
@@ -332,6 +380,19 @@ fn grep(ctx: &ToolContext, input: &Value) -> Result<ToolOutput, String> {
     Ok(ToolOutput::ok(out))
 }
 
+/// The project's code index (built on first use, then kept current).
+fn codebase_search(root: &Path, input: &Value) -> Result<ToolOutput, String> {
+    let query = str_arg(input, "query")?;
+    if query.trim().is_empty() {
+        return Err("query is empty".into());
+    }
+    let limit = input["limit"].as_u64().unwrap_or(10).clamp(1, 30) as usize;
+    let hits = ferrumagent_index::search_project(root, query, limit);
+    Ok(ToolOutput::ok(ferrumagent_index::format_hits(
+        root, &hits, 12,
+    )))
+}
+
 fn write(ctx: &ToolContext, path: &Path, content: Option<&[u8]>) -> Result<(), String> {
     let rel = ctx.sandbox.relative(path);
     let mut changes = ctx
@@ -458,5 +519,37 @@ async fn run_command(ctx: &ToolContext, input: &Value) -> ToolOutput {
         text: format!("{status}\n{}", result.output),
         is_error: result.timed_out || result.exit_code != Some(0),
         changed: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codebase_search_ranks_chunks() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("lib.rs"),
+            "fn parse_config(text: &str) {\n    let _ = text;\n}\n\nfn render() {}\n",
+        )
+        .expect("write");
+        let out = codebase_search(dir.path(), &json!({"query": "parse config", "limit": 1}))
+            .expect("search");
+        assert!(
+            out.text.starts_with("lib.rs:1-3 function `parse_config`"),
+            "{}",
+            out.text
+        );
+        assert!(codebase_search(dir.path(), &json!({"query": " "})).is_err());
+        assert!(
+            defs()
+                .iter()
+                .any(|d| d.spec.name == "codebase_search" && d.access == Access::Read)
+        );
+        assert_eq!(
+            super::super::title("codebase_search", &json!({"query": "x"})),
+            "Search code for “x”"
+        );
     }
 }

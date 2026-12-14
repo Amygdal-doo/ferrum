@@ -78,6 +78,10 @@ pub const RELEASES: &[Release] = &[
                 "Settings › Default Apps › Inside Ferrum picks the terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE, VS Code, Zed, Cursor) Ferrum's Open in terminal / editor buttons use.",
             ),
             Highlight::new(
+                "Code index, smarter breakpoints, trusted folders",
+                "Find in files' Semantic toggle (and the agent's codebase_search) ranks functions and classes from a local index. Right-click a breakpoint for a condition, hit count or log message. New folders ask to be trusted before their tasks or launch.json run.",
+            ),
+            Highlight::new(
                 "Peek and call hierarchy",
                 "⌥F12 / ⇧F12 peek a definition or the references under the line, ⌘F12 goes to the implementation, and ⌥⇧H shows who calls a function (or what it calls) in a panel.",
             ),
@@ -96,6 +100,10 @@ pub const RELEASES: &[Release] = &[
             Highlight::new(
                 "Smarter editing with language servers",
                 "Expand and shrink the selection (⌃⇧⌘→ / ⌃⇧⌘←), rename an HTML or JSX tag and its partner as you type, ⌘-click links, click \"▶ Run Test\" or \"Debug\" above a Rust test, and expand Emmet abbreviations like ul>li*3 or m10 with Tab.",
+            ),
+            Highlight::new(
+                "More context for the agent",
+                "In the Agent pane @#name attaches a function or type's definition, and @docs:name a documentation page you list with Agents: Manage Docs. ⌘. on a problem offers Fix with Agent and Add to Chat. An opt-in web_search tool asks before it searches.",
             ),
         ],
         fixed: &[],

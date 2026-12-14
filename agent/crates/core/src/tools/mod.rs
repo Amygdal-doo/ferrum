@@ -5,6 +5,7 @@
 pub mod builtin;
 pub mod runner;
 pub mod sandbox;
+pub mod web_search;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -86,6 +87,8 @@ pub struct ToolRegistry {
     mcp: Vec<McpTool>,
     host: Vec<Arc<dyn HostTool>>,
     files: bool,
+    /// The opt-in `web_search` tool's provider.
+    web: Option<Arc<dyn web_search::SearchProvider>>,
 }
 
 impl Default for ToolRegistry {
@@ -100,7 +103,15 @@ impl ToolRegistry {
             mcp: Vec::new(),
             host: Vec::new(),
             files: true,
+            web: None,
         }
+    }
+
+    /// Offers `web_search`, answered by `provider`.
+    #[must_use]
+    pub fn with_web_search(mut self, provider: Arc<dyn web_search::SearchProvider>) -> Self {
+        self.web = Some(provider);
+        self
     }
 
     /// No project: the file and shell built-ins are left out.
@@ -141,6 +152,7 @@ impl ToolRegistry {
         builtin::defs()
             .into_iter()
             .filter(|t| self.files || t.spec.name == builtin::WRITE_PLAN)
+            .chain(self.web.as_ref().map(|_| builtin::web_search_def()))
             .chain(self.host.iter().map(|t| t.def()))
             .chain(self.mcp.iter().map(|t| t.def.clone()))
             .collect()
@@ -180,6 +192,12 @@ impl ToolRegistry {
                 Err(e) => ToolOutput::error(e.to_string()),
             };
         }
+        if name == builtin::WEB_SEARCH {
+            return match &self.web {
+                Some(provider) => builtin::web_search(provider.as_ref(), &input).await,
+                None => ToolOutput::error("web search is turned off"),
+            };
+        }
         if !self.files && name != builtin::WRITE_PLAN {
             return ToolOutput::error(format!("Unknown tool `{name}`: there is no project here."));
         }
@@ -206,6 +224,7 @@ pub fn title(name: &str, input: &Value) -> String {
         "read_file" => format!("Read {}", arg("path")),
         "list_dir" => format!("List {}", input["path"].as_str().unwrap_or(".")),
         "grep" => format!("Search “{}”", arg("pattern")),
+        "codebase_search" => format!("Search code for “{}”", arg("query")),
         "edit_file" => format!("Edit {}", arg("path")),
         "write_file" => format!("Write {}", arg("path")),
         "delete_file" => format!("Delete {}", arg("path")),
@@ -213,6 +232,7 @@ pub fn title(name: &str, input: &Value) -> String {
         "git_status" => "Git status".into(),
         "git_diff" => "Git diff".into(),
         "write_plan" => "Write plan".into(),
+        "web_search" => format!("Search the web for “{}”", arg("query")),
         other => match other.strip_prefix("mcp__") {
             Some(rest) => format!("MCP {}", rest.replacen("__", ": ", 1)),
             None => other.to_string(),

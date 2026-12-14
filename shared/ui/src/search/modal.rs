@@ -58,6 +58,9 @@ pub struct SearchModal {
     /// Menu bar actions listed under Actions (ids `MENU_PREFIX` + index).
     menu_actions: Vec<Box<dyn Action>>,
     searcher: Option<TextSearcher>,
+    /// Ranks chunks of code instead of matching text (the Semantic toggle).
+    semantic_searcher: Option<TextSearcher>,
+    semantic: bool,
     case_sensitive: bool,
     whole_word: bool,
     regex: bool,
@@ -148,6 +151,8 @@ impl SearchModal {
             items: Arc::new(items),
             menu_actions,
             searcher,
+            semantic_searcher: None,
+            semantic: false,
             case_sensitive: false,
             whole_word: false,
             regex: false,
@@ -170,6 +175,18 @@ impl SearchModal {
 
     pub fn mode(&self) -> SearchMode {
         self.mode
+    }
+
+    /// Adds the Semantic toggle: while on, `searcher` (ranked chunks of an
+    /// index) answers instead of the text search.
+    #[must_use]
+    pub fn semantic_searcher(mut self, searcher: TextSearcher) -> Self {
+        self.semantic_searcher = Some(searcher);
+        self
+    }
+
+    pub fn is_semantic(&self) -> bool {
+        self.semantic
     }
 
     /// Replaces the items (a background file walk finished), keeping the
@@ -264,7 +281,11 @@ impl SearchModal {
     }
 
     fn search_text(&mut self, cx: &mut Context<Self>) {
-        let Some(searcher) = self.searcher.clone() else {
+        let searcher = match (self.semantic, &self.semantic_searcher) {
+            (true, Some(semantic)) => Some(semantic.clone()),
+            _ => self.searcher.clone(),
+        };
+        let Some(searcher) = searcher else {
             return;
         };
         let query = self.query(cx);
@@ -294,6 +315,11 @@ impl SearchModal {
             HITS_MAX
         };
         self.text_status = "Searching…".into();
+        let (one, many) = if self.semantic {
+            ("chunk", "chunks")
+        } else {
+            ("match", "matches")
+        };
         cx.notify();
         self.task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(DEBOUNCE).await;
@@ -314,9 +340,9 @@ impl SearchModal {
                     Ok(hits) => {
                         this.text_status = match hits.len() {
                             0 => "No matches".into(),
-                            n if n >= limit => format!("{n}+ matches").into(),
-                            1 => "1 match".into(),
-                            n => format!("{n} matches").into(),
+                            n if n >= limit => format!("{n}+ {many}").into(),
+                            1 => format!("1 {one}").into(),
+                            n => format!("{n} {many}").into(),
                         };
                         this.hits = Arc::new(hits);
                     }
@@ -448,6 +474,10 @@ impl SearchModal {
         match which {
             0 => self.case_sensitive = !self.case_sensitive,
             1 => self.whole_word = !self.whole_word,
+            3 => {
+                self.semantic = !self.semantic;
+                self.hits_for = None;
+            }
             _ => self.regex = !self.regex,
         }
         self.query_changed(cx);
@@ -629,6 +659,15 @@ impl SearchModal {
                 "Regular expression",
                 2,
             ))
+            .when(self.semantic_searcher.is_some(), |this| {
+                this.child(toggle(
+                    "search-semantic",
+                    IconName::Sparkle,
+                    self.semantic,
+                    "Semantic: rank functions and classes by relevance (code index)",
+                    3,
+                ))
+            })
             .when(self.mode == SearchMode::FindInFiles, |this| {
                 this.child(div().w(px(220.)).child(self.mask.clone()))
             })

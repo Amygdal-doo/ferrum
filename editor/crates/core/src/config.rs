@@ -51,6 +51,9 @@ pub struct Config {
     /// Ask before reloading a file that changed on disk while it has
     /// unsaved edits (clean files always reload silently).
     pub confirm_reload_dirty: bool,
+    /// Ask before trusting a newly opened folder: until it is trusted, its
+    /// tasks, `.vscode/launch.json` and language server installs don't run.
+    pub workspace_trust: bool,
     // Files: auto-save, hot exit and local history.
     /// When to save edited files by themselves (never untitled ones).
     pub auto_save: AutoSave,
@@ -231,6 +234,7 @@ impl Default for Config {
             scroll_past_end: true,
             restore_session: true,
             confirm_reload_dirty: true,
+            workspace_trust: true,
             auto_save: AutoSave::Off,
             auto_save_delay_ms: 1000,
             hot_exit: true,
@@ -284,6 +288,7 @@ const KNOWN_KEYS: &[&str] = &[
     "scroll_past_end",
     "restore_session",
     "confirm_reload_dirty",
+    "workspace_trust",
     "auto_save",
     "auto_save_delay_ms",
     "hot_exit",
@@ -519,6 +524,7 @@ ensure_final_newline = false
 scroll_past_end = true
 restore_session = true
 confirm_reload_dirty = true
+workspace_trust = true       # ask before running a new folder's tasks / launch.json / server installs
 
 # Files
 auto_save = "off"            # "after_delay", "on_focus_change", "on_window_change"

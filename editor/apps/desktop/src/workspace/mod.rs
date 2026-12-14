@@ -4,7 +4,9 @@
 //! go to line, theme selectors), dialogs and the status bar. Behaviour is
 //! split by topic into the submodules.
 
+mod agent_context;
 mod agents;
+mod breakpoint_edit;
 mod ci;
 mod commands;
 mod debug;
@@ -37,6 +39,7 @@ mod themes;
 mod tools;
 mod top_bar;
 mod tree_move;
+mod trust;
 mod vscode_import;
 mod watcher;
 mod workbench;
@@ -121,6 +124,8 @@ pub struct Workspace {
     logs_options: Option<crate::logs::Options>,
     debugger: Entity<crate::debug::Debugger>,
     debug_panel: Entity<crate::debug::DebugPanel>,
+    /// Whether the open folder is trusted, and its banner (`trust.rs`).
+    trust: trust::TrustState,
     /// The call / type hierarchy panel under the editors, when open.
     hierarchy: Option<Entity<hierarchy::HierarchyPanel>>,
     hierarchy_subscription: Option<Subscription>,
@@ -240,6 +245,7 @@ impl Workspace {
             logs_options: None,
             debugger,
             debug_panel,
+            trust: trust::TrustState::default(),
             hierarchy: None,
             hierarchy_subscription: None,
             problems,
@@ -507,10 +513,12 @@ impl Render for Workspace {
         let editor_active = !ToolKind::ALL
             .into_iter()
             .any(|kind| self.tool_open(kind) && self.tool_focused(kind, window, cx));
+        let trust_banner = self.render_trust_banner(cx);
         let center = v_flex()
             .flex_1()
             .min_w_0()
             .h_full()
+            .children(trust_banner)
             .child(
                 ferrum_ui::pane_card(editor_active, cx)
                     .flex_1()

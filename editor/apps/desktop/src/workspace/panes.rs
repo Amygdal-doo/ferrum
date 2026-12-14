@@ -188,6 +188,10 @@ impl Workspace {
                     this.toggle_breakpoint_at(editor, *line, cx);
                     return;
                 }
+                if let EditorEvent::EditBreakpoint(line) = event {
+                    this.edit_breakpoint_in(editor, *line, window, cx);
+                    return;
+                }
                 if *event == EditorEvent::RestoreSnapshot {
                     this.restore_snapshot(editor, window, cx);
                     return;

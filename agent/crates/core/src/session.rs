@@ -1000,6 +1000,12 @@ impl Inner {
                 .map(|h| h.tools.clone())
                 .unwrap_or_default(),
         );
+        let search = lock(&self.settings).web_search.clone();
+        if let Some(provider) =
+            crate::tools::web_search::HttpSearch::from_settings(&search, |k| std::env::var(k).ok())
+        {
+            registry = registry.with_web_search(Arc::new(provider));
+        }
         if self.workspace == Workspace::Advice {
             registry = registry.without_files();
         }

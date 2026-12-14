@@ -1,5 +1,8 @@
 //! Search Everywhere (Shift twice) and Find in files (⌘⇧F) in the shared
 //! search modal: files, commands, settings and text across the project.
+//! Find in files' Semantic toggle ranks chunks of the codebase index
+//! (`ferrumagent_index`) instead, the index the agent's `codebase_search`
+//! uses; file changes keep it current.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -53,7 +56,16 @@ impl Workspace {
             .active_editor()
             .and_then(|e| e.read(cx).selected_text())
             .filter(|t| !t.contains('\n'));
-        let search = cx.new(|cx| SearchModal::new(mode, "Files", items, searcher, window, cx));
+        let semantic = (mode == SearchMode::FindInFiles)
+            .then(|| self.root.clone().map(semantic_searcher))
+            .flatten();
+        let search = cx.new(|cx| {
+            let modal = SearchModal::new(mode, "Files", items, searcher, window, cx);
+            match semantic {
+                Some(semantic) => modal.semantic_searcher(semantic),
+                None => modal,
+            }
+        });
         if let Some(text) = prefill {
             search.update(cx, |s, cx| s.set_query(&text, window, cx));
         }
@@ -114,6 +126,33 @@ impl Workspace {
                 item
             })
             .collect()
+    }
+
+    /// Re-indexes changed project files, once the code index is in use.
+    pub(super) fn update_code_index(&self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        let Some(index) = ferrumagent_index::loaded(&root) else {
+            return;
+        };
+        let paths: Vec<PathBuf> = paths
+            .iter()
+            .filter(|p| p.starts_with(&root))
+            .filter(|p| !p.components().any(|c| c.as_os_str() == ".git"))
+            .cloned()
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        cx.background_executor()
+            .spawn(async move {
+                index
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .update_paths(&paths);
+            })
+            .detach();
     }
 
     fn on_search_event(
@@ -182,4 +221,62 @@ fn project_searcher(root: PathBuf) -> TextSearcher {
         }
         Ok(hits)
     })
+}
+
+/// Ranked chunks of the codebase index, each shown at its best line.
+pub(crate) fn semantic_searcher(root: PathBuf) -> TextSearcher {
+    Arc::new(move |query, cancel, limit| {
+        // Only the mask applies: case, whole word and regex are text options.
+        let mask = TextMatcher::new(&ferrum_ui::search::TextQuery {
+            text: "-".into(),
+            mask: query.mask.clone(),
+            ..Default::default()
+        })?;
+        let ranked = ferrumagent_index::search_project(&root, &query.text, limit * 2);
+        let mut hits = Vec::new();
+        for hit in ranked {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) || hits.len() >= limit {
+                break;
+            }
+            if !mask.allows(&hit.path) {
+                continue;
+            }
+            let path = root.join(&hit.path);
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let (line, preview, range) = ferrumagent_index::best_line(&text, &hit, &query.text);
+            let what = hit
+                .symbol
+                .as_deref()
+                .map_or(String::new(), |s| format!(" · {s}"));
+            hits.push(TextHit {
+                source: path.to_string_lossy().to_string().into(),
+                source_label: format!("{}:{}-{}{what}", hit.path, hit.start_line + 1, hit.end_line)
+                    .into(),
+                line,
+                column: range.start,
+                preview: preview.chars().take(300).collect::<String>().into(),
+                range,
+            });
+        }
+        Ok(hits)
+    })
+}
+
+#[cfg(test)]
+impl Workspace {
+    /// What Find in files' Semantic toggle lists for `text` (and `mask`).
+    pub fn semantic_search(&self, text: &str, mask: &str) -> anyhow::Result<Vec<TextHit>> {
+        let root = self
+            .root
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("no folder"))?;
+        let query = ferrum_ui::search::TextQuery {
+            text: text.into(),
+            mask: mask.into(),
+            ..Default::default()
+        };
+        semantic_searcher(root)(&query, &std::sync::atomic::AtomicBool::new(false), 20)
+    }
 }

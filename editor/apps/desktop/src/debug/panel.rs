@@ -10,6 +10,8 @@ use ferrum_ui::prelude::*;
 use ferrum_ui::{TextInput, TextInputEvent};
 use gpui::{FontWeight, ScrollHandle};
 
+use ferrumeditor_core::dap::{BreakpointKind, BreakpointOptions};
+
 use super::Debugger;
 use crate::actions::run;
 use crate::settings::Settings;
@@ -19,6 +21,9 @@ use crate::theme_apply::ui;
 pub enum DebugPanelEvent {
     /// Open a file at a 1-based line.
     Open { path: PathBuf, line: usize },
+    /// Edit the condition / hit count / log message of the breakpoint at
+    /// this 1-based line.
+    EditBreakpoint { path: PathBuf, line: usize },
 }
 
 pub struct DebugPanel {
@@ -415,11 +420,11 @@ impl DebugPanel {
         let colors = cx.theme().colors().clone();
         let theme = cx.global::<Settings>().theme.clone();
         let debugger = self.debugger.read(cx);
-        let mut list: Vec<(PathBuf, usize, Option<bool>)> = Vec::new();
+        let mut list: Vec<(PathBuf, usize, Option<bool>, BreakpointOptions)> = Vec::new();
         for (path, lines) in debugger.breakpoints.files() {
             let (marks, _) = debugger.marks_for(path);
-            for (line, (_, verified)) in lines.iter().zip(marks) {
-                list.push((path.clone(), *line, verified));
+            for ((line, options), mark) in lines.iter().zip(marks) {
+                list.push((path.clone(), *line, mark.verified, options.clone()));
             }
         }
         if list.is_empty() {
@@ -434,13 +439,21 @@ impl DebugPanel {
         }
         list.into_iter()
             .enumerate()
-            .map(|(i, (path, line, verified))| {
+            .map(|(i, (path, line, verified, options))| {
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
                     .unwrap_or_default();
                 let color = ui(&theme, "error");
                 let (open_path, remove_path) = (path.clone(), path.clone());
+                let (edit_path, menu_path) = (path.clone(), path.clone());
+                let glyph = match options.kind() {
+                    BreakpointKind::Plain => "●",
+                    BreakpointKind::Conditional => "⊜",
+                    BreakpointKind::HitCount => "■",
+                    BreakpointKind::Logpoint => "◆",
+                };
+                let summary = options.summary();
                 h_flex()
                     .id(("debug-breakpoint", i))
                     .px_2()
@@ -454,6 +467,15 @@ impl DebugPanel {
                             line,
                         })
                     }))
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |_, _, _, cx| {
+                            cx.emit(DebugPanelEvent::EditBreakpoint {
+                                path: menu_path.clone(),
+                                line,
+                            })
+                        }),
+                    )
                     .child(
                         div()
                             .text_color(if verified == Some(false) {
@@ -461,9 +483,38 @@ impl DebugPanel {
                             } else {
                                 color
                             })
-                            .child("●"),
+                            .child(glyph),
                     )
-                    .child(div().flex_1().child(format!("{name}:{line}")))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .child(format!("{name}:{line}"))
+                            .when(!summary.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .text_xs()
+                                        .text_color(colors.text_muted)
+                                        .child(summary),
+                                )
+                            }),
+                    )
+                    .child(
+                        IconButton::new(("breakpoint-edit", i), IconName::Pencil)
+                            .icon_size(IconSize::XSmall)
+                            .tooltip(Tooltip::text("Condition, hit count, log message"))
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.stop_propagation();
+                                cx.emit(DebugPanelEvent::EditBreakpoint {
+                                    path: edit_path.clone(),
+                                    line,
+                                })
+                            })),
+                    )
                     .child(
                         IconButton::new(("breakpoint-remove", i), IconName::Close)
                             .icon_size(IconSize::XSmall)

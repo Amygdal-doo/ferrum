@@ -156,7 +156,12 @@ fn breakpoints_stepping_and_console_with_a_fake_adapter(cx: &mut TestAppContext)
     // F9 on line 2 sets a breakpoint (no session: not yet verified).
     cx.simulate_keystrokes("f9");
     assert_eq!(
-        editor.read_with(cx, |e, _| e.debug_marks.breakpoints.clone()),
+        editor.read_with(cx, |e, _| e
+            .debug_marks
+            .breakpoints
+            .iter()
+            .map(|m| (m.line, m.verified))
+            .collect::<Vec<_>>()),
         [(1, None)]
     );
     let debugger = debugger(&workspace, cx);
@@ -181,7 +186,12 @@ fn breakpoints_stepping_and_console_with_a_fake_adapter(cx: &mut TestAppContext)
         editor.read_with(cx, |e, _| e.debug_marks.exec_line) == Some(1)
     });
     assert_eq!(
-        editor.read_with(cx, |e, _| e.debug_marks.breakpoints.clone()),
+        editor.read_with(cx, |e, _| e
+            .debug_marks
+            .breakpoints
+            .iter()
+            .map(|m| (m.line, m.verified))
+            .collect::<Vec<_>>()),
         [(1, Some(true))],
         "verified by the adapter"
     );

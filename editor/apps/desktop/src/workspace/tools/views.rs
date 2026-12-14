@@ -70,6 +70,8 @@ impl Workspace {
             ..Default::default()
         };
         let chat = ChatView::new(&root, options, window, cx);
+        let symbols = super::super::agent_context::symbol_search(root.clone());
+        chat.update(cx, |chat, _| chat.set_symbol_search(Some(symbols)));
         let sub = cx.subscribe_in(&chat, window, Self::on_chat_event);
         self.tools.subscriptions.push(sub);
         self.tools.chat = Some(chat);

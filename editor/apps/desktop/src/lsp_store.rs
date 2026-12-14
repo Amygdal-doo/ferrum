@@ -239,7 +239,7 @@ impl LspStore {
                 if self.missing.insert(def.id, tried).is_none() {
                     cx.emit(LspEvent::Status);
                 }
-                if config.auto_install {
+                if config.auto_install && self.may_auto_install(def, cx) {
                     self.install(def, false, cx);
                 }
                 return None;
@@ -322,7 +322,10 @@ impl LspStore {
                 });
                 server.progress.clear();
                 cx.emit(LspEvent::Status);
-                if unknown_binary && cx.global::<Settings>().config.lsp.auto_install {
+                if unknown_binary
+                    && cx.global::<Settings>().config.lsp.auto_install
+                    && self.may_auto_install(def, cx)
+                {
                     self.install(def, false, cx);
                 }
             }
@@ -362,6 +365,26 @@ impl LspStore {
                 _ => {}
             },
         }
+    }
+
+    /// Automatic installs wait until the project folder is trusted
+    /// (`workspace_trust`); "Language Server: Install" still works.
+    fn may_auto_install(&mut self, def: &'static ServerDef, cx: &mut Context<Self>) -> bool {
+        let settings = cx.global::<Settings>();
+        let trusted = ferrumeditor_core::trust::allowed(
+            settings.config.workspace_trust,
+            settings.files.as_ref().map(|f| f.trusted.as_path()),
+            self.project.as_deref(),
+        );
+        if !trusted && !self.install_failed.contains_key(def.id) {
+            self.install_failed.insert(
+                def.id,
+                "not installed automatically: this folder is not trusted (run \"Workspace: Trust Folder\")"
+                    .into(),
+            );
+            cx.emit(LspEvent::Status);
+        }
+        trusted
     }
 
     /// Installs `def`'s server in the background; files of its languages
@@ -600,6 +623,22 @@ impl LspStore {
         self.servers
             .iter()
             .any(|s| !matches!(s.state, ServerState::Stopped(_)))
+    }
+
+    /// Ready servers of `project` that answer `workspace/symbol` (the
+    /// Agent pane's `@#name`).
+    pub fn workspace_symbol_clients(&self, project: &Path) -> Vec<Client> {
+        self.servers
+            .iter()
+            .filter(|s| s.state == ServerState::Ready)
+            .filter(|s| s.root.starts_with(project) || project.starts_with(&s.root))
+            .filter(|s| {
+                s.client.capabilities().is_some_and(|c| {
+                    ferrumeditor_core::lsp::features::has_capability(&c, "workspaceSymbolProvider")
+                })
+            })
+            .map(|s| s.client.clone())
+            .collect()
     }
 
     /// Status of the server that handles `path` in `language`.

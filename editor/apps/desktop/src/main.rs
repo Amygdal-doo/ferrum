@@ -30,6 +30,8 @@ mod workspace;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_agent_context;
+#[cfg(test)]
 mod tests_ai_complete;
 #[cfg(test)]
 mod tests_ci;
@@ -69,6 +71,8 @@ mod tests_themes;
 mod tests_tools;
 #[cfg(test)]
 mod tests_tree;
+#[cfg(test)]
+mod tests_trust;
 #[cfg(test)]
 mod tests_view;
 #[cfg(test)]

@@ -356,6 +356,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:shrink-selection", E, &["ctrl-shift-cmd-left"]),
     ("editor:expand-emmet-abbreviation", E, &[]),
     ("editor:refresh-code-lenses", E, &[]),
+    // Breakpoint conditions / logpoints and workspace trust
+    ("debug:edit-breakpoint", W, &[]),
+    ("workspace:trust-folder", W, &[]),
+    ("workspace:trust-parent-folder", W, &[]),
+    ("workspace:untrust-folder", W, &[]),
     // Local history (a snapshot of every save)
     ("local-history:show", W, &[]),
     ("local-history:restore", W, &[]),
@@ -369,6 +374,8 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("git:compare-with-head", W, &[]),
     ("git:compare-with", W, &[]),
     ("git:compare-selected-files", W, &[]),
+    // Agent context: the project's documentation for @docs:<name>
+    ("agents:manage-docs", W, &[]),
 ];
 
 pub struct Builtins;
