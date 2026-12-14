@@ -47,6 +47,22 @@ impl Workspace {
     }
 }
 
+/// Deletes `path` (a folder only when empty, unless `recursive`). `Fs`
+/// has no delete yet, so on another machine it goes to that machine's
+/// trash instead.
+pub(crate) fn remove_path(host: &dyn Host, path: &Path, recursive: bool) -> io::Result<()> {
+    if !host.id().is_local() {
+        return host.fs().trash(path);
+    }
+    if path.is_dir() && recursive {
+        std::fs::remove_dir_all(path)
+    } else if path.is_dir() {
+        std::fs::remove_dir(path)
+    } else {
+        std::fs::remove_file(path)
+    }
+}
+
 /// A host's file system as an owned `Arc<dyn Fs>` (for a `FileTree`).
 pub(crate) fn host_fs(host: Arc<dyn Host>) -> Arc<dyn Fs> {
     Arc::new(HostFs(host))

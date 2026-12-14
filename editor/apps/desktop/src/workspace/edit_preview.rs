@@ -50,7 +50,7 @@ impl Workspace {
             open.iter()
                 .find(|(p, _)| p == path)
                 .map(|(_, text)| text.clone())
-                .or_else(|| files::load(path).ok().map(|f| f.text))
+                .or_else(|| files::load_with(self.host.fs(), path).ok().map(|f| f.text))
         };
         let files = match preview_workspace_edit(edit, encoding, text_of) {
             Ok(files) => files,

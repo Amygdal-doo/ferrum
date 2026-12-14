@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 
 use ferrum_ui::prelude::*;
-use ferrumeditor_core::host::Host;
 use gpui::PromptLevel;
 
 use super::Workspace;
@@ -20,19 +19,6 @@ fn refusal(from: &Path, to_dir: &Path) -> Option<&'static str> {
         return Some("A folder can't move into itself");
     }
     None
-}
-
-/// Deletes the item a move replaces. `Fs` has no delete yet, so on
-/// another machine it goes to that machine's trash instead.
-fn remove_for_replace(host: &dyn Host, target: &Path) -> std::io::Result<()> {
-    if !host.id().is_local() {
-        return host.fs().trash(target);
-    }
-    if target.is_dir() {
-        std::fs::remove_dir_all(target)
-    } else {
-        std::fs::remove_file(target)
-    }
 }
 
 impl Workspace {
@@ -74,7 +60,7 @@ impl Workspace {
                 return;
             }
             this.update_in(cx, |this, window, cx| {
-                let removed = remove_for_replace(&*this.host, &target);
+                let removed = super::remove_path(&*this.host, &target, true);
                 if let Err(error) = removed {
                     this.error(format!("{}: {error}", target.display()), cx);
                     return;

@@ -20,7 +20,7 @@ mod files;
 mod git;
 mod hierarchy;
 mod host;
-pub(crate) use host::host_fs;
+pub(crate) use host::{host_fs, remove_path};
 mod local_history;
 mod logs;
 mod lsp;
