@@ -94,7 +94,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     // file is ⌥⌘,.
     ("application:open-settings", W, &["cmd-,"]),
     ("application:open-config", W, &["cmd-alt-,"]),
-    ("application:open-keymap", W, &[]),
+    ("application:open-keymap", W, &["cmd-k cmd-s"]),
     ("application:open-snippets", W, &[]),
     ("application:open-theme", W, &[]),
     // .ferrum/editor.toml of the open project (created when missing)
@@ -157,7 +157,7 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("find-in-files:show-panel", W, &[]),
     // The panel with its replace field focused.
     ("find-in-files:replace", W, &["cmd-shift-h"]),
-    ("markdown-preview:toggle", W, &["cmd-shift-m"]),
+    ("markdown-preview:toggle", W, &["cmd-shift-v"]),
     // Tool panes inside the window (Git, Agent, Term, CI, Logs, Debug)
     ("git:toggle-view", W, &["cmd-alt-g"]),
     ("git:show-panel", W, &["ctrl-shift-g"]),
@@ -223,6 +223,11 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("editor:toggle-line-numbers", W, &[]),
     ("editor:toggle-indent-guides", W, &[]),
     ("editor:toggle-minimap", W, &[]),
+    // Workbench views: the Problems pane, Zen mode, the keymap file
+    // (application:open-keymap opens the Keyboard Shortcuts editor).
+    ("problems:toggle-panel", W, &["cmd-shift-m"]),
+    ("zen-mode:toggle", W, &["cmd-k z"]),
+    ("application:open-keymap-file", W, &[]),
     ("editor:toggle-sticky-scroll", W, &[]),
     ("editor:toggle-inlay-hints", W, &[]),
     // Editing

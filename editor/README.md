@@ -40,7 +40,7 @@ handling are its own; nothing from Zed's editor stack (`editor`, `language`, `pr
 | Command palette (every command with its current key binding), file finder (Cmd+P), go to line (Ctrl+G, `line[:col]`) | ✅ headless-tested |
 | Status bar: path (the folder and git branch are in the project bar), Ln/Col, selection count / size, language, indentation, line ending, encoding, wrap | ⚠️ wired, not hand-tested |
 | Git line marks (added / modified / deleted vs `HEAD`, via `git show`) and branch name (read from `.git/HEAD`, shown in the project bar) | ✅ diff tested; gutter not hand-tested |
-| Markdown preview (Cmd+Shift+M) in a split, live re-render | ⚠️ headless-tested open/close |
+| Markdown preview (Cmd+Shift+V) in a split, live re-render | ⚠️ headless-tested open/close |
 | Reload when a file changes on disk (silent if clean, prompt if dirty), on watcher events and on window activation | ⚠️ wired, not hand-tested |
 | Session restore (folder, pane layout, tabs, cursor and scroll) | ✅ headless-tested |
 | User dir `~/.ferrum/editor/`: `config.toml`, `keymap.toml`, `theme.toml`, `snippets.toml` created with documented defaults, watched and applied live (problems shown as a notice) | ✅ parsing tested; live reload headless-tested |
@@ -166,7 +166,8 @@ stop…):
 | `application:open-folder` | `cmd-shift-o` | window |
 | `application:open-settings` | `cmd-,` | window |
 | `application:open-config` | `cmd-alt-,` | window |
-| `application:open-keymap` | — | window |
+| `application:open-keymap` (Keyboard Shortcuts editor) | `cmd-k cmd-s` | window |
+| `application:open-keymap-file` (keymap.toml) | — | window |
 | `application:open-snippets` | — | window |
 | `application:open-theme` | — | window |
 | `application:open-project-config` | — | window |
@@ -216,7 +217,7 @@ stop…):
 | `find-and-replace:use-selection-as-find` | `cmd-e` | editor |
 | `find-in-files:show` | `cmd-shift-f` | window |
 | `find-in-files:replace` (the panel, replace field focused) | `cmd-shift-h` | window |
-| `markdown-preview:toggle` | `cmd-shift-m` | window |
+| `markdown-preview:toggle` | `cmd-shift-v` | window |
 | `git:toggle-view` (Git pane) | `cmd-alt-g` | window |
 | `git:show-panel` (Git pane) | `ctrl-shift-g` | window |
 | `git:open-in-ferrumgit` (the FerrumGIT app) | — | window |
@@ -244,7 +245,9 @@ stop…):
 | `debug:remove-all-breakpoints` | — | window |
 | `debug:toggle-panel` (Debug pane) | `cmd-shift-y` | window |
 | `debug:add-watch` / `debug:install-adapter` | — | window |
-| `problems:show` | `ctrl-shift-m` | window |
+| `problems:show` (Go to problem… picker) | `ctrl-shift-m` | window |
+| `problems:toggle-panel` (Problems pane) | `cmd-shift-m` | window |
+| `zen-mode:toggle` (Escape twice also leaves) | `cmd-k z` | window |
 | `language-server:restart` | — | window |
 | `language-server:install` | — | window |
 | `language-server:show-install-log` | — | window |

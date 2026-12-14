@@ -81,6 +81,10 @@ pub const RELEASES: &[Release] = &[
                 "AI Tab completions",
                 "Pause while typing and the ⌘K model suggests what comes next as dimmed text at the caret: Tab takes it, ⌘→ its next word, ⌥] and ⌥[ show alternatives. The sparkles in the status bar turn it off.",
             ),
+            Highlight::new(
+                "Problems pane, Zen mode and Keyboard Shortcuts",
+                "⇧⌘M opens every problem grouped by file, with severity and text filters. ⌘K Z hides everything but the text (Escape twice to leave). ⌘K ⌘S edits key bindings in a searchable table: record new keys, remove or reset them, and see which commands clash.",
+            ),
         ],
         fixed: &[],
     },

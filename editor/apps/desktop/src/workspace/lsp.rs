@@ -337,6 +337,7 @@ impl Workspace {
             out.push(
                 h_flex()
                     .id("problem-counts")
+                    .debug_selector(|| "status-problem-counts".into())
                     .gap_1()
                     .cursor_pointer()
                     .child(Icon::new(IconName::XCircle).size(IconSize::XSmall).color(
@@ -355,9 +356,12 @@ impl Workspace {
                         },
                     ))
                     .child(Label::new(warnings.to_string()).size(LabelSize::Small))
-                    .tooltip(Tooltip::text("Problems (Ctrl+Shift+M)"))
+                    .tooltip(Tooltip::text(format!(
+                        "Problems pane{}",
+                        crate::workspace::top_bar::shortcut("problems:toggle-panel", cx)
+                    )))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.run_command("problems:show", window, cx)
+                        this.run_command("problems:toggle-panel", window, cx)
                     }))
                     .into_any_element(),
             );

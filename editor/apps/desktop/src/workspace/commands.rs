@@ -31,7 +31,7 @@ pub(super) fn builtin_registry() -> CommandRegistry {
         w.open_settings_file(SettingsFile::Config, window, cx)
     });
     r.register("application:open-keymap", |w, window, cx| {
-        w.open_settings_file(SettingsFile::Keymap, window, cx)
+        w.open_keymap_page(window, cx)
     });
     r.register("application:open-snippets", |w, window, cx| {
         w.open_settings_file(SettingsFile::Snippets, window, cx)
@@ -218,6 +218,14 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     super::local_history::register(&mut r);
     r.register("editor:toggle-ai-completions", |w, _, cx| {
         w.toggle_ai_completions(cx)
+    });
+    // Workbench views: the Problems pane, Zen mode, the keymap file.
+    r.register("problems:toggle-panel", |w, window, cx| {
+        w.toggle_problems(window, cx)
+    });
+    r.register("zen-mode:toggle", |w, window, cx| w.toggle_zen(window, cx));
+    r.register("application:open-keymap-file", |w, window, cx| {
+        w.open_settings_file(SettingsFile::Keymap, window, cx)
     });
     r
 }

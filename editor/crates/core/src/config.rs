@@ -97,6 +97,10 @@ pub struct Config {
     /// Seconds without output after which a running agent shows as
     /// "waiting for input".
     pub agent_idle_seconds: u64,
+    /// Zen mode (⌘K Z) hides the line numbers too.
+    pub zen_hide_line_numbers: bool,
+    /// Zen mode centres the text in a column of readable width.
+    pub zen_center_layout: bool,
 }
 
 /// `auto_save`: when edited files save by themselves.
@@ -237,6 +241,8 @@ impl Default for Config {
             lsp: LspConfig::default(),
             agents: Vec::new(),
             agent_idle_seconds: 5,
+            zen_hide_line_numbers: true,
+            zen_center_layout: true,
         }
     }
 }
@@ -285,6 +291,8 @@ const KNOWN_KEYS: &[&str] = &[
     "lsp",
     "agents",
     "agent_idle_seconds",
+    "zen_hide_line_numbers",
+    "zen_center_layout",
 ];
 
 impl Config {
@@ -502,6 +510,11 @@ hot_exit = true              # quit without asking; unsaved files come back next
 local_history = true         # a snapshot of every save ("Local History: Show")
 local_history_max_entries = 50
 
+# Zen mode (Cmd+K Z; Escape twice leaves it) hides the panes, tabs, status
+# bar and minimap.
+zen_hide_line_numbers = true
+zen_center_layout = true     # the text in a centred column
+
 # Per-language overrides (ids: rust javascript typescript tsx json toml yaml
 # markdown python go html css shell text). Keys: tab_size, soft_tabs,
 # soft_wrap, format_on_save, rulers, trim_trailing_whitespace,
@@ -645,6 +658,17 @@ mod tests {
         assert_eq!(config.tab_size, 16);
         assert_eq!(config.font_size, 6.0);
         assert_eq!(warnings.len(), 4);
+    }
+
+    #[test]
+    fn zen_keys_parse() {
+        let config = Config::default();
+        assert!(config.zen_hide_line_numbers && config.zen_center_layout);
+        let (config, warnings) =
+            Config::parse("zen_hide_line_numbers = false\nzen_center_layout = false")
+                .expect("valid");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(!config.zen_hide_line_numbers && !config.zen_center_layout);
     }
 
     #[test]

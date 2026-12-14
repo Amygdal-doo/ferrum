@@ -34,7 +34,7 @@ fn keys(command: &str, cx: &App) -> Option<String> {
 }
 
 /// " (⌘⇧P)": the first shortcut bound to `command`, for tooltips.
-fn shortcut(command: &str, cx: &App) -> String {
+pub(super) fn shortcut(command: &str, cx: &App) -> String {
     keys(command, cx)
         .map(|k| format!(" ({k})"))
         .unwrap_or_default()
@@ -150,7 +150,7 @@ impl Workspace {
     fn render_account(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let mut button = ferrum_account_ui::AccountButton::new();
         for (label, command) in [
-            ("Keymap", "application:open-keymap"),
+            ("Keyboard Shortcuts", "application:open-keymap"),
             ("Themes", "theme:select"),
         ] {
             let weak = cx.weak_entity();
