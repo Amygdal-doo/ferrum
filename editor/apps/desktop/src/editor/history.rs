@@ -116,6 +116,7 @@ impl EditorView {
         }
     }
 
+    #[cfg(test)]
     pub fn is_offline(&self) -> bool {
         self.offline
     }
