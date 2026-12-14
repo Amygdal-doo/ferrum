@@ -91,7 +91,8 @@ pub const DEFAULT_THEME_TOML: &str = r##"# FerrumIDE theme overrides. Pick the t
 #   text_muted text_placeholder accent element_hover element_selected tab_active
 #   tab_inactive tab_bar status_bar title_bar scrollbar selection cursor
 #   current_line line_number line_number_active indent_guide indent_guide_active
-#   bracket_match find_match find_match_active git_added git_modified git_deleted
+#   bracket_match bracket_1 bracket_2 bracket_3 (bracket pair colours by depth)
+#   find_match find_match_active git_added git_modified git_deleted
 #   error warning success
 # Syntax tokens are tree-sitter capture names, matched most-specific first:
 #   keyword string comment function function.macro type constant number boolean

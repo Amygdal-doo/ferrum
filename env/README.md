@@ -179,3 +179,29 @@ whole unlocked state: vault, session key, open dialogs. Values are never logged.
 
 Undo, drag-and-drop of `.fenv` / `.env` files, per-variable history,
 opening `.fenv` files from Finder, OS keychain / Touch ID unlock.
+
+## Make FerrumVariables your default
+
+FerrumVariables owns its `.fenv` bundles (rank *Default*: the Import bundle
+dialog opens with the file) and opens `.env` files (`.env`, `.env.local`, …;
+the Import .env dialog, for the selected project). Both need the vault
+unlocked.
+
+- **macOS:** Finder lists FerrumVariables under *Open With* for these types after
+  installing; **Settings › Default Apps** shows who opens each type now and
+  makes FerrumVariables the default for one type (*Make FerrumVariables default*) or all
+  (*Make default for all*) through NSWorkspace (macOS 12+; macOS may ask you
+  to confirm). *Restore previous* gives each type back to the app that had it
+  (remembered in `~/.ferrum/default-apps.json`). Finder's Get Info › Open
+  with › Change All works too. FerrumLauncher's **Default apps** view (★ in
+  its title bar) has the same buttons for every installed app.
+- **Linux:** the `.deb`'s desktop entry lists the MIME types (`MimeType=`);
+  the buttons run `xdg-mime default ferrum-<id>.desktop <type>`.
+- **Windows:** the installer registers FerrumVariables under *Open With* and in
+  Settings › Apps › Default apps; Windows doesn't let apps make themselves
+  the default, so the button opens that Settings page.
+
+Every Ferrum app also has **Settings › Default Apps › Inside Ferrum**: the
+terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE,
+VS Code, Zed, Cursor) that Ferrum's own *Open in terminal* / *Open in editor*
+buttons use, kept in `~/.ferrum/default-apps.json`.

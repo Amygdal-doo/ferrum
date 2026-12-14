@@ -1,3 +1,4 @@
+pub mod default_apps;
 pub mod detail;
 pub mod logo;
 pub mod notes;

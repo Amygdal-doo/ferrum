@@ -72,6 +72,21 @@ impl FerrumApi {
         .detach();
     }
 
+    /// A file Finder (or the command line) asked FerrumAPI to open:
+    /// `.http` / `.rest`, `.har` or a collection export, imported as a
+    /// collection.
+    pub fn open_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let svc = self.services.clone();
+        self.io(
+            cx,
+            async move { svc.import_opened_file(path).await },
+            |this, result, cx| match result {
+                Ok((c, format)) => this.add_imported(c, format, cx),
+                Err(e) => this.notify(format!("Import failed: {e}"), true, cx),
+            },
+        );
+    }
+
     pub fn import_collection(&mut self, cx: &mut Context<Self>) {
         self.pick_then(cx, "Import collection", false, |this, path, cx| {
             let svc = this.services.clone();

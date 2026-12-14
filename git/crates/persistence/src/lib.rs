@@ -4,7 +4,7 @@
 
 use chrono::Utc;
 use ferrumgit_domain::{
-    AppSettings, ForgeHost, Profile, ProfileId, RepoEntry, RepoId, WorkspaceState,
+    AppSettings, ForgeHost, PendingReview, Profile, ProfileId, RepoEntry, RepoId, WorkspaceState,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -159,6 +159,41 @@ impl Store {
         self.save_key(FORGE_HOSTS_KEY, &hosts).await
     }
 
+    /// The pending review of pull request `number` in `repo` (empty if none).
+    pub async fn load_pending_review(
+        &self,
+        repo: RepoId,
+        number: u64,
+    ) -> StoreResult<PendingReview> {
+        self.load_key(&pending_review_key(repo, number)).await
+    }
+
+    /// Saves a pending review; an empty one is deleted.
+    pub async fn save_pending_review(
+        &self,
+        repo: RepoId,
+        number: u64,
+        review: &PendingReview,
+    ) -> StoreResult<()> {
+        let key = pending_review_key(repo, number);
+        if review.is_empty() {
+            return self.delete_key(&key).await;
+        }
+        self.save_key(&key, review).await
+    }
+
+    pub async fn delete_pending_review(&self, repo: RepoId, number: u64) -> StoreResult<()> {
+        self.delete_key(&pending_review_key(repo, number)).await
+    }
+
+    async fn delete_key(&self, key: &str) -> StoreResult<()> {
+        sqlx::query("DELETE FROM settings WHERE key = ?")
+            .bind(key)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     async fn list_docs<T: DeserializeOwned>(&self, sql: &'static str) -> StoreResult<Vec<T>> {
         let rows: Vec<(String, String)> = sqlx::query_as(sql).fetch_all(&self.pool).await?;
         Ok(rows
@@ -204,6 +239,10 @@ impl Store {
     async fn exec(&self, sql: &'static str) {
         sqlx::query(sql).execute(&self.pool).await.expect("raw sql");
     }
+}
+
+fn pending_review_key(repo: RepoId, number: u64) -> String {
+    format!("pending_review/{repo}/{number}")
 }
 
 fn now() -> String {
@@ -267,6 +306,47 @@ mod tests {
         s.delete_profile(p.id).await.expect("delete");
         assert!(s.list_profiles().await.expect("list").is_empty());
         assert_eq!(s.list_repos().await.expect("repos")[0].profile, None);
+    }
+
+    #[tokio::test]
+    async fn pending_reviews_survive_per_repo_and_pull_request() {
+        let s = mem().await;
+        let (a, b) = (RepoId::new(), RepoId::new());
+        assert!(s.load_pending_review(a, 7).await.expect("none").is_empty());
+        let mut review = ferrumgit_domain::PendingReview {
+            body: "Looks good overall".into(),
+            ..Default::default()
+        };
+        review.add(ferrumgit_domain::DraftComment {
+            path: "src/lib.rs".into(),
+            new_line: Some(12),
+            body: "Off by one?".into(),
+            accepted: true,
+            ..Default::default()
+        });
+        s.save_pending_review(a, 7, &review).await.expect("save");
+        assert_eq!(s.load_pending_review(a, 7).await.expect("load"), review);
+        // Other pull requests and repositories are separate.
+        assert!(
+            s.load_pending_review(a, 8)
+                .await
+                .expect("other pr")
+                .is_empty()
+        );
+        assert!(
+            s.load_pending_review(b, 7)
+                .await
+                .expect("other repo")
+                .is_empty()
+        );
+        // Saving an empty review deletes it.
+        s.save_pending_review(a, 7, &Default::default())
+            .await
+            .expect("clear");
+        assert!(s.load_pending_review(a, 7).await.expect("gone").is_empty());
+        s.save_pending_review(a, 7, &review).await.expect("save");
+        s.delete_pending_review(a, 7).await.expect("delete");
+        assert!(s.load_pending_review(a, 7).await.expect("gone").is_empty());
     }
 
     #[tokio::test]

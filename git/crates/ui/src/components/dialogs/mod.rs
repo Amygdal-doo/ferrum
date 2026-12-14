@@ -52,6 +52,9 @@ pub enum DialogState {
     ForgeSettings(pulls::ForgeSettingsForm),
     CreatePr(pulls::CreatePrForm),
     PrReview(pulls::ReviewForm),
+    DiscardReview {
+        number: u64,
+    },
     PrMerge(pulls::MergeForm),
     Rebase(rebase::RebaseForm),
 }
@@ -184,8 +187,17 @@ impl GitView {
                 focus = Some(form.title.clone());
                 DialogState::CreatePr(form)
             }
+            Dialog::DiscardReview { number } => DialogState::DiscardReview { number },
             Dialog::PrReview { number, event } => {
-                let form = pulls::ReviewForm::new(number, event, window, cx);
+                // "Review…" submits the pending review; "Comment…" posts a comment.
+                let pending = (event != ferrumgit_application::forge::ReviewEvent::Comment)
+                    .then(|| {
+                        self.state
+                            .active
+                            .and_then(|id| self.state.view(id).prs.pending_of(number).cloned())
+                    })
+                    .flatten();
+                let form = pulls::ReviewForm::new(number, event, pending, window, cx);
                 let sub = cx.subscribe_in(&form.body, window, |_, _, _, _, cx| cx.notify());
                 self.dialog_subscriptions.push(sub);
                 focus = Some(form.body.clone());
@@ -206,6 +218,14 @@ impl GitView {
             && form.running.is_some()
         {
             return;
+        }
+        // The pending review keeps the summary typed so far.
+        if let Some(DialogState::PrReview(form)) = &self.dialog
+            && form.pending.is_some()
+            && let Some(id) = self.state.active
+        {
+            let body = form.body.read(cx).text().to_owned();
+            self.set_pending_body(id, body, cx);
         }
         self.dialog = None;
         self.dialog_subscriptions.clear();
@@ -283,8 +303,21 @@ impl GitView {
                 if form.valid(cx) {
                     let (number, event) = (form.number, form.event);
                     let body = form.body.read(cx).text().to_owned();
+                    let batched = form.batched();
+                    self.dialog = None;
                     self.close_dialog(window, cx);
-                    self.submit_review(number, event, body, cx);
+                    if batched {
+                        self.submit_pending_review(number, event, body, cx);
+                    } else {
+                        self.submit_review(number, event, body, cx);
+                    }
+                }
+            }
+            DialogState::DiscardReview { number } => {
+                let number = *number;
+                self.close_dialog(window, cx);
+                if let Some(id) = self.state.active {
+                    self.discard_pending_review(id, number, cx);
                 }
             }
             DialogState::PrMerge(form) => {
@@ -459,7 +492,29 @@ pub fn render(
         DialogState::Profiles(_) => profiles::render(app, cx),
         DialogState::ForgeSettings(form) => pulls::render_forge_settings(app, form, cx),
         DialogState::CreatePr(form) => pulls::render_create(app, form, cx),
-        DialogState::PrReview(form) => pulls::render_review(form, cx),
+        DialogState::PrReview(form) => pulls::render_review(app, form, cx),
+        DialogState::DiscardReview { number } => {
+            let count = app
+                .state
+                .active
+                .and_then(|id| {
+                    app.state
+                        .view(id)
+                        .prs
+                        .pending_of(*number)
+                        .map(|p| p.comments.len())
+                })
+                .unwrap_or(0);
+            let [cancel, ok] = confirm_footer("Discard".into(), true, false, cx);
+            modal("Discard the pending review?", cx)
+                .child(Label::new(format!(
+                    "Its summary and {count} draft comment{} will be deleted. Nothing was posted; this cannot be undone.",
+                    if count == 1 { "" } else { "s" }
+                )))
+                .footer(cancel)
+                .footer(ok)
+                .into_any_element()
+        }
         DialogState::PrMerge(form) => pulls::render_merge(form, cx),
         DialogState::Rebase(_) => rebase::render(app, cx),
     };
