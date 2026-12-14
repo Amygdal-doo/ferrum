@@ -53,3 +53,97 @@ pub fn head(dir: &Path) -> String {
 pub fn read(path: &Path) -> String {
     std::fs::read_to_string(path).expect("read")
 }
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ferrumagent_background::model::{BackgroundTask, TaskStatus};
+use ferrumagent_background::scheduler::{LaunchRequest, Scheduler, SchedulerConfig};
+use ferrumagent_core::provider::mock::MockProvider;
+use ferrumagent_core::session::SessionConfig;
+
+/// A scheduler over a temporary repository, its state, worktrees and chat
+/// home in temporary folders, every session answered by `mock`.
+pub struct Harness {
+    pub dir: tempfile::TempDir,
+    pub root: PathBuf,
+    pub mock: MockProvider,
+    pub scheduler: Scheduler,
+    pub config: SchedulerConfig,
+}
+
+impl Harness {
+    pub fn new(max_parallel: usize, delay: Option<Duration>) -> Self {
+        let (dir, root) = repo();
+        let mut mock = MockProvider::new();
+        mock.delay = delay;
+        let home = dir.path().join("chat-home");
+        let provider = mock.clone();
+        let config = SchedulerConfig {
+            state_dir: dir.path().join("state"),
+            worktrees_dir: dir.path().join("worktrees"),
+            max_parallel,
+            session: Arc::new(move |worktree: &Path| {
+                let mut config = SessionConfig::isolated(worktree, &home);
+                config.provider_override = Some(Arc::new(provider.clone()));
+                config
+            }),
+        };
+        let scheduler = Scheduler::open(config.clone()).expect("scheduler");
+        Self {
+            dir,
+            root,
+            mock,
+            scheduler,
+            config,
+        }
+    }
+
+    pub fn launch(&self, prompt: &str) -> BackgroundTask {
+        self.scheduler
+            .launch(LaunchRequest {
+                repo: self.root.clone(),
+                prompt: prompt.into(),
+                ..LaunchRequest::default()
+            })
+            .expect("launch")
+    }
+
+    pub fn task(&self, id: &str) -> BackgroundTask {
+        self.scheduler.task(id).expect("task")
+    }
+
+    /// Polls until the task is in `status`; panics after 30 s.
+    pub fn wait(&self, id: &str, status: TaskStatus) -> BackgroundTask {
+        self.wait_for(&format!("{status:?}"), || {
+            let task = self.task(id);
+            (task.status == status).then_some(task)
+        })
+    }
+
+    pub fn wait_for<T>(&self, what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(hit) = f() {
+                return hit;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {what}: {:#?}",
+                self.scheduler.tasks()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Writes `.ferrum/agents.toml` (kept out of `git status`, as a user
+    /// would ignore or commit it).
+    pub fn write_config(&self, toml: &str) {
+        std::fs::create_dir_all(self.root.join(".ferrum")).expect("mkdir");
+        std::fs::write(self.root.join(".ferrum/agents.toml"), toml).expect("write");
+        let exclude = self.root.join(".git/info/exclude");
+        let mut text = std::fs::read_to_string(&exclude).unwrap_or_default();
+        text.push_str("\n/.ferrum/agents.toml\n");
+        std::fs::write(exclude, text).expect("exclude");
+    }
+}

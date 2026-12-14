@@ -8,13 +8,20 @@
 //!   environment, concurrency, branch prefix, command allowlist).
 //! - [`git`]: worktrees, commits and diffs through the `git` command, with
 //!   a per-repository lock around writes.
+//! - [`scheduler`]: the queue with its concurrency limit, stop / resume /
+//!   retry, and [`scheduler::Scheduler::subscribe`] for a UI.
+//! - [`runner`]: one run of a task (setup, chat session, unattended
+//!   permission answers, commit).
 
 pub mod config;
 pub mod git;
 pub mod model;
 pub mod paths;
+pub mod runner;
+pub mod scheduler;
 pub mod store;
 
 pub use config::RepoAgentsConfig;
 pub use model::{BackgroundTask, LogEntry, LogKind, Outcome, TaskStatus, TaskUpdate};
+pub use scheduler::{LaunchRequest, Scheduler, SchedulerConfig};
 pub use store::TaskStore;
