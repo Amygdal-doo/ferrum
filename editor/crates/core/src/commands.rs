@@ -376,6 +376,17 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("git:compare-selected-files", W, &[]),
     // Agent context: the project's documentation for @docs:<name>
     ("agents:manage-docs", W, &[]),
+    // Jupyter notebooks (.ipynb). Their keys only work in a notebook and
+    // are fixed (see the desktop app's `notebook::key_bindings`).
+    ("notebook:add-code-cell", W, &[]),
+    ("notebook:add-markdown-cell", W, &[]),
+    ("notebook:delete-cell", W, &[]),
+    ("notebook:move-cell-up", W, &[]),
+    ("notebook:move-cell-down", W, &[]),
+    ("notebook:toggle-cell-type", W, &[]),
+    ("notebook:edit-cell", W, &[]),
+    ("notebook:select-previous-cell", W, &[]),
+    ("notebook:select-next-cell", W, &[]),
 ];
 
 pub struct Builtins;

@@ -6,7 +6,7 @@
 mod detail;
 mod dispatch;
 mod load;
-mod logview;
+pub(crate) mod logview;
 mod pulls;
 mod runs;
 pub(crate) mod services;

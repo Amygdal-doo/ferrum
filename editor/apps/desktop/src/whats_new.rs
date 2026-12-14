@@ -10,6 +10,10 @@ pub const RELEASES: &[Release] = &[
         date: "Dec 14",
         highlights: &[
             Highlight::new(
+                "Jupyter notebooks",
+                "Open an .ipynb and its cells are editors in the notebook's language, Markdown cells render (double-click or Enter to edit) and outputs show under them: coloured text, images and errors. Add, delete, move and retype cells; saving keeps every byte you did not change.",
+            ),
+            Highlight::new(
                 "Local history, auto-save and hot exit",
                 "Every save keeps a snapshot: Local History: Show lists the file's versions to open read-only and restore. auto_save saves by itself after a pause or when focus leaves, and quitting keeps unsaved files for next time.",
             ),

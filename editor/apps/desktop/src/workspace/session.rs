@@ -307,6 +307,11 @@ fn pane_session(pane: &Pane, backups: &mut Option<&mut Backups>, cx: &App) -> Pa
                 path: viewer.read(cx).path.clone(),
                 ..TabSession::default()
             },
+            // Notebooks reopen from their file.
+            PaneItem::Notebook(notebook) => TabSession {
+                path: notebook.read(cx).path.clone(),
+                ..TabSession::default()
+            },
             PaneItem::Preview(..) | PaneItem::Diff(_) => continue,
         };
         if i == pane.active {
