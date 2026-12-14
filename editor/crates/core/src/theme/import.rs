@@ -205,27 +205,82 @@ pub fn install_vscode(source: &Path, dir: &Path) -> Result<Vec<Installed>, Strin
         return Err("pick a VS Code theme (.json) or extension (.vsix)".into());
     }
     let themes = read_vscode_themes(source)?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let origin = source
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
-    let mut installed = Vec::new();
-    for ImportedTheme { theme, warnings } in themes {
-        let path = dir.join(format!("{}.toml", slug(&theme.name)));
-        let header = format!(
-            "# Imported from the VS Code theme `{origin}` by FerrumIDE.\n\
-             # Edit freely; importing it again replaces this file.\n"
-        );
-        std::fs::write(&path, file::to_toml_with_header(&theme, &header))
-            .map_err(|e| e.to_string())?;
-        installed.push(Installed {
-            path,
-            name: theme.name,
-            warnings,
-        });
+    themes
+        .into_iter()
+        .map(|theme| write_imported(theme, &origin, dir))
+        .collect()
+}
+
+/// Writes one converted theme as `<dir>/<slug>.toml`.
+fn write_imported(imported: ImportedTheme, origin: &str, dir: &Path) -> Result<Installed, String> {
+    let ImportedTheme { theme, warnings } = imported;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{}.toml", slug(&theme.name)));
+    let header = format!(
+        "# Imported from the VS Code theme `{origin}` by FerrumIDE.\n\
+         # Edit freely; importing it again replaces this file.\n"
+    );
+    std::fs::write(&path, file::to_toml_with_header(&theme, &header)).map_err(|e| e.to_string())?;
+    Ok(Installed {
+        path,
+        name: theme.name,
+        warnings,
+    })
+}
+
+/// Converts the theme labelled (or with the id) `name` from an installed
+/// extension folder (`~/.vscode/extensions/<publisher.theme-1.0.0>`) and
+/// writes it to `dir`, named as VS Code lists it.
+pub fn install_extension_theme(
+    extension: &Path,
+    name: &str,
+    dir: &Path,
+) -> Result<Installed, String> {
+    let manifest = std::fs::read_to_string(extension.join("package.json"))
+        .map_err(|e| format!("package.json: {e}"))?;
+    let manifest = jsonc::parse(&manifest).map_err(|e| format!("package.json: {e}"))?;
+    let entry = manifest["contributes"]["themes"]
+        .as_array()
+        .and_then(|themes| {
+            themes
+                .iter()
+                .find(|t| t["label"].as_str() == Some(name) || t["id"].as_str() == Some(name))
+        })
+        .ok_or("the extension does not contribute that theme")?;
+    let relative = entry["path"].as_str().ok_or("the theme has no path")?;
+    let path = extension.join(relative);
+    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+    if size > MAX_BYTES {
+        return Err("file too large for a theme".into());
     }
-    Ok(installed)
+    let source = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let theme_dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    // `include` may not climb out of the extension.
+    let root = extension
+        .canonicalize()
+        .unwrap_or_else(|_| extension.to_path_buf());
+    let include = move |file: &str| {
+        let target = theme_dir.join(file).canonicalize().ok()?;
+        target
+            .starts_with(&root)
+            .then(|| std::fs::read_to_string(target).ok())
+            .flatten()
+    };
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("theme");
+    let mut imported = import_json(&source, stem, entry["uiTheme"].as_str(), &include)?;
+    let label = entry["label"].as_str().unwrap_or(name).trim();
+    if !label.is_empty() {
+        imported.theme.name = label.to_string();
+    }
+    let origin = extension
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    write_imported(imported, &origin, dir)
 }
 
 #[cfg(test)]

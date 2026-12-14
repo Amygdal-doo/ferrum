@@ -125,6 +125,9 @@ const UI_MAP: &[(&str, &[&str])] = &[
         ],
     ),
     ("bracket_match", &["editorBracketMatch.border"]),
+    ("bracket_1", &["editorBracketHighlight.foreground1"]),
+    ("bracket_2", &["editorBracketHighlight.foreground2"]),
+    ("bracket_3", &["editorBracketHighlight.foreground3"]),
     ("find_match", &["editor.findMatchHighlightBackground"]),
     ("find_match_active", &["editor.findMatchBackground"]),
     (

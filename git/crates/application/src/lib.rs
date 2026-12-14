@@ -4,12 +4,14 @@
 //! processes, keychain calls and SQLite I/O never block the UI thread. UI
 //! code calls [`AppServices::spawn`] and awaits the handle.
 
+mod acp_review;
 mod ai;
 mod profiles;
 mod pulls;
 mod repos;
+pub mod review;
 
-pub use ai::{AiModel, Draft};
+pub use ai::{ACP_PREFIX, AiModel, Draft};
 pub use ferrumgit_domain as domain;
 pub use ferrumgit_forge as forge;
 pub use ferrumgit_git::{
@@ -20,6 +22,7 @@ pub use ferrumgit_persistence::{Store, StoreError};
 pub use profiles::PassphraseChange;
 pub use pulls::{ForgeInfo, GhLookup, PrChanges};
 pub use repos::RepoData;
+pub use review::{AiReview, ProgressFn, ReviewProgress};
 
 use ferrumgit_credentials::CredentialStore;
 use ferrumgit_git::{Git, Repo};

@@ -4,7 +4,7 @@ use ferrum_ui::components::{Clickable, Icon, IconName, IconSize};
 use ferrum_ui::prelude::*;
 use gpui::{MouseButton, MouseDownEvent, anchored, deferred, point};
 
-use super::{ContextMenuState, TreeEvent, TreeView};
+use super::{ContextMenuState, DraggedEntry, TreeEvent, TreeView};
 use crate::actions::RunCommand;
 
 const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
@@ -89,7 +89,20 @@ impl TreeView {
                 };
                 let click_path = entry.path.clone();
                 let menu_path = entry.path.clone();
-                ListItem::new(("tree-entry", index))
+                // Dropped on a folder: into it; on a file: beside it.
+                let drop_dir = if entry.is_dir {
+                    entry.path.clone()
+                } else {
+                    entry
+                        .path
+                        .parent()
+                        .map_or_else(|| self.root().to_path_buf(), |p| p.to_path_buf())
+                };
+                let dragged = DraggedEntry {
+                    path: entry.path.clone(),
+                    name: entry.name.clone(),
+                };
+                let item = ListItem::new(("tree-entry", index))
                     .toggle_state(selected)
                     .indent_level(entry.depth)
                     .indent_step_size(px(12.))
@@ -120,7 +133,22 @@ impl TreeView {
                             cx.stop_propagation();
                             cx.notify();
                         },
-                    ))
+                    ));
+                div()
+                    .id(("tree-drag", index))
+                    .debug_selector(move || format!("tree-entry-{index}"))
+                    .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| dragged.clone()))
+                    .drag_over::<DraggedEntry>(|style, _, _, cx| {
+                        style.bg(cx.theme().colors().drop_target_background)
+                    })
+                    .on_drop(cx.listener(move |_, dragged: &DraggedEntry, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(TreeEvent::Move {
+                            from: dragged.path.clone(),
+                            to_dir: drop_dir.clone(),
+                        });
+                    }))
+                    .child(item)
                     .into_any_element()
             })
             .collect()
@@ -241,6 +269,13 @@ impl Render for TreeView {
                     this.focus(window, cx);
                 }),
             )
+            // An entry dropped below the list moves to the project's top.
+            .on_drop(cx.listener(|this, dragged: &DraggedEntry, _, cx| {
+                cx.emit(TreeEvent::Move {
+                    from: dragged.path.clone(),
+                    to_dir: this.root().to_path_buf(),
+                });
+            }))
             // On the window backdrop: the tree is the window's sidebar.
             .size_full()
             .child(self.render_header(cx))

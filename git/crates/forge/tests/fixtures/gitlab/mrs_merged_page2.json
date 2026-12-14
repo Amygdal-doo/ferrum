@@ -1,0 +1,24 @@
+[
+  {
+    "id": 98,
+    "iid": 2,
+    "project_id": 55,
+    "title": "Pin the toolchain",
+    "description": "",
+    "state": "merged",
+    "updated_at": "2026-10-03T10:00:00.000Z",
+    "target_branch": "main",
+    "source_branch": "toolchain",
+    "author": {"username": "jdoe"},
+    "reviewers": [],
+    "source_project_id": 55,
+    "target_project_id": 55,
+    "labels": [],
+    "draft": false,
+    "work_in_progress": false,
+    "sha": "2222222222222222222222222222222222222222",
+    "detailed_merge_status": "not_open",
+    "has_conflicts": false,
+    "web_url": "https://gitlab.example.com/platform/tools/app/-/merge_requests/2"
+  }
+]

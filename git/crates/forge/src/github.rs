@@ -1,14 +1,16 @@
 //! GitHub REST v3 (github.com and GitHub Enterprise Server).
 
-use crate::api::{Api, encode};
+use crate::api::{Api, encode, parse};
 use crate::client::{
-    Forge, PrList, STATUS_LOOKUPS, check_line_comment, check_new, check_review_body,
+    Forge, PrList, STATUS_LOOKUPS, check_line_comment, check_new, check_review, check_review_body,
+    next_page_from_link,
 };
 use crate::error::ForgeResult;
 use crate::model::{
-    Check, CheckState, DiffSide, MergeMethod, NewLineComment, NewPullRequest, PrCommit, PrDetail,
-    PrFilter, PrState, PullRequest, ReviewEvent, ReviewState, ReviewThread, ThreadComment,
-    TimelineItem, TimelineKind, aggregate_checks, review_decision, sort_by_updated,
+    Check, CheckState, DiffSide, MergeMethod, NewLineComment, NewPullRequest, NewReview, PAGE_SIZE,
+    PrCommit, PrDetail, PrQuery, PrState, PrStateFilter, PullRequest, ReviewEvent, ReviewState,
+    ReviewThread, ThreadComment, TimelineItem, TimelineKind, aggregate_checks, review_decision,
+    sort_by_updated,
 };
 use crate::remote::ForgeRepo;
 use crate::transport::Method;
@@ -85,16 +87,30 @@ impl Forge for GitHub {
         Ok(self.api.get::<User>("/user").await?.login)
     }
 
-    async fn list(&self, filter: PrFilter) -> ForgeResult<PrList> {
-        let path = format!(
-            "{}/pulls?state=open&sort=updated&direction=desc&per_page=50",
+    async fn list_page(&self, query: &PrQuery) -> ForgeResult<PrList> {
+        // GitHub lists merged pull requests as closed; they are told apart
+        // by `merged_at` below.
+        let state = match query.state {
+            PrStateFilter::Open => "open",
+            PrStateFilter::Closed | PrStateFilter::Merged => "closed",
+            PrStateFilter::All => "all",
+        };
+        let mut path = format!(
+            "{}/pulls?state={state}&sort=updated&direction=desc&per_page={PAGE_SIZE}",
             self.base()
         );
-        let (viewer, pulls) = futures::try_join!(self.viewer(), self.api.get::<Vec<Pull>>(&path))?;
+        if query.page > 1 {
+            path.push_str(&format!("&page={}", query.page));
+        }
+        let (viewer, response) =
+            futures::try_join!(self.viewer(), self.api.request(Method::Get, &path, None))?;
+        let pulls: Vec<Pull> = parse(&response.body)?;
+        let next_page = response.header("link").and_then(next_page_from_link);
+        let filter = query.filter;
         let mut prs: Vec<PullRequest> = pulls
             .into_iter()
             .map(PullRequest::from)
-            .filter(|p| filter.matches(p, &viewer))
+            .filter(|p| filter.matches(p, &viewer) && query.state.matches(p.state))
             .collect();
         sort_by_updated(&mut prs);
         let status_skipped;
@@ -123,6 +139,7 @@ impl Forge for GitHub {
             viewer,
             prs,
             status_skipped,
+            next_page,
         })
     }
 
@@ -225,12 +242,7 @@ impl Forge for GitHub {
 
     async fn review(&self, number: u64, event: ReviewEvent, body: &str) -> ForgeResult<()> {
         check_review_body(event, body)?;
-        let event = match event {
-            ReviewEvent::Approve => "APPROVE",
-            ReviewEvent::RequestChanges => "REQUEST_CHANGES",
-            ReviewEvent::Comment => "COMMENT",
-        };
-        let mut payload = json!({ "event": event });
+        let mut payload = json!({ "event": event_name(event) });
         if !body.trim().is_empty() {
             payload["body"] = json!(body);
         }
@@ -238,6 +250,43 @@ impl Forge for GitHub {
             .send_unit(
                 Method::Post,
                 &format!("{}/pulls/{number}/reviews", self.base()),
+                payload,
+            )
+            .await
+    }
+
+    async fn submit_review(&self, pr: &PrDetail, review: &NewReview) -> ForgeResult<()> {
+        check_review(review)?;
+        let comments: Vec<serde_json::Value> = review
+            .comments
+            .iter()
+            .filter_map(|c| {
+                let (side, line) = c.anchor()?;
+                let mut v = json!({
+                    "path": c.path,
+                    "body": c.body,
+                    "line": line,
+                    "side": side_name(side),
+                });
+                if let Some((start_side, start)) = c.start_anchor() {
+                    v["start_line"] = json!(start);
+                    v["start_side"] = json!(side_name(start_side));
+                }
+                Some(v)
+            })
+            .collect();
+        let mut payload = json!({
+            "commit_id": pr.pr.head_sha,
+            "event": event_name(review.event),
+            "comments": comments,
+        });
+        if !review.body.trim().is_empty() {
+            payload["body"] = json!(review.body);
+        }
+        self.api
+            .send_unit(
+                Method::Post,
+                &format!("{}/pulls/{}/reviews", self.base(), pr.pr.number),
                 payload,
             )
             .await
@@ -257,10 +306,7 @@ impl Forge for GitHub {
                     "commit_id": pr.pr.head_sha,
                     "path": comment.path,
                     "line": line,
-                    "side": match side {
-                        DiffSide::Left => "LEFT",
-                        DiffSide::Right => "RIGHT",
-                    },
+                    "side": side_name(side),
                 }),
             )
             .await
@@ -294,6 +340,21 @@ impl Forge for GitHub {
                 json!({ "merge_method": method, "sha": head_sha }),
             )
             .await
+    }
+}
+
+const fn event_name(event: ReviewEvent) -> &'static str {
+    match event {
+        ReviewEvent::Approve => "APPROVE",
+        ReviewEvent::RequestChanges => "REQUEST_CHANGES",
+        ReviewEvent::Comment => "COMMENT",
+    }
+}
+
+const fn side_name(side: DiffSide) -> &'static str {
+    match side {
+        DiffSide::Left => "LEFT",
+        DiffSide::Right => "RIGHT",
     }
 }
 

@@ -1,13 +1,16 @@
 //! Small UI-state value types.
 
-use ferrumgit_application::forge::{PrDetail, PrFilter, PrList, ReviewEvent};
-use ferrumgit_application::{CancellationToken, ForgeInfo, PrChanges, RepoData};
+use ferrumgit_application::forge::{
+    PrDetail, PrFilter, PrList, PrStateFilter, PullRequest, ReviewEvent,
+};
+use ferrumgit_application::{CancellationToken, ForgeInfo, PrChanges, RepoData, ReviewProgress};
 use ferrumgit_domain::{
     Blame, CommitDetails, ConflictChoice, ConflictFile, DiffSource, FileCommit, FileDiff, Oid,
-    ProfileId, RepoId, RepoOp,
+    PendingReview, ProfileId, RepoId, RepoOp,
 };
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notice {
@@ -76,12 +79,81 @@ pub struct PrPanel {
     /// Forge, token state and onboarding text.
     pub info: Load<ForgeInfo>,
     pub filter: PrFilter,
+    /// Open / closed / merged / all.
+    pub state: PrStateFilter,
+    /// Filters the loaded list (title, author, branches, number, labels).
+    pub search: String,
+    /// The pages loaded so far, appended.
     pub list: Load<PrList>,
+    /// A further page is being loaded.
+    pub loading_more: bool,
     pub selected: Option<u64>,
     pub detail: Load<PrDetail>,
     pub tab: PrTab,
     /// Changed files, diffed locally after fetching the PR ref.
     pub changes: Load<PrChanges>,
+    /// The selected pull request's pending review (kept on disk).
+    pub pending: PendingReview,
+    /// Which pull request `pending` belongs to (`None`: not loaded yet).
+    pub pending_for: Option<u64>,
+    /// An AI review in progress.
+    pub ai: Option<AiRun>,
+    /// What the last AI review found, for the detail header.
+    pub ai_note: Option<String>,
+}
+
+impl PrPanel {
+    /// The loaded pull requests matching the search box.
+    #[must_use]
+    pub fn visible(&self) -> Vec<PullRequest> {
+        let Some(list) = self.list.ready() else {
+            return Vec::new();
+        };
+        let needle = self.search.trim().to_lowercase();
+        list.prs
+            .iter()
+            .filter(|p| needle.is_empty() || pr_matches(p, &needle))
+            .cloned()
+            .collect()
+    }
+
+    /// The pending review of `number`, when it is the loaded one.
+    #[must_use]
+    pub fn pending_of(&self, number: u64) -> Option<&PendingReview> {
+        (self.pending_for == Some(number)).then_some(&self.pending)
+    }
+}
+
+/// Search box match: title, author, branches, `#12` / `12`, labels.
+fn pr_matches(p: &PullRequest, needle: &str) -> bool {
+    let number = needle.trim_start_matches(['#', '!']);
+    p.number.to_string() == number
+        || p.title.to_lowercase().contains(needle)
+        || p.author.to_lowercase().contains(needle)
+        || p.head_branch.to_lowercase().contains(needle)
+        || p.base_branch.to_lowercase().contains(needle)
+        || p.labels.iter().any(|l| l.to_lowercase().contains(needle))
+}
+
+/// An AI review running for one pull request.
+#[derive(Debug, Clone)]
+pub struct AiRun {
+    pub number: u64,
+    /// The reviewer's label.
+    pub reviewer: String,
+    /// Written by the services thread, read when drawing.
+    pub progress: Arc<Mutex<ReviewProgress>>,
+    pub cancel: CancellationToken,
+}
+
+impl AiRun {
+    #[must_use]
+    pub fn progress(&self) -> ReviewProgress {
+        *self
+            .progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 /// What the detail panel shows.
@@ -318,10 +390,15 @@ pub enum Dialog {
     ForgeSettings(RepoId),
     /// New pull / merge request from the current branch.
     CreatePr,
-    /// Comment or review the selected pull request.
+    /// Comment or review the selected pull request (submits its pending
+    /// review when it has one).
     PrReview {
         number: u64,
         event: ReviewEvent,
+    },
+    /// Confirm before deleting the pending review of a pull request.
+    DiscardReview {
+        number: u64,
     },
     /// Merge the selected pull request on the forge.
     PrMerge {

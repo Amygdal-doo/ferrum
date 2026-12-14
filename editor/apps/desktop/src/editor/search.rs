@@ -148,6 +148,30 @@ impl EditorView {
         count
     }
 
+    /// Project-wide replace in this open file: `target` of `query` as one
+    /// undo step; returns the count.
+    pub fn replace_matches(
+        &mut self,
+        query: &CompiledQuery,
+        replacement: &str,
+        target: ferrumeditor_core::project_replace::ReplaceTarget,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let text = self.state.text();
+        let edits = ferrumeditor_core::project_replace::replacement_edits(
+            &text,
+            query,
+            replacement,
+            target,
+        );
+        let count = edits.len();
+        if count > 0 {
+            self.state.replace_ranges(edits);
+            self.after_edit(cx);
+        }
+        count
+    }
+
     /// Turns every match into a selection.
     pub fn select_all_matches(&mut self, cx: &mut Context<Self>) {
         self.search.refresh(&self.state);

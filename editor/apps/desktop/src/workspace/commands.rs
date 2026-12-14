@@ -39,6 +39,12 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("application:open-theme", |w, window, cx| {
         w.open_settings_file(SettingsFile::Theme, window, cx)
     });
+    r.register("application:open-project-config", |w, window, cx| {
+        w.open_project_config(window, cx)
+    });
+    r.register("application:import-from-vscode", |w, window, cx| {
+        w.import_from_vscode(window, cx)
+    });
     r.register("application:about", |w, window, cx| {
         w.show_about(window, cx)
     });
@@ -123,8 +129,17 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("find-in-files:show", |w, window, cx| {
         w.toggle_search(ferrum_ui::search::SearchMode::FindInFiles, window, cx)
     });
+    r.register("pane:toggle-pin-tab", |w, window, cx| {
+        w.toggle_pin_tab(window, cx)
+    });
+    r.register("pane:show-tab-list", |w, window, cx| {
+        w.toggle_picker(PickerKind::Tabs, window, cx)
+    });
     r.register("find-in-files:show-panel", |w, window, cx| {
         w.show_project_find(window, cx)
+    });
+    r.register("find-in-files:replace", |w, window, cx| {
+        w.show_project_replace(window, cx)
     });
     r.register("search-everywhere:toggle", |w, window, cx| {
         w.toggle_search(ferrum_ui::search::SearchMode::Everywhere, window, cx)
@@ -150,6 +165,7 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("tasks:rerun-last", |w, window, cx| {
         w.rerun_last_task(window, cx)
     });
+    super::symbols::register(&mut r);
     r.register("problems:show", |w, window, cx| {
         w.toggle_picker(PickerKind::Problems, window, cx)
     });
