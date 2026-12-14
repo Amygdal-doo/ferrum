@@ -50,6 +50,7 @@ impl Workspace {
             }
             PickerKind::Theme | PickerKind::IconTheme => Self::theme_items(kind, cx),
             PickerKind::Problems => (self.problem_items(cx), "Go to problem…"),
+            PickerKind::Tabs => (self.tab_items(cx), "Go to tab…"),
             PickerKind::Locations => (
                 std::mem::take(&mut self.location_items),
                 "Go to definition…",
@@ -58,12 +59,24 @@ impl Workspace {
                 std::mem::take(&mut self.location_items),
                 "Pick a code action…",
             ),
+            PickerKind::DocumentSymbols => (
+                std::mem::take(&mut self.location_items),
+                "Go to symbol in file…",
+            ),
+            PickerKind::WorkspaceSymbols => (
+                std::mem::take(&mut self.location_items),
+                "Go to symbol in workspace…",
+            ),
             PickerKind::Agents => match self.agent_items(cx) {
                 Some(items) => (items, "Start an agent session…"),
                 None => return,
             },
             PickerKind::DebugConfigs => match self.debug_items(cx) {
                 Some(items) => (items, "Start debugging…"),
+                None => return,
+            },
+            PickerKind::LocalHistory => match self.local_history_items(cx) {
+                Some(items) => (items, "Timeline: open a saved version…"),
                 None => return,
             },
             PickerKind::Tasks => {
@@ -93,6 +106,7 @@ impl Workspace {
     pub(super) fn close_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.picker = None;
         self.revert_theme_preview(cx);
+        self.restore_symbol_preview(cx);
         self.focus_active(window, cx);
         cx.notify();
     }
@@ -191,6 +205,15 @@ impl Workspace {
                 if self.theme_preview.as_ref().is_some_and(|(k, _)| k == kind) {
                     self.preview_theme(*kind, payload, cx);
                 }
+                if *kind == PickerKind::DocumentSymbols {
+                    self.preview_symbol(payload, cx);
+                }
+                return;
+            }
+            PickerEvent::QueryChanged { kind, query } => {
+                if *kind == PickerKind::WorkspaceSymbols {
+                    self.search_workspace_symbols(query.clone(), cx);
+                }
                 return;
             }
             PickerEvent::Dismissed => {
@@ -202,6 +225,12 @@ impl Workspace {
         if matches!(kind, PickerKind::Theme | PickerKind::IconTheme) {
             self.confirm_theme(kind, &payload, cx);
         }
+        // Taken first so closing does not put the editor back.
+        let symbol_preview = if kind == PickerKind::DocumentSymbols {
+            self.symbol_ui.preview.take()
+        } else {
+            None
+        };
         self.close_picker(window, cx);
         match kind {
             PickerKind::Commands => {
@@ -231,12 +260,17 @@ impl Workspace {
                 }
             }
             PickerKind::Tasks => self.run_task_payload(&payload, window, cx),
-            PickerKind::Problems | PickerKind::Locations => {
+            PickerKind::Problems | PickerKind::Locations | PickerKind::WorkspaceSymbols => {
                 self.open_location_payload(&payload, window, cx);
             }
-            PickerKind::CodeActions => self.run_code_action_payload(&payload, cx),
+            PickerKind::DocumentSymbols => {
+                self.confirm_symbol(symbol_preview, &payload, window, cx);
+            }
+            PickerKind::CodeActions => self.run_code_action_payload(&payload, window, cx),
             PickerKind::Agents => self.agent_payload(&payload, window, cx),
             PickerKind::DebugConfigs => self.debug_payload(&payload, cx),
+            PickerKind::LocalHistory => self.open_snapshot_payload(&payload, window, cx),
+            PickerKind::Tabs => self.activate_listed_tab(&payload, window, cx),
             PickerKind::Theme | PickerKind::IconTheme => {}
         }
     }
@@ -391,6 +425,12 @@ impl Workspace {
             ProjectFindEvent::Open { path, line, column } => {
                 self.open_file_at(path, Some(*line), Some(*column), window, cx);
             }
+            ProjectFindEvent::Replace {
+                query,
+                replacement,
+                files,
+                target,
+            } => self.replace_from_panel(query, replacement, files, *target, cx),
             ProjectFindEvent::Close => {
                 self.project_find_visible = false;
                 self.focus_active(window, cx);

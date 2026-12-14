@@ -9,6 +9,7 @@ pub mod host;
 pub mod profiles;
 pub mod pulls;
 pub mod repo;
+pub mod review;
 pub mod workspace;
 
 use crate::app::GitView;

@@ -341,6 +341,17 @@ impl EditorView {
         if let Some(element) = self.render_inline_edit(layout, &theme, font_size, cx) {
             out.push(element);
         }
+        if let Some(element) = self.render_hunk_popover(layout, &theme, font.clone(), font_size, cx)
+        {
+            out.push(element);
+        }
+        if let Some(element) = self.render_peek(layout, &theme, font_size, viewport, cx) {
+            out.push(element);
+        }
+        if let Some(element) = self.render_blame_popup(layout, &theme, font.clone(), font_size, cx)
+        {
+            out.push(element);
+        }
         out
     }
 
@@ -461,7 +472,7 @@ impl EditorView {
     }
 }
 
-fn popup(anchor: Anchor, position: Point<Pixels>, body: AnyElement) -> AnyElement {
+pub(super) fn popup(anchor: Anchor, position: Point<Pixels>, body: AnyElement) -> AnyElement {
     deferred(
         anchored()
             .anchor(anchor)

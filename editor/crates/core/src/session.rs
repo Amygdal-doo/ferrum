@@ -1,5 +1,7 @@
 //! Session restore: the last folder, pane layout, open tabs and cursors,
-//! stored as JSON (normally `~/.ferrum/editor/session.json`).
+//! stored as JSON (normally `~/.ferrum/editor/session.json`). With hot
+//! exit, unsaved buffers are kept beside it as backup files
+//! (`~/.ferrum/editor/backups/`) that tabs refer to by name.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -28,6 +30,28 @@ pub fn tools_key(folder: Option<&Path>) -> String {
     folder
         .map(|f| f.to_string_lossy().to_string())
         .unwrap_or_default()
+}
+
+impl Session {
+    /// Whether any tab carries unsaved contents from a hot exit.
+    pub fn has_backups(&self) -> bool {
+        self.layout
+            .panes()
+            .iter()
+            .any(|p| p.tabs.iter().any(|t| t.backup.is_some()))
+    }
+
+    /// Forgets the backups (after they were restored), keeping the tabs
+    /// that have a file.
+    pub fn drop_backups(&mut self) {
+        for pane in self.layout.panes_mut() {
+            pane.tabs.retain(|t| !t.is_untitled());
+            for tab in &mut pane.tabs {
+                tab.backup = None;
+            }
+            pane.active = pane.active.min(pane.tabs.len().saturating_sub(1));
+        }
+    }
 }
 
 impl Default for Session {
@@ -79,6 +103,24 @@ impl PaneLayout {
         out
     }
 
+    /// [`Self::panes`], mutable.
+    pub fn panes_mut(&mut self) -> Vec<&mut PaneSession> {
+        let mut out = Vec::new();
+        self.collect_mut(&mut out);
+        out
+    }
+
+    fn collect_mut<'a>(&'a mut self, out: &mut Vec<&'a mut PaneSession>) {
+        match self {
+            Self::Pane(pane) => out.push(pane),
+            Self::Split { children, .. } => {
+                for child in children {
+                    child.collect_mut(out);
+                }
+            }
+        }
+    }
+
     fn collect<'a>(&'a self, out: &mut Vec<&'a PaneSession>) {
         match self {
             Self::Pane(pane) => out.push(pane),
@@ -108,6 +150,51 @@ pub struct TabSession {
     pub column: usize,
     /// First visible line.
     pub scroll_line: usize,
+    /// Hot exit: the backup file (in the backups folder) holding unsaved
+    /// contents. An untitled buffer has an empty `path`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup: Option<String>,
+}
+
+impl TabSession {
+    /// An untitled buffer (only kept with a backup).
+    pub fn is_untitled(&self) -> bool {
+        self.path.as_os_str().is_empty()
+    }
+}
+
+/// Whether `name` is a plain backup file name (no folders), so a session
+/// file can never point a restore outside the backups folder.
+fn valid_backup_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        && !name.starts_with('.')
+}
+
+/// Writes unsaved contents as backup `name` in `dir`.
+pub fn write_backup(dir: &Path, name: &str, text: &str) -> io::Result<()> {
+    if !valid_backup_name(name) {
+        return Err(io::Error::other(format!("bad backup name `{name}`")));
+    }
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(name), text)
+}
+
+/// Reads backup `name` from `dir`.
+pub fn read_backup(dir: &Path, name: &str) -> Option<String> {
+    valid_backup_name(name)
+        .then(|| std::fs::read_to_string(dir.join(name)).ok())
+        .flatten()
+}
+
+/// Removes every backup in `dir`.
+pub fn clear_backups(dir: &Path) -> io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 /// Reads a session; any error (missing file, bad JSON) gives the default.
@@ -141,6 +228,7 @@ mod tests {
             line,
             column: 3,
             scroll_line: 1,
+            backup: None,
         };
         Session {
             folder: Some(PathBuf::from("/project")),
@@ -214,5 +302,46 @@ mod tests {
         let layout: PaneLayout =
             serde_json::from_str(r#"{"type":"pane","tabs":[{"path":"/a"}]}"#).expect("parse");
         assert_eq!(layout.panes()[0].tabs[0].line, 0);
+    }
+
+    #[test]
+    fn backups_round_trip_and_drop() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let backups = dir.path().join("backups");
+        write_backup(&backups, "0.txt", "unsaved").expect("write");
+        assert_eq!(read_backup(&backups, "0.txt").as_deref(), Some("unsaved"));
+        assert!(read_backup(&backups, "../session.json").is_none());
+        assert!(write_backup(&backups, "../x", "no").is_err());
+        assert!(read_backup(&backups, "missing.txt").is_none());
+
+        let mut session = sample();
+        assert!(!session.has_backups());
+        let untitled = TabSession {
+            backup: Some("0.txt".into()),
+            ..TabSession::default()
+        };
+        assert!(untitled.is_untitled());
+        if let Some(pane) = session.layout.panes_mut().first_mut() {
+            pane.tabs[0].backup = Some("1.txt".into());
+            pane.tabs.push(untitled);
+            pane.active = 2;
+        }
+        let path = dir.path().join("session.json");
+        save(&path, &session).expect("save");
+        let mut loaded = load(&path);
+        assert_eq!(loaded, session);
+        assert!(loaded.has_backups());
+        loaded.drop_backups();
+        assert!(!loaded.has_backups());
+        let panes = loaded.layout.panes();
+        assert_eq!(panes[0].tabs.len(), 2);
+        assert_eq!(panes[0].active, 1);
+        // Tabs without a backup are written without the key.
+        let json = std::fs::read_to_string(&path).expect("read");
+        assert_eq!(json.matches("\"backup\"").count(), 2);
+
+        clear_backups(&backups).expect("clear");
+        assert!(!backups.exists());
+        clear_backups(&backups).expect("clear again");
     }
 }

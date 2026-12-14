@@ -2,15 +2,24 @@
 //! a threaded client, position conversion, the protocol shapes the editor
 //! uses and the table of known servers. The desktop app owns the running
 //! servers and turns their answers into completions, diagnostics, jumps,
-//! renames, references, code actions and formatting.
+//! renames, references, code actions, formatting, inlay hints, semantic
+//! tokens and document highlights; edits go out as range changes when the
+//! server accepts them.
 
+pub mod assist;
 pub mod client;
 pub mod edit;
 pub mod features;
+pub mod hierarchy;
+pub mod inlay;
 pub mod install;
+pub mod peek;
 pub mod position;
 pub mod preview;
+pub mod semantic;
 pub mod servers;
+pub mod symbols;
+pub mod sync;
 pub mod transport;
 pub mod types;
 

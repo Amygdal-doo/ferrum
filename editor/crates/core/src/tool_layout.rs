@@ -1,4 +1,4 @@
-//! Where the tool panes (Git, Agent, Term, CI, Logs, Debug) sit around the
+//! Where the tool panes (Git, Agent, Term, CI, Logs, Debug, Problems) sit around the
 //! editor: three docks — left, right and bottom — each a split of the
 //! tools placed in it. A tool keeps its slot (dock, order, share) while it
 //! is closed, so toggling it brings it back where it was. Stored per
@@ -16,16 +16,18 @@ pub enum ToolKind {
     Ci,
     Logs,
     Debug,
+    Problems,
 }
 
 impl ToolKind {
-    pub const ALL: [ToolKind; 6] = [
+    pub const ALL: [ToolKind; 7] = [
         ToolKind::Git,
         ToolKind::Agent,
         ToolKind::Term,
         ToolKind::Ci,
         ToolKind::Logs,
         ToolKind::Debug,
+        ToolKind::Problems,
     ];
 
     pub fn title(self) -> &'static str {
@@ -36,6 +38,7 @@ impl ToolKind {
             ToolKind::Ci => "CI",
             ToolKind::Logs => "Logs",
             ToolKind::Debug => "Debug",
+            ToolKind::Problems => "Problems",
         }
     }
 
@@ -43,7 +46,7 @@ impl ToolKind {
     pub fn min_width(self) -> f32 {
         match self {
             ToolKind::Agent | ToolKind::Ci => 360.,
-            ToolKind::Git | ToolKind::Term | ToolKind::Logs => 320.,
+            ToolKind::Git | ToolKind::Term | ToolKind::Logs | ToolKind::Problems => 320.,
             ToolKind::Debug => 260.,
         }
     }
@@ -51,7 +54,7 @@ impl ToolKind {
     /// Where the tool opens the first time.
     pub fn default_dock(self) -> Dock {
         match self {
-            ToolKind::Term | ToolKind::Logs => Dock::Bottom,
+            ToolKind::Term | ToolKind::Logs | ToolKind::Problems => Dock::Bottom,
             _ => Dock::Right,
         }
     }
@@ -362,6 +365,21 @@ mod tests {
         assert_eq!(layout.dock_of(ToolKind::Git), Some(Dock::Right));
         assert_eq!(layout.dock_of(ToolKind::Agent), Some(Dock::Right));
         assert_eq!(layout.dock_of(ToolKind::Term), Some(Dock::Bottom));
+        assert_eq!(layout.dock_of(ToolKind::Problems), Some(Dock::Bottom));
+    }
+
+    #[test]
+    fn saved_layouts_without_problems_get_it_below() {
+        let mut layout: ToolLayout =
+            serde_json::from_str(r#"{"bottom":{"slots":[{"kind":"term","open":true}]}}"#)
+                .expect("parse");
+        layout.normalize();
+        assert_eq!(layout.dock_of(ToolKind::Problems), Some(Dock::Bottom));
+        assert!(layout.toggle(ToolKind::Problems));
+        assert_eq!(
+            kinds(&layout, Dock::Bottom),
+            [ToolKind::Term, ToolKind::Problems]
+        );
     }
 
     #[test]

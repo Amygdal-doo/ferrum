@@ -128,7 +128,7 @@ pub fn normalize_keys(keys: &str) -> Result<String, String> {
 }
 
 /// `cmd` → `ctrl` for Linux / Windows.
-fn for_platform(keys: &str, mac: bool) -> Option<String> {
+pub(crate) fn for_platform(keys: &str, mac: bool) -> Option<String> {
     if mac {
         return Some(keys.to_string());
     }
@@ -384,8 +384,13 @@ mod tests {
         let map = Keymap::defaults(&builtin_commands(), false);
         assert_eq!(
             map.keys_for("fuzzy-finder:toggle-file-finder"),
-            vec!["ctrl-p", "ctrl-t"]
+            vec!["ctrl-p"]
         );
+        assert_eq!(
+            map.keys_for("symbols:go-to-symbol-in-workspace"),
+            vec!["ctrl-t"]
+        );
+        assert_eq!(map.keys_for("symbols:go-to-symbol-in-file"), vec!["ctrl-r"]);
         assert_eq!(map.keys_for("editor:move-to-line-start"), vec!["home"]);
         assert_eq!(map.keys_for("editor:select-all"), vec!["ctrl-a"]);
         assert_eq!(map.keys_for("terminal:toggle"), vec!["ctrl-`"]);

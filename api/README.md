@@ -156,3 +156,30 @@ docs/                    ARCHITECTURE
 `~/Library/Application Support/dev.FerrumAPI.FerrumAPI/ferrumapi.db` on macOS (OS-appropriate
 elsewhere via `directories`). Deleting it resets FerrumAPI. Response bodies are never stored;
 cookies from the cookie jar are (clear them from the **Cookies** dialog).
+
+## Make FerrumAPI your default
+
+FerrumAPI opens `.http` / `.rest` request files (JetBrains HTTP Client and VS
+Code REST Client format: requests separated by `###`) and HTTP Archives
+(`.har`), each imported as a collection named after the file. Postman and
+Insomnia exports have no distinctive extension (`.json`), so import those with
+*Import collection*.
+
+- **macOS:** Finder lists FerrumAPI under *Open With* for these types after
+  installing; **Settings › Default Apps** shows who opens each type now and
+  makes FerrumAPI the default for one type (*Make FerrumAPI default*) or all
+  (*Make default for all*) through NSWorkspace (macOS 12+; macOS may ask you
+  to confirm). *Restore previous* gives each type back to the app that had it
+  (remembered in `~/.ferrum/default-apps.json`). Finder's Get Info › Open
+  with › Change All works too. FerrumLauncher's **Default apps** view (★ in
+  its title bar) has the same buttons for every installed app.
+- **Linux:** the `.deb`'s desktop entry lists the MIME types (`MimeType=`);
+  the buttons run `xdg-mime default ferrum-<id>.desktop <type>`.
+- **Windows:** the installer registers FerrumAPI under *Open With* and in
+  Settings › Apps › Default apps; Windows doesn't let apps make themselves
+  the default, so the button opens that Settings page.
+
+Every Ferrum app also has **Settings › Default Apps › Inside Ferrum**: the
+terminal (FerrumTerm, Ghostty, iTerm, Terminal, Warp) and editor (FerrumIDE,
+VS Code, Zed, Cursor) that Ferrum's own *Open in terminal* / *Open in editor*
+buttons use, kept in `~/.ferrum/default-apps.json`.

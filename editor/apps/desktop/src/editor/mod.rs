@@ -3,23 +3,41 @@
 //! matches. Rendering lives in `element`, input in `input`, command
 //! dispatch in `commands`, background work in `background`, find support
 //! in `search`, code folding in `folding`, the minimap in `minimap`,
-//! ⌘K agent edits in `inline_edit`; language server features in `lsp`, `lsp_actions`,
-//! `completion` and `popups`.
+//! rulers and whitespace marks in `marks`, ⌘K agent edits in `inline_edit`, AI Tab
+//! completions in `ghost`; language server
+//! features in `lsp`, `lsp_actions`, `lsp_nav` and `peek`
+//! (implementation, peek, hierarchies), `completion`, `popups`, `lsp_decor` (inlay hints),
+//! `semantic` (semantic tokens) and `lsp_assist` (lightbulb, symbol highlights, format
+//! selection and on type); the file's symbols in `symbols`, sticky scroll in `sticky`.
 
 mod background;
+mod blame;
+mod blink;
+mod brackets;
 mod commands;
 mod completion;
 mod decorations;
 mod element;
 mod folding;
+mod ghost;
+mod history;
+mod hunks;
 mod inline_edit;
 mod input;
 mod layout;
 mod lsp;
 mod lsp_actions;
+mod lsp_assist;
+mod lsp_decor;
+mod lsp_nav;
+mod marks;
 mod minimap;
+mod peek;
 mod popups;
 mod search;
+mod semantic;
+mod sticky;
+mod symbols;
 
 use ferrum_ui::theme::ActiveTheme as _;
 use std::ops::Range;
@@ -39,6 +57,12 @@ use gpui::{
     Pixels, Point, Render, SharedString, Subscription, Task, Window, div, prelude::*, px,
 };
 
+#[cfg(test)]
+pub use blink::BLINK_INTERVAL;
+#[cfg(test)]
+pub use ghost::AiCompletionSource;
+pub use ghost::{ai_completions_enabled, toggle_ai_completions};
+pub use history::{SnapshotOf, local_history};
 #[cfg(test)]
 pub use inline_edit::InlineModels;
 pub use inline_edit::PaneAgent;
@@ -91,6 +115,23 @@ pub enum EditorEvent {
     CodeActions(Vec<ferrumeditor_core::lsp::features::CodeAction>),
     /// The breakpoint lane of the gutter was clicked at this 0-based line.
     ToggleBreakpoint(usize),
+    /// Restore the local history snapshot this read-only view shows.
+    RestoreSnapshot,
+    /// The file's symbols changed (breadcrumbs and outline redraw).
+    SymbolsChanged,
+    /// Peek Definition / References found these places: the workspace
+    /// reads their snippets and calls `show_peek`.
+    Peek {
+        locations: Vec<ferrumeditor_core::lsp::Location>,
+        encoding: ferrumeditor_core::lsp::PositionEncoding,
+        title: String,
+    },
+    /// The call / type hierarchy roots at the caret, for the panel.
+    Hierarchy {
+        kind: ferrumeditor_core::lsp::hierarchy::HierarchyKind,
+        items: Vec<ferrumeditor_core::lsp::hierarchy::HierarchyItem>,
+        encoding: ferrumeditor_core::lsp::PositionEncoding,
+    },
 }
 
 /// Debugger marks for the gutter: breakpoints (0-based line, verified by
@@ -129,12 +170,22 @@ pub struct EditorView {
     pub show_line_numbers: bool,
     pub show_indent_guides: bool,
     pub show_minimap: bool,
+    /// Zen mode: `Some(hide line numbers)`; the minimap hides too.
+    pub zen: Option<bool>,
+    pub show_sticky_scroll: bool,
+    /// Ruler columns and whitespace marks (config, per language and project).
+    pub rulers: Vec<usize>,
+    pub render_whitespace: ferrumeditor_core::whitespace::RenderWhitespace,
     /// A click in the minimap is being dragged.
     minimap_drag: bool,
     scroll_y: Pixels,
     scroll_x: Pixels,
     autoscroll: bool,
     highlights: Arc<Vec<HighlightSpan>>,
+    /// Brackets outside strings and comments, from the last highlight pass.
+    brackets: Arc<Vec<ferrumeditor_core::bracket_pairs::Bracket>>,
+    pub show_bracket_colors: bool,
+    blink: blink::Blink,
     highlight_version: Option<u64>,
     highlight_cancel: Arc<AtomicUsize>,
     highlight_task: Option<Task<()>>,
@@ -147,6 +198,8 @@ pub struct EditorView {
     git_marks: Arc<Vec<(usize, LineMark)>>,
     git_version: Option<u64>,
     git_task: Option<Task<()>>,
+    /// Hunks, the hunk popover and inline blame.
+    git_ui: hunks::GitUi,
     pub search: SearchState,
     marked_range: Option<Range<usize>>,
     drag: Option<DragState>,
@@ -158,12 +211,22 @@ pub struct EditorView {
     /// Widest line in chars (for horizontal scrolling), keyed by version.
     widest_line: (u64, usize),
     pub(crate) lsp: lsp::LspState,
+    symbols: symbols::SymbolState,
     actions: lsp_actions::LspActions,
+    inlays: lsp_decor::InlayState,
+    semantic: semantic::SemanticState,
+    assist: lsp_assist::AssistState,
     completion: Option<completion::CompletionMenu>,
     completion_task: Option<Task<()>>,
     /// The ⌘K agent edit: its prompt, then its answer under review.
     inline: Option<inline_edit::InlineEdit>,
+    /// The AI Tab completion shown as ghost text, and its request.
+    ghost: ghost::Ghost,
     pub debug_marks: DebugMarks,
+    /// Set on a read-only local history snapshot view.
+    pub snapshot: Option<SnapshotOf>,
+    /// The pending `after_delay` auto-save.
+    auto_save_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -177,10 +240,26 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus_handle = cx.focus_handle();
-        let focus = cx.on_focus(&focus_handle, window, |_, _, cx| {
+        let focus = cx.on_focus(&focus_handle, window, |this, _, cx| {
+            this.blink_focus(true, cx);
             cx.emit(EditorEvent::Focused)
         });
-        let mut subscriptions = vec![focus];
+        let blur = cx.on_blur(&focus_handle, window, |this, _, cx| {
+            this.blink_focus(false, cx)
+        });
+        // Typing and moving keep the caret on for a moment.
+        let edits = cx.subscribe_self(|this, event: &EditorEvent, cx| {
+            if matches!(event, EditorEvent::Edited | EditorEvent::SelectionsChanged) {
+                this.pause_blink(cx);
+            }
+        });
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            this.blink_window_activation(window.is_window_active(), cx)
+        });
+        let focus_out = cx.on_focus_out(&focus_handle, window, |this, _, _, cx| {
+            this.on_focus_out(cx)
+        });
+        let mut subscriptions = vec![focus, blur, focus_out, edits, activation];
         if let Some(store) = LspStore::global(cx) {
             subscriptions
                 .push(cx.subscribe(&store, |this, _, event, cx| this.on_lsp_event(event, cx)));
@@ -198,7 +277,7 @@ impl EditorView {
             .as_deref()
             .map_or(Language::PlainText, |p| Language::detect(p, first_line));
         let settings = cx.global::<Settings>();
-        let config = &settings.config;
+        let config = settings.config_for(path.as_deref());
         let state = EditorState::new(text, language, config.edit_settings(language));
         let git_repo = path.as_deref().and_then(ferrumeditor_core::git::repo_root);
         let mut this = Self {
@@ -213,11 +292,18 @@ impl EditorView {
             show_line_numbers: config.show_line_numbers,
             show_indent_guides: config.show_indent_guides,
             show_minimap: config.minimap,
+            zen: None,
+            show_sticky_scroll: config.sticky_scroll,
+            rulers: config.rulers_for(language),
+            render_whitespace: config.render_whitespace,
             minimap_drag: false,
             scroll_y: px(0.),
             scroll_x: px(0.),
             autoscroll: false,
             highlights: Arc::default(),
+            brackets: Arc::default(),
+            show_bracket_colors: config.bracket_pair_colorization,
+            blink: blink::Blink::new(window.is_window_active()),
             highlight_version: None,
             highlight_cancel: Arc::default(),
             highlight_task: None,
@@ -228,6 +314,7 @@ impl EditorView {
             git_marks: Arc::default(),
             git_version: None,
             git_task: None,
+            git_ui: hunks::GitUi::default(),
             search: SearchState::default(),
             marked_range: None,
             drag: None,
@@ -236,11 +323,18 @@ impl EditorView {
             last_layout: None,
             widest_line: (u64::MAX, 0),
             lsp: lsp::LspState::default(),
+            symbols: symbols::SymbolState::default(),
             actions: lsp_actions::LspActions::default(),
+            inlays: lsp_decor::InlayState::new(config.inlay_hints),
+            semantic: semantic::SemanticState::default(),
+            assist: lsp_assist::AssistState::default(),
             completion: None,
             completion_task: None,
             inline: None,
+            ghost: ghost::Ghost::default(),
             debug_marks: DebugMarks::default(),
+            snapshot: None,
+            auto_save_task: None,
             _subscriptions: subscriptions,
         };
         this.refresh_disk_stamp();
@@ -278,18 +372,36 @@ impl EditorView {
         }
     }
 
-    /// Re-reads per-language settings after config.toml changed.
+    /// Re-reads per-language settings after config.toml (or the project's
+    /// settings) changed.
     pub fn apply_settings(&mut self, cx: &mut Context<Self>) {
-        let settings = cx.global::<Settings>();
-        self.state.settings = settings.config.edit_settings(self.state.language);
-        self.soft_wrap = settings.config.soft_wrap_for(self.state.language);
-        self.show_line_numbers = settings.config.show_line_numbers;
-        self.show_indent_guides = settings.config.show_indent_guides;
-        self.show_minimap = settings.config.minimap;
+        let config = cx.global::<Settings>().config_for(self.path.as_deref());
+        let language = self.state.language;
+        self.state.settings = config.edit_settings(language);
+        self.soft_wrap = config.soft_wrap_for(language);
+        self.show_line_numbers = config.show_line_numbers;
+        self.show_indent_guides = config.show_indent_guides;
+        self.show_minimap = config.minimap;
+        self.show_sticky_scroll = config.sticky_scroll;
+        self.rulers = config.rulers_for(language);
+        self.render_whitespace = config.render_whitespace;
+        self.show_bracket_colors = config.bracket_pair_colorization;
+        self.apply_inlay_setting(cx);
+        self.sync_blame_setting(cx);
+        if self.blink.focused {
+            self.pause_blink(cx);
+        }
         cx.notify();
     }
 
     pub fn title(&self) -> SharedString {
+        if let Some(snapshot) = &self.snapshot {
+            let name = snapshot
+                .source
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().to_string());
+            return format!("{name} ({})", snapshot.label).into();
+        }
         self.path.as_deref().and_then(Path::file_name).map_or_else(
             || "untitled".into(),
             |n| n.to_string_lossy().to_string().into(),
@@ -297,7 +409,8 @@ impl EditorView {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.state.is_dirty() || (self.path.is_none() && !self.state.buffer().is_empty())
+        !self.read_only()
+            && (self.state.is_dirty() || (self.path.is_none() && !self.state.buffer().is_empty()))
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -305,22 +418,27 @@ impl EditorView {
     }
 
     pub fn save_options(&self, cx: &App) -> SaveOptions {
-        let config = &cx.global::<Settings>().config;
+        let config = cx.global::<Settings>().config_for(self.path.as_deref());
+        let language = self.state.language;
         SaveOptions {
             line_ending: self.line_ending,
             bom: self.bom,
-            trim_trailing_whitespace: config.trim_trailing_whitespace,
-            ensure_final_newline: config.ensure_final_newline,
+            trim_trailing_whitespace: config.trim_trailing_whitespace_for(language),
+            ensure_final_newline: config.ensure_final_newline_for(language),
         }
     }
 
     /// Writes the buffer to `path` (or its current path).
     pub fn save(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) -> anyhow::Result<()> {
+        if self.read_only() {
+            anyhow::bail!("a local history snapshot is read-only");
+        }
         let path = path
             .or_else(|| self.path.clone())
             .ok_or_else(|| anyhow::anyhow!("no path"))?;
         let bytes = ferrumeditor_core::files::encode(&self.state.text(), self.save_options(cx));
         ferrumeditor_core::files::write_atomic(&path, &bytes)?;
+        self.record_history(&path, bytes.clone(), cx);
         let renamed = self.path.as_deref() != Some(path.as_path());
         if renamed {
             self.detach_lsp(cx);
@@ -394,11 +512,14 @@ impl EditorView {
 
     /// Called after every command that may have edited the buffer.
     pub(crate) fn after_edit(&mut self, cx: &mut Context<Self>) {
+        self.follow_lsp_decorations();
         self.schedule_highlight(cx);
         self.schedule_git_diff(cx);
         self.schedule_lsp_sync(cx);
+        self.schedule_symbols(true, cx);
         self.hide_hover(cx);
         self.search.refresh(&self.state);
+        self.schedule_auto_save(cx);
         cx.emit(EditorEvent::Edited);
         cx.notify();
     }
@@ -451,6 +572,16 @@ impl EditorView {
             .buffer()
             .offset_to_point(self.state.primary().head)
     }
+
+    /// The minimap is drawn (never in Zen mode).
+    pub fn minimap_shown(&self) -> bool {
+        self.show_minimap && self.zen.is_none()
+    }
+
+    /// Line numbers are drawn (Zen mode may hide them).
+    pub fn line_numbers_shown(&self) -> bool {
+        self.show_line_numbers && self.zen != Some(true)
+    }
 }
 
 #[cfg(test)]
@@ -470,6 +601,19 @@ impl EditorView {
 
     pub fn server_ready(&self) -> bool {
         self.lsp.doc.as_ref().is_some_and(|d| d.client.is_ready())
+    }
+
+    /// The attached server's client (to ask the scripted server things).
+    pub fn lsp_client(&self) -> Option<ferrumeditor_core::lsp::Client> {
+        self.lsp.doc.as_ref().map(|d| d.client.clone())
+    }
+
+    pub fn inlay_hints_enabled(&self) -> bool {
+        self.inlays.enabled
+    }
+
+    pub fn layout(&self) -> Option<&LayoutSnapshot> {
+        self.last_layout.as_ref()
     }
 
     pub fn rename_open(&self) -> bool {
@@ -516,5 +660,6 @@ impl Render for EditorView {
             }))
             .child(element::EditorElement::new(cx.entity()))
             .children(popups)
+            .children(self.render_snapshot_bar(cx))
     }
 }

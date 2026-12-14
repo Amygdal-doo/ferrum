@@ -4,7 +4,27 @@
 
 use ferrum_ui::whats_new::{Highlight, Release};
 
-pub const RELEASES: &[Release] = &[Release {
+pub const RELEASES: &[Release] = &[
+Release {
+    version: "0.30.0",
+    date: "Dec 14",
+    highlights: &[
+        Highlight::new(
+            "Make FerrumTerm your default",
+            "As with Ghostty, Finder offers FerrumTerm for .command, .tool and shell scripts, executables and folders: scripts run in a new tab in their folder, folders open a tab there. ssh:// links connect in a new tab. Settings › Default Apps makes FerrumTerm the default and Restore previous undoes it.",
+        ),
+        Highlight::new(
+            "ferrumterm -e",
+            "ferrumterm -e <command> runs a command in a new tab, so FerrumTerm works as the terminal of xdg-terminal-exec on Linux.",
+        ),
+        Highlight::new(
+            "⌘K: a command from words",
+            "In the command editor ⌘K opens a prompt: describe what you want and the model of Models and API keys writes the command into the editor. Read it, change it, then press ⏎ — it never runs on its own.",
+        ),
+    ],
+    fixed: &[],
+},
+Release {
     version: "0.29.0",
     date: "Dec 4",
     highlights: &[
