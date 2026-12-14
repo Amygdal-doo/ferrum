@@ -278,9 +278,9 @@ fn commands_outside_the_allowlist_wait_for_the_user() {
     // The write outside the worktree asks too.
     let open = h.wait_for("the write prompt", || {
         let open = h.scheduler.open_permissions(&task.id);
-        (!open.is_empty() && open[0].tool == "write_file").then_some(open)
+        let waiting = h.task(&task.id).status == TaskStatus::NeedsInput;
+        (waiting && !open.is_empty() && open[0].tool == "write_file").then_some(open)
     });
-    assert_eq!(h.task(&task.id).status, TaskStatus::NeedsInput);
     // A denial ends the agent's turn (the core hands control back).
     h.scheduler
         .respond(&task.id, open[0].id, Decision::Deny)
