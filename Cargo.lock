@@ -2542,6 +2542,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "directories",
+ "ferrumagent-index",
  "futures",
  "globset",
  "ignore",
@@ -2560,6 +2561,22 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "ferrumagent-index"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "ignore",
+ "sha2 0.10.9",
+ "tempfile",
+ "tree-sitter",
+ "tree-sitter-go",
+ "tree-sitter-javascript",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
 ]
 
 [[package]]
@@ -3062,6 +3079,7 @@ dependencies = [
  "chrono",
  "ferrum-account-ui",
  "ferrum-ui",
+ "ferrumagent-index",
  "ferrumagent-ui",
  "ferrumci-core",
  "ferrumeditor-core",

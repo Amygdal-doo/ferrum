@@ -113,7 +113,12 @@ fn lldb_dap_session_through_the_editor(cx: &mut TestAppContext) {
         editor.read_with(cx, |e, _| e.debug_marks.exec_line) == Some(7)
     });
     assert_eq!(
-        editor.read_with(cx, |e, _| e.debug_marks.breakpoints.clone()),
+        editor.read_with(cx, |e, _| e
+            .debug_marks
+            .breakpoints
+            .iter()
+            .map(|m| (m.line, m.verified))
+            .collect::<Vec<_>>()),
         [(7, Some(true))],
         "verified by lldb-dap"
     );

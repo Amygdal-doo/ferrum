@@ -224,6 +224,7 @@ pub fn title(name: &str, input: &Value) -> String {
         "read_file" => format!("Read {}", arg("path")),
         "list_dir" => format!("List {}", input["path"].as_str().unwrap_or(".")),
         "grep" => format!("Search “{}”", arg("pattern")),
+        "codebase_search" => format!("Search code for “{}”", arg("query")),
         "edit_file" => format!("Edit {}", arg("path")),
         "write_file" => format!("Write {}", arg("path")),
         "delete_file" => format!("Delete {}", arg("path")),

@@ -107,6 +107,9 @@ impl Workspace {
     }
 
     pub(super) fn debug_items(&mut self, cx: &mut Context<Self>) -> Option<Vec<PickerItem>> {
+        if self.root.is_some() && !self.require_trust("Debugging (launch.json, build steps)", cx) {
+            return None;
+        }
         let Some((configs, error)) = self.launch_configs(cx) else {
             self.info("Open a folder to debug it (⌘⇧O)", cx);
             return None;
@@ -152,6 +155,9 @@ impl Workspace {
         let Some(root) = self.root.clone() else {
             return;
         };
+        if !self.require_trust("Debugging (launch.json, build steps)", cx) {
+            return;
+        }
         self.show_debug_pane(cx);
         self.debugger.update(cx, |d, cx| d.start(config, root, cx));
     }
@@ -188,7 +194,7 @@ impl Workspace {
         });
     }
 
-    fn sync_debug_marks(&self, cx: &mut Context<Self>) {
+    pub(super) fn sync_debug_marks(&self, cx: &mut Context<Self>) {
         for editor in self.all_editors() {
             self.sync_debug_marks_for(&editor, cx);
         }
@@ -234,8 +240,14 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let DebugPanelEvent::Open { path, line } = event;
-        self.open_file_at(path, Some(line.saturating_sub(1)), None, window, cx);
+        match event {
+            DebugPanelEvent::Open { path, line } => {
+                self.open_file_at(path, Some(line.saturating_sub(1)), None, window, cx);
+            }
+            DebugPanelEvent::EditBreakpoint { path, line } => {
+                self.edit_breakpoint(path, *line, window, cx);
+            }
+        }
     }
 
     pub(super) fn render_debug_status(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

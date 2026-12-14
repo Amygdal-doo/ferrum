@@ -58,6 +58,7 @@ impl Workspace {
         self.file_list = None;
         let project = Some(root.clone());
         self.debugger.update(cx, |d, cx| d.set_project(project, cx));
+        self.refresh_trust(cx);
         self.project_find
             .update(cx, |pf, cx| pf.set_root(Some(root.clone()), cx));
         self.sync_project_bar(cx);

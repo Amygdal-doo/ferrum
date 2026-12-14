@@ -28,6 +28,8 @@ tokio.workspace = true
 ferrumgit-ui.workspace = true
 ferrumterm-ui.workspace = true
 ferrumagent-ui.workspace = true
+# The codebase index: ⌘⇧F's Semantic toggle, kept current as files change.
+ferrumagent-index.workspace = true
 # CI page: GitHub Actions through ferrumci-core on FerrumGIT's forge client.
 ferrumci-core.workspace = true
 ferrumgit-forge.workspace = true

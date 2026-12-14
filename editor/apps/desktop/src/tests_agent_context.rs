@@ -61,6 +61,8 @@ fn problems_go_to_the_agent_and_docs_are_managed(cx: &mut TestAppContext) {
     let (workspace, cx) = cx.add_window_view(Workspace::new);
     workspace.update_in(cx, |w, window, cx| {
         w.set_root(root.clone(), window, cx);
+        // Tasks only run in trusted folders.
+        w.run_command("workspace:trust-folder", window, cx);
         w.open_file(&main, window, cx);
     });
     cx.run_until_parked();

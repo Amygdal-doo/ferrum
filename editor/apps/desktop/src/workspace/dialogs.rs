@@ -28,6 +28,8 @@ pub enum Dialog {
     About,
     /// A rename's changes, waiting for Apply / Cancel.
     EditPreview(Box<super::edit_preview::EditPreview>),
+    /// A breakpoint's condition, hit count and log message.
+    Breakpoint(Box<super::breakpoint_edit::BreakpointEditor>),
     /// Which VS Code-like editor to import from (also the first-run offer).
     ImportVsCode {
         sources: Vec<ferrumeditor_core::vscode_import::Source>,
@@ -245,6 +247,7 @@ impl Workspace {
                 )
             }
             Dialog::EditPreview(preview) => Some(self.render_edit_preview(preview, cx)),
+            Dialog::Breakpoint(editor) => Some(self.render_breakpoint_editor(editor, cx)),
             Dialog::ImportVsCode { sources, first_run } => {
                 Some(self.render_import_dialog(sources, *first_run, cx))
             }

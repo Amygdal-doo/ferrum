@@ -237,7 +237,7 @@ impl LspStore {
                 if self.missing.insert(def.id, tried).is_none() {
                     cx.emit(LspEvent::Status);
                 }
-                if config.auto_install {
+                if config.auto_install && self.may_auto_install(def, cx) {
                     self.install(def, false, cx);
                 }
                 return None;
@@ -320,7 +320,10 @@ impl LspStore {
                 });
                 server.progress.clear();
                 cx.emit(LspEvent::Status);
-                if unknown_binary && cx.global::<Settings>().config.lsp.auto_install {
+                if unknown_binary
+                    && cx.global::<Settings>().config.lsp.auto_install
+                    && self.may_auto_install(def, cx)
+                {
                     self.install(def, false, cx);
                 }
             }
@@ -359,6 +362,26 @@ impl LspStore {
                 _ => {}
             },
         }
+    }
+
+    /// Automatic installs wait until the project folder is trusted
+    /// (`workspace_trust`); "Language Server: Install" still works.
+    fn may_auto_install(&mut self, def: &'static ServerDef, cx: &mut Context<Self>) -> bool {
+        let settings = cx.global::<Settings>();
+        let trusted = ferrumeditor_core::trust::allowed(
+            settings.config.workspace_trust,
+            settings.files.as_ref().map(|f| f.trusted.as_path()),
+            self.project.as_deref(),
+        );
+        if !trusted && !self.install_failed.contains_key(def.id) {
+            self.install_failed.insert(
+                def.id,
+                "not installed automatically: this folder is not trusted (run \"Workspace: Trust Folder\")"
+                    .into(),
+            );
+            cx.emit(LspEvent::Status);
+        }
+        trusted
     }
 
     /// Installs `def`'s server in the background; files of its languages

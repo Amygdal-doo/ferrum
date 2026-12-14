@@ -52,5 +52,6 @@ pub mod text;
 pub mod theme;
 pub mod toml_doc;
 pub mod tool_layout;
+pub mod trust;
 pub mod vscode_import;
 pub mod whitespace;

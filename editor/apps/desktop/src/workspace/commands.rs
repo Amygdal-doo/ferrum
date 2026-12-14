@@ -157,6 +157,20 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     super::logs::register(&mut r);
     super::agents::register(&mut r);
     super::debug::register(&mut r);
+    // Breakpoint conditions / logpoints and workspace trust
+    r.register("debug:edit-breakpoint", |w, window, cx| {
+        if let Some(editor) = w.active_editor() {
+            let line = editor.read(cx).cursor_point().row;
+            w.edit_breakpoint_in(&editor, line, window, cx);
+        }
+    });
+    r.register("workspace:trust-folder", |w, _, cx| {
+        w.trust_folder(false, cx)
+    });
+    r.register("workspace:trust-parent-folder", |w, _, cx| {
+        w.trust_folder(true, cx)
+    });
+    r.register("workspace:untrust-folder", |w, _, cx| w.untrust_folder(cx));
     r.register("tasks:build", |w, window, cx| w.run_build_task(window, cx));
     r.register("tasks:run", |w, window, cx| {
         w.toggle_picker(PickerKind::Tasks, window, cx)

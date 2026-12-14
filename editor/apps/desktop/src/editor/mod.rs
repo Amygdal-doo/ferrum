@@ -115,6 +115,9 @@ pub enum EditorEvent {
     CodeActions(Vec<ferrumeditor_core::lsp::features::CodeAction>),
     /// The breakpoint lane of the gutter was clicked at this 0-based line.
     ToggleBreakpoint(usize),
+    /// The breakpoint lane was right-clicked at this 0-based line: edit the
+    /// breakpoint's condition, hit count or log message.
+    EditBreakpoint(usize),
     /// Restore the local history snapshot this read-only view shows.
     RestoreSnapshot,
     /// The file's symbols changed (breadcrumbs and outline redraw).
@@ -134,11 +137,20 @@ pub enum EditorEvent {
     },
 }
 
-/// Debugger marks for the gutter: breakpoints (0-based line, verified by
-/// the adapter: `None` = no session) and where execution is paused.
+/// A breakpoint in the gutter: 0-based line, verified by the adapter
+/// (`None` = no session) and its kind (the glyph).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BreakpointMark {
+    pub line: usize,
+    pub verified: Option<bool>,
+    pub kind: ferrumeditor_core::dap::BreakpointKind,
+}
+
+/// Debugger marks for the gutter: breakpoints and where execution is
+/// paused.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DebugMarks {
-    pub breakpoints: Vec<(usize, Option<bool>)>,
+    pub breakpoints: Vec<BreakpointMark>,
     pub exec_line: Option<usize>,
 }
 
@@ -649,6 +661,7 @@ impl Render for EditorView {
             .on_action(cx.listener(Self::on_run_command))
             .on_key_down(cx.listener(Self::on_inline_edit_key))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))

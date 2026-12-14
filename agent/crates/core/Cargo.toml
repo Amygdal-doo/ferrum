@@ -11,6 +11,8 @@ license.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 directories.workspace = true
+# The codebase index behind the codebase_search tool.
+ferrumagent-index.workspace = true
 futures.workspace = true
 globset.workspace = true
 ignore.workspace = true
