@@ -3174,6 +3174,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha1 0.10.7",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -3218,6 +3219,7 @@ name = "ferrumgit-ui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "chrono",
  "directories",
  "ferrum-account-ui",
@@ -3225,9 +3227,12 @@ dependencies = [
  "ferrumagent-core",
  "ferrumeditor-core",
  "ferrumgit-application",
+ "ferrumgit-credentials",
  "ferrumgit-domain",
+ "ferrumgit-git",
  "gpui",
  "notify",
+ "serde_json",
  "similar",
  "syntect",
  "tempfile",

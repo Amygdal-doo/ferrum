@@ -21,12 +21,13 @@ pub mod remote;
 pub mod transport;
 
 pub use api::{Api, RateLimits, RateState};
-pub use client::{Forge, PrList, STATUS_LOOKUPS, client};
+pub use client::{Forge, PrList, STATUS_LOOKUPS, client, next_page_from_link};
 pub use error::{ForgeError, ForgeResult, scope_hint};
 pub use model::{
-    Check, CheckState, DiffRefs, DiffSide, MergeMethod, NewLineComment, NewPullRequest, PrCommit,
-    PrDetail, PrFilter, PrState, PullRequest, ReviewDecision, ReviewEvent, ReviewState,
-    ReviewThread, ThreadComment, TimelineItem, TimelineKind,
+    Check, CheckState, DiffRefs, DiffSide, MergeMethod, NewLineComment, NewPullRequest, NewReview,
+    PAGE_SIZE, PrCommit, PrDetail, PrFilter, PrQuery, PrState, PrStateFilter, PullRequest,
+    ReviewDecision, ReviewEvent, ReviewState, ReviewThread, ThreadComment, TimelineItem,
+    TimelineKind,
 };
 pub use remote::{ForgeRepo, resolve};
 pub use transport::{HttpRequest, HttpResponse, Method, ReqwestTransport, Transport};

@@ -25,11 +25,11 @@ tokio-util.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+serde_json.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]
 async-trait.workspace = true
-serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 ferrumgit-credentials.workspace = true
 tempfile.workspace = true
