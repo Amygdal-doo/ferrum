@@ -35,6 +35,8 @@ pub enum PickerKind {
     Agents,
     /// Debug launch configurations.
     DebugConfigs,
+    /// The active pane's tabs.
+    Tabs,
 }
 
 #[derive(Debug, Clone)]

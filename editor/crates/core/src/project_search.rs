@@ -1,6 +1,7 @@
 //! Find in files: walks a folder (respecting `.gitignore`), skips binary and
 //! oversized files, and reports matches per line.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -77,6 +78,19 @@ pub fn search_project_where(
     cancel: &AtomicBool,
     allow: &dyn Fn(&Path) -> bool,
 ) -> Result<ProjectSearchResult, FindError> {
+    search_project_with_buffers(root, query, limits, cancel, allow, &HashMap::new())
+}
+
+/// [`search_project_where`] reading the files in `buffers` (absolute path →
+/// text, e.g. open files with unsaved edits) from there instead of disk.
+pub fn search_project_with_buffers(
+    root: &Path,
+    query: &SearchQuery,
+    limits: &SearchLimits,
+    cancel: &AtomicBool,
+    allow: &dyn Fn(&Path) -> bool,
+    buffers: &HashMap<PathBuf, String>,
+) -> Result<ProjectSearchResult, FindError> {
     let compiled = query.compile()?;
     let mut result = ProjectSearchResult::default();
     for entry in walker(root).build() {
@@ -92,20 +106,25 @@ pub fn search_project_where(
         if !allow(path.strip_prefix(root).unwrap_or(path)) {
             continue;
         }
-        if entry
-            .metadata()
-            .map_or(true, |m| m.len() > limits.max_file_size)
-        {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(path) else {
-            continue;
-        };
-        if bytes.iter().take(8192).any(|b| *b == 0) {
-            continue;
-        }
-        let Ok(text) = String::from_utf8(bytes) else {
-            continue;
+        let text = if let Some(text) = buffers.get(path) {
+            text.clone()
+        } else {
+            if entry
+                .metadata()
+                .map_or(true, |m| m.len() > limits.max_file_size)
+            {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(path) else {
+                continue;
+            };
+            if bytes.iter().take(8192).any(|b| *b == 0) {
+                continue;
+            }
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            text
         };
         result.files_searched += 1;
 
@@ -243,6 +262,31 @@ mod tests {
         .expect("search");
         assert_eq!(result.files.len(), 1);
         assert!(result.files[0].path.ends_with("src/b.rs"));
+    }
+
+    #[test]
+    fn open_buffers_are_searched_instead_of_disk() {
+        let dir = project();
+        let buffers =
+            HashMap::from([(dir.path().join("src/a.rs"), "needle\nneedle\n".to_string())]);
+        let result = search_project_with_buffers(
+            dir.path(),
+            &SearchQuery::plain("needle"),
+            &SearchLimits::default(),
+            &AtomicBool::new(false),
+            &|_| true,
+            &buffers,
+        )
+        .expect("search");
+        assert!(result.files[0].path.ends_with("src/a.rs"));
+        assert_eq!(
+            result.files[0]
+                .matches
+                .iter()
+                .map(|m| m.line)
+                .collect::<Vec<_>>(),
+            vec![0, 1]
+        );
     }
 
     #[test]

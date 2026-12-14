@@ -24,7 +24,12 @@ handling are its own; nothing from Zed's editor stack (`editor`, `language`, `pr
 | Auto-close brackets/quotes (wrap selection, skip over closer, delete empty pair, no quote pairing inside words), auto-indent on Enter (after `{[(`, after `:` in Python/YAML, closer moved to its own line), auto-dedent when typing a closer | ✅ tested |
 | Toggle comment per language (line comments at the block's smallest indent, block comments for HTML/CSS/Markdown), duplicate / move / delete / join lines, indent / outdent, upper/lower case, go to matching bracket | ✅ tested |
 | Find / replace in buffer (plain, case, whole word, regex with `$1` / `${name}` / `\n`), match highlighting, replace one / all (one undo step), select all matches | ✅ tested |
-| Find in files (respects `.gitignore`, skips binary/huge files, cancellable background search), results grouped by file, open at match | ✅ tested |
+| Find in files (respects `.gitignore`, skips binary/huge files, cancellable background search; open files with unsaved edits are searched as they are in the editor), results grouped by file, open at match | ✅ tested |
+| Replace in files (⌘⇧H, or the replace toggle of the find-in-files panel, *find-in-files:show-panel*): a replace field, every result line shown before → after (the old text struck through, the new one marked) as you type, Replace on one match, Replace All in one file, Replace All everywhere; regex queries expand `$1` / `${name}` / `\n` as in the buffer find; open files change in their editor as one undo step each (left unsaved), files that are not open are rewritten on disk atomically (line endings and BOM kept, language servers told); a notice gives the counts, then the panel searches again | ✅ edits / previews / on-disk replace unit-tested; regex query → ⌘⇧H → preview → replace one / file / all → undo headless-tested by keys and clicks; drawing not hand-tested |
+| Bracket pair colourisation (`bracket_pair_colorization = true`): `()[]{}` coloured by nesting depth in a cycle of three theme colours (`bracket_1` … `bracket_3`), brackets inside strings and comments skipped using the tree-sitter spans (languages with a grammar only), unmatched brackets left alone; the bracket pair guide: the indent guide of the multi-line pair around the caret drawn in that pair's colour | ✅ pairing / depths / string and comment skipping unit-tested (also on real Rust spans); colours on screen, guided pair and the setting headless-tested; drawing not hand-tested |
+| Caret blinking (`cursor_blink = true`): blinks every 0.5 s while the editor has focus in the front window, stays on while typing or moving, stops (shown) when the window goes to the background | ✅ headless-tested with the test clock (blink, pause on typing and moves, background window, setting off) |
+| Tabs: drag a tab onto another to reorder, onto another pane's tabs or content to move it there (a pane left empty closes; a file already open there is just shown); pinned tabs (⌘K ⇧Enter, *View → Pin / Unpin Tab*: kept at the front with a pin instead of ×, click the pin to unpin); a ⌄ after the tabs when they don't fit lists them (also *Pane: Show Tab List*) | ✅ reorder, pin, move between panes and the ⌄ list headless-tested with real mouse drags; pinning is not saved in the session; drawing not hand-tested |
+| Tree view drag to move: drop a file or folder on a folder (or on a file, beside it) to move it there; a name already there is replaced only after asking (the old one is deleted); open tabs follow the move; a folder can't go into itself. No undo (the tree's other file operations have none): drag it back | ✅ move, open tab following, Cancel / Replace prompt and refusal headless-tested with real mouse drags |
 | Fuzzy matcher (smart case, path-aware bonuses) for the file finder and command palette; file list built on a background thread | ✅ tested |
 | Tree-sitter highlighting for Rust, JavaScript, TypeScript, TSX, JSON, TOML, YAML, Markdown (inline + fenced code injections), Python, Go, HTML (JS/CSS injections), CSS, Bash — full reparse on a background thread, debounced; disabled above 4 MB | ✅ tested (spans) |
 | Minimap at the right of the text (`minimap = true`; *View → Toggle Minimap*, Settings › Editor): every row as blocks in its syntax colours, the visible part marked, click or drag to scroll; scrolls with the text in long files | ⚠️ click-to-scroll and toggle headless-tested; drawing not hand-tested |
@@ -80,9 +85,10 @@ recent-projects list is not updated by the headless tests (they never write
 `~/.ferrum/projects.json`).
 Incremental tree-sitter reparsing (every edit reparses the whole file in the background);
 the session restores only the window that quit last; packages/plugins (a `Package` trait and command registry seam exist);
-cursor blinking; encodings other than UTF-8; editing files
-over 64 MB; a project-wide replace; drag-and-drop of tabs or files; tree view drag-to-move;
-tab overflow menu; per-project settings; Linux/Windows key defaults beyond a mechanical
+encodings other than UTF-8; editing files over 64 MB; undo for file moves in the tree view;
+dragging files from the tree into a pane; pinned tabs in the saved session; replace in the
+⌘⇧F search modal (it lives in the find-in-files panel, ⌘⇧H); bracket colours in files without
+a tree-sitter grammar; per-project settings; Linux/Windows key defaults beyond a mechanical
 `cmd`→`ctrl` translation.
 Agents: CLI agents started with *Agents: New Session* are plain terminal tabs (no snapshot /
 diff review of their own; FerrumChat's review covers chat sessions). Debugger: conditional / log breakpoints, function and exception breakpoints (the
@@ -111,7 +117,8 @@ the other apps; before the rename to FerrumIDE it opened `config.toml`.
 - **`config.toml`** — font family/size, line height, `theme`, `icon_theme`, `show_file_icons`,
   `[[agents]]` and `agent_idle_seconds` (see [AI agents](#ai-agents)),
   `terminal_shell` (empty = your login shell), tab size, soft tabs, soft wrap,
-  line numbers, indent guides, current-line highlight, auto-close, auto-indent, trim trailing
+  line numbers, indent guides, current-line highlight, `bracket_pair_colorization`,
+  `cursor_blink`, auto-close, auto-indent, trim trailing
   whitespace, final newline, scroll past end, session restore, `format_on_save`, and
   `[languages.<id>]` overrides (`tab_size`, `soft_tabs`, `soft_wrap`, `format_on_save`).
 - **`keymap.toml`** — `"keys" = "command:name"` under `[bindings]`; `""` unbinds. The default
@@ -157,6 +164,8 @@ stop…):
 | `pane:close` | `cmd-k cmd-w` | window |
 | `pane:focus-next` | `cmd-k cmd-right` | window |
 | `pane:focus-previous` | `cmd-k cmd-left` | window |
+| `pane:toggle-pin-tab` | `cmd-k shift-enter` | window |
+| `pane:show-tab-list` (also the ⌄ after the tabs) | — | window |
 | `tree-view:toggle` | `cmd-\\` | window |
 | `tree-view:reveal-active-file` | `cmd-shift-\\` | window |
 | `tree-view:focus` | `ctrl-0` | window |
@@ -180,6 +189,7 @@ stop…):
 | `find-and-replace:find-previous` | `cmd-shift-g` | window |
 | `find-and-replace:use-selection-as-find` | `cmd-e` | editor |
 | `find-in-files:show` | `cmd-shift-f` | window |
+| `find-in-files:replace` (the panel, replace field focused) | `cmd-shift-h` | window |
 | `markdown-preview:toggle` | `cmd-shift-m` | window |
 | `git:toggle-view` (Git pane) | `cmd-alt-g` | window |
 | `git:show-panel` (Git pane) | `ctrl-shift-g` | window |
@@ -589,6 +599,9 @@ line_number_active = "#d0d4da"
 indent_guide = "#353a43"
 indent_guide_active = "#4f5561"
 bracket_match = "#9aa2b1"
+bracket_1 = "#f0b43c"        # bracket pair colours by depth (1, 2, 3, 1, …)
+bracket_2 = "#d46be0"
+bracket_3 = "#5b9fef"
 find_match = "#f0b43c40"
 find_match_active = "#f0b43c90"
 git_added = "#7cc85a"      # gutter marks
@@ -646,7 +659,7 @@ picks the base. Workbench `colors` map onto our tokens, first key present wins �
 `element_selected`, `tab.*` / `editorGroupHeader.tabsBackground` → tab tokens,
 `statusBar.background`, `titleBar.activeBackground`, `editor.selectionBackground`,
 `editorCursor.foreground`, `editor.lineHighlightBackground`, `editorLineNumber.*`,
-`editorIndentGuide.*`, `editorBracketMatch.border`, `editor.findMatch*Background`,
+`editorIndentGuide.*`, `editorBracketMatch.border`, `editorBracketHighlight.foreground1…3` → `bracket_1…3`, `editor.findMatch*Background`,
 `editorGutter.*Background` (git), `editorError/Warning.foreground`, and `terminal.background` /
 `terminal.foreground` / `terminalCursor.foreground` / `terminal.selectionBackground` /
 `terminal.ansi*` → `[terminal]`. `tokenColors` rules map onto highlight names through TextMate

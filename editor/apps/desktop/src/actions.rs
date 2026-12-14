@@ -197,6 +197,7 @@ pub fn set_menus(cx: &mut App) {
             item("Find Next", "find-and-replace:find-next"),
             item("Find Previous", "find-and-replace:find-previous"),
             item("Find in Files…", "find-in-files:show"),
+            item("Replace in Files…", "find-in-files:replace"),
         ]),
         Menu::new("Selection").items([
             item("Select Line", "editor:select-line"),
@@ -250,6 +251,8 @@ pub fn set_menus(cx: &mut App) {
             item("Split Down", "pane:split-down"),
             item("Next Tab", "pane:next-tab"),
             item("Previous Tab", "pane:previous-tab"),
+            item("Pin / Unpin Tab", "pane:toggle-pin-tab"),
+            item("Show All Tabs…", "pane:show-tab-list"),
             MenuItem::separator(),
             item("Toggle Soft Wrap", "editor:toggle-soft-wrap"),
             item("Toggle Line Numbers", "editor:toggle-line-numbers"),

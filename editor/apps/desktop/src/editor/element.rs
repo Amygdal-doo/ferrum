@@ -17,6 +17,13 @@ use crate::theme_apply::ui;
 
 const SCROLLBAR_WIDTH: Pixels = px(10.);
 
+/// Text colour, problem underlines and bracket colours for shaping rows.
+type RowColors<'a> = (
+    Hsla,
+    &'a [(std::ops::Range<usize>, Hsla)],
+    &'a [(usize, Hsla)],
+);
+
 /// Drawn after the header row of a folded region.
 const FOLD_PLACEHOLDER: &str = " ⋯";
 
@@ -137,6 +144,7 @@ impl Element for EditorElement {
         cx: &mut App,
     ) {
         let focus_handle = self.editor.read(cx).focus_handle.clone();
+        let caret_on = self.editor.read(cx).cursor_visible();
         window.handle_input(
             &focus_handle,
             ElementInputHandler::new(bounds, self.editor.clone()),
@@ -169,7 +177,7 @@ impl Element for EditorElement {
                 for quad in frame.foreground.drain(..) {
                     window.paint_quad(quad);
                 }
-                if focus_handle.is_focused(window) {
+                if caret_on && focus_handle.is_focused(window) {
                     for quad in frame.cursors.drain(..) {
                         window.paint_quad(quad);
                     }
@@ -273,12 +281,21 @@ impl EditorView {
                 (d.range.clone(), ui(&theme, token))
             })
             .collect();
+        let visible_offsets = if first_row < last_row {
+            let buffer = self.state.buffer();
+            let (first_line, _) = self.display_map.buffer_segment(buffer, first_row);
+            let (last_line, _) = self.display_map.buffer_segment(buffer, last_row - 1);
+            buffer.line_start(first_line)..buffer.line_end(last_line)
+        } else {
+            0..0
+        };
+        let brackets = self.bracket_colors(visible_offsets, &theme);
         let rows = self.shape_rows(
             first_row..last_row,
             bounds,
             style,
             &theme,
-            (text_color, &squiggles),
+            (text_color, &squiggles, &brackets),
             &highlights,
             window,
         );
@@ -385,7 +402,7 @@ impl EditorView {
         bounds: Bounds<Pixels>,
         style: &FrameStyle,
         theme: &ferrumeditor_core::theme::Theme,
-        (text_color, squiggles): (Hsla, &[(std::ops::Range<usize>, Hsla)]),
+        (text_color, squiggles, brackets): RowColors,
         highlights: &[ferrumeditor_core::highlight::HighlightSpan],
         window: &mut Window,
     ) -> Vec<RowLayout> {
@@ -432,6 +449,7 @@ impl EditorView {
                     display_start,
                     marked,
                     squiggles,
+                    brackets,
                 },
                 text_len,
             );

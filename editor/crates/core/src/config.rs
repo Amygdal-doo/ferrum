@@ -24,6 +24,12 @@ pub struct Config {
     /// A minimap of the file at the right of the text.
     pub minimap: bool,
     pub highlight_current_line: bool,
+    /// Colour `()[]{}` by nesting depth and draw the guide of the pair
+    /// around the caret in its colour.
+    pub bracket_pair_colorization: bool,
+    /// The caret blinks (steady while typing and while the window is in
+    /// the background).
+    pub cursor_blink: bool,
     pub auto_close_brackets: bool,
     pub auto_indent: bool,
     pub trim_trailing_whitespace: bool,
@@ -145,6 +151,8 @@ impl Default for Config {
             show_indent_guides: true,
             minimap: true,
             highlight_current_line: true,
+            bracket_pair_colorization: true,
+            cursor_blink: true,
             auto_close_brackets: true,
             auto_indent: true,
             trim_trailing_whitespace: false,
@@ -177,6 +185,8 @@ const KNOWN_KEYS: &[&str] = &[
     "show_indent_guides",
     "minimap",
     "highlight_current_line",
+    "bracket_pair_colorization",
+    "cursor_blink",
     "auto_close_brackets",
     "auto_indent",
     "trim_trailing_whitespace",
@@ -319,6 +329,8 @@ show_line_numbers = true
 show_indent_guides = true
 minimap = true               # a map of the file at the right ("Editor: Toggle Minimap")
 highlight_current_line = true
+bracket_pair_colorization = true  # ()[]{} coloured by depth, the caret's pair guide in its colour
+cursor_blink = true
 auto_close_brackets = true
 auto_indent = true
 trim_trailing_whitespace = false
@@ -444,6 +456,16 @@ mod tests {
         let (config, warnings) = Config::parse("").expect("valid");
         assert_eq!(config, Config::default());
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn bracket_colours_and_cursor_blink_turn_off() {
+        assert!(Config::default().bracket_pair_colorization && Config::default().cursor_blink);
+        let (config, warnings) =
+            Config::parse("bracket_pair_colorization = false\ncursor_blink = false\n")
+                .expect("valid");
+        assert!(warnings.is_empty());
+        assert!(!config.bracket_pair_colorization && !config.cursor_blink);
     }
 
     #[test]

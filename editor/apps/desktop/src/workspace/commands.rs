@@ -123,8 +123,17 @@ pub(super) fn builtin_registry() -> CommandRegistry {
     r.register("find-in-files:show", |w, window, cx| {
         w.toggle_search(ferrum_ui::search::SearchMode::FindInFiles, window, cx)
     });
+    r.register("pane:toggle-pin-tab", |w, window, cx| {
+        w.toggle_pin_tab(window, cx)
+    });
+    r.register("pane:show-tab-list", |w, window, cx| {
+        w.toggle_picker(PickerKind::Tabs, window, cx)
+    });
     r.register("find-in-files:show-panel", |w, window, cx| {
         w.show_project_find(window, cx)
+    });
+    r.register("find-in-files:replace", |w, window, cx| {
+        w.show_project_replace(window, cx)
     });
     r.register("search-everywhere:toggle", |w, window, cx| {
         w.toggle_search(ferrum_ui::search::SearchMode::Everywhere, window, cx)

@@ -167,6 +167,8 @@ pub struct RunInput<'a> {
     pub marked: Option<Range<usize>>,
     /// Problem ranges (buffer offsets) drawn with a wavy underline.
     pub squiggles: &'a [(Range<usize>, Hsla)],
+    /// Bracket offsets and their pair colours (bracket pair colourisation).
+    pub brackets: &'a [(usize, Hsla)],
 }
 
 /// Text runs covering the row's display text exactly.
@@ -239,6 +241,14 @@ pub fn build_runs(input: &RunInput, display_len: usize) -> Vec<TextRun> {
         run.len = display_len - covered;
         runs.push(run);
     }
+    for (offset, color) in input.brackets {
+        if *offset < input.row_start || *offset >= input.row_end {
+            continue;
+        }
+        runs = restyle_range(runs, to_display(*offset)..to_display(offset + 1), |run| {
+            run.color = *color
+        });
+    }
     for (range, color) in input.squiggles {
         if range.end <= input.row_start || range.start >= input.row_end {
             continue;
@@ -279,6 +289,15 @@ pub fn build_runs(input: &RunInput, display_len: usize) -> Vec<TextRun> {
 /// Splits runs so `range` (display bytes) is underlined (IME composition,
 /// problems).
 fn underline_range(runs: Vec<TextRun>, range: Range<usize>, style: UnderlineStyle) -> Vec<TextRun> {
+    restyle_range(runs, range, |run| run.underline = Some(style))
+}
+
+/// Splits runs at `range` (display bytes) and applies `style` inside it.
+fn restyle_range(
+    runs: Vec<TextRun>,
+    range: Range<usize>,
+    style: impl Fn(&mut TextRun),
+) -> Vec<TextRun> {
     if range.is_empty() {
         return runs;
     }
@@ -298,7 +317,7 @@ fn underline_range(runs: Vec<TextRun>, range: Range<usize>, style: UnderlineStyl
                 let mut piece = run.clone();
                 piece.len = pair[1] - pair[0];
                 if pair[0] >= range.start && pair[1] <= range.end {
-                    piece.underline = Some(style);
+                    style(&mut piece);
                 }
                 out.push(piece);
             }

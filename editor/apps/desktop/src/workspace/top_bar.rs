@@ -101,7 +101,7 @@ impl Workspace {
     /// sidebar is hidden, the tabs of a single pane, the tool toggles.
     pub(super) fn render_editor_header(
         &self,
-        tabs: Option<Vec<AnyElement>>,
+        tabs: Option<Div>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -119,15 +119,7 @@ impl Workspace {
                 row.child(self.title_controls(cx)).child(div().w(px(6.)))
             })
             .map(|row| match tabs {
-                Some(tabs) => row.child(
-                    h_flex()
-                        .id("tabs")
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
-                        .overflow_x_scroll()
-                        .children(tabs),
-                ),
+                Some(tabs) => row.child(tabs),
                 None => row.child(div().flex_1()),
             })
             .when(!sidebar, |row| {

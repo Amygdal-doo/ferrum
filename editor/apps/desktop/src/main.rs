@@ -41,9 +41,15 @@ mod tests_logs;
 #[cfg(test)]
 mod tests_lsp;
 #[cfg(test)]
+mod tests_replace;
+#[cfg(test)]
+mod tests_tabs;
+#[cfg(test)]
 mod tests_themes;
 #[cfg(test)]
 mod tests_tools;
+#[cfg(test)]
+mod tests_tree;
 #[cfg(test)]
 mod tests_view;
 #[cfg(test)]

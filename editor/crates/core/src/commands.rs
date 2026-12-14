@@ -107,6 +107,9 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("pane:close", W, &["cmd-k cmd-w"]),
     ("pane:focus-next", W, &["cmd-k cmd-right"]),
     ("pane:focus-previous", W, &["cmd-k cmd-left"]),
+    ("pane:toggle-pin-tab", W, &["cmd-k shift-enter"]),
+    // The menu of every tab in the pane (also the ⌄ after the tabs).
+    ("pane:show-tab-list", W, &[]),
     // Panels and pickers
     ("tree-view:toggle", W, &["cmd-\\"]),
     ("tree-view:reveal-active-file", W, &["cmd-shift-\\"]),
@@ -135,6 +138,8 @@ const BUILTIN: &[(&str, Scope, &[&str])] = &[
     ("search-everywhere:toggle", W, &[]),
     // The bottom panel find in files used before the modal (references too).
     ("find-in-files:show-panel", W, &[]),
+    // The panel with its replace field focused.
+    ("find-in-files:replace", W, &["cmd-shift-h"]),
     ("markdown-preview:toggle", W, &["cmd-shift-m"]),
     // Tool panes inside the window (Git, Agent, Term, CI, Logs, Debug)
     ("git:toggle-view", W, &["cmd-alt-g"]),
