@@ -53,7 +53,9 @@ impl SystemTokens {
     pub fn new() -> Self {
         Self::with(
             ferrumgit_credentials::default_token_store(),
-            Arc::new(ferrumgit_forge::auth::gh_cli_token),
+            Arc::new(|host: &str| {
+                ferrumgit_forge::gh::gh_token(&ferrumgit_forge::gh::gh_runner(), host, None)
+            }),
             Arc::new(|name| std::env::var(name).ok()),
         )
     }
