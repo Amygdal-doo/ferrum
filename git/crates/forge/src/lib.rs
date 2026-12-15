@@ -13,6 +13,7 @@ pub mod auth;
 pub mod checkout;
 mod client;
 mod error;
+pub mod gh;
 pub mod github;
 pub mod gitlab;
 pub mod markdown;

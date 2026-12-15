@@ -6,6 +6,7 @@
 
 mod acp_review;
 mod ai;
+mod forge_auth;
 mod profiles;
 mod pulls;
 mod repos;
@@ -14,13 +15,14 @@ pub mod review;
 pub use ai::{ACP_PREFIX, AiModel, Draft};
 pub use ferrumgit_domain as domain;
 pub use ferrumgit_forge as forge;
+pub use ferrumgit_forge::gh::{GhOutput, GhRunner};
 pub use ferrumgit_git::{
     CancellationToken, GitError, MAX_PATCH_BYTES, Snapshot, askpass_main, patch,
 };
 pub use ferrumgit_graph::{Edge, GraphRow};
 pub use ferrumgit_persistence::{Store, StoreError};
 pub use profiles::PassphraseChange;
-pub use pulls::{ForgeInfo, GhLookup, PrChanges};
+pub use pulls::{ForgeInfo, PrChanges};
 pub use repos::RepoData;
 pub use review::{AiReview, ProgressFn, ReviewProgress};
 
@@ -84,7 +86,7 @@ pub struct AppServices {
     /// Opened repositories by path (saves a `rev-parse` per call).
     repos: Arc<Mutex<HashMap<String, Repo>>>,
     /// Forge tokens, HTTP transport and rate limits (pull requests).
-    forge: Arc<pulls::ForgeState>,
+    forge: Arc<forge_auth::ForgeState>,
     /// The shared agent settings and keys, for AI drafts (opened on first use).
     models: Arc<std::sync::OnceLock<ferrumagent_core::models::ModelStore>>,
 }
@@ -122,7 +124,7 @@ impl AppServices {
             git,
             creds,
             repos: Arc::default(),
-            forge: Arc::new(pulls::ForgeState::new(Arc::new(
+            forge: Arc::new(forge_auth::ForgeState::new(Arc::new(
                 ferrumgit_credentials::SessionStore::default(),
             ))),
             models: Arc::default(),

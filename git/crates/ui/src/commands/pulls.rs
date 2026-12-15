@@ -1,13 +1,14 @@
 //! Pull / merge requests page: forge info, listing, detail, actions.
 
 use crate::app::GitView;
+use crate::components::dialogs::DialogState;
 use crate::components::review::{DraftTarget, ReviewDraft};
 use crate::state::{Busy, Load, Page, PrTab};
 use ferrum_ui::TextInput;
 use ferrumgit_application::forge::{
     MergeMethod, NewPullRequest, PrFilter, PrQuery, PrStateFilter, PullRequest, ReviewEvent,
 };
-use ferrumgit_domain::{RepoForge, RepoId};
+use ferrumgit_domain::{RepoEntry, RepoForge, RepoId};
 use gpui::{AppContext as _, Context, Window};
 use std::sync::Arc;
 
@@ -606,15 +607,67 @@ impl GitView {
         self.spawn_run(
             cx,
             async move { services.set_repo_forge(entry, forge).await },
-            move |app, result, cx| match result {
-                Ok(entry) => {
-                    if let Some(slot) = app.state.repos.iter_mut().find(|r| r.id == entry.id) {
-                        *slot = entry;
-                    }
-                    app.state.update_view(id, |v| v.prs = Default::default());
-                    app.load_forge_info(id, cx);
+            move |app, result, cx| app.repo_forge_saved(id, result, None, cx),
+        );
+    }
+
+    /// Stores the updated entry and re-detects (shared by the settings actions).
+    fn repo_forge_saved(
+        &mut self,
+        id: RepoId,
+        result: Result<RepoEntry, String>,
+        done: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(entry) => {
+                if let Some(slot) = self.state.repos.iter_mut().find(|r| r.id == entry.id) {
+                    *slot = entry;
                 }
-                Err(e) => app.notify(e, true, cx),
+                if let Some(done) = done {
+                    self.notify(done, false, cx);
+                }
+                self.state.update_view(id, |v| v.prs = Default::default());
+                self.load_forge_info(id, cx);
+            }
+            Err(e) => self.notify(e, true, cx),
+        }
+    }
+
+    /// Saves a token used only for this repository (or with `None` removes it).
+    pub fn save_repo_token(&mut self, id: RepoId, token: Option<String>, cx: &mut Context<Self>) {
+        let Some(entry) = self.state.entry(id) else {
+            return;
+        };
+        let services = self.services.clone();
+        let done = if token.is_some() {
+            "Token saved for this repository"
+        } else {
+            "Repository token removed"
+        };
+        self.spawn_run(
+            cx,
+            async move {
+                match token {
+                    Some(t) => services.set_repo_token(entry, &t).await,
+                    None => services.clear_repo_token(entry).await,
+                }
+            },
+            move |app, result, cx| app.repo_forge_saved(id, result, Some(done), cx),
+        );
+    }
+
+    /// Lists the GitHub CLI's accounts on `host` into the open forge dialog.
+    pub fn load_gh_accounts(&mut self, host: String, cx: &mut Context<Self>) {
+        let services = self.services.clone();
+        self.spawn_run(
+            cx,
+            async move { services.gh_accounts(&host).await },
+            move |app, result, cx| {
+                if let Some(DialogState::ForgeSettings(f)) = &mut app.dialog {
+                    f.accounts = Some(result.unwrap_or_default());
+                }
+                cx.notify();
             },
         );
     }

@@ -27,7 +27,7 @@ pub use bisect::{BisectMark, BisectState, found_in_log};
 pub use commit::{Commit, CommitDetails, Oid, Stash};
 pub use conflict::{ConflictChoice, ConflictFile, ConflictSegment, PARSE_MARKER_SIZE};
 pub use diff::{DiffLine, DiffSource, FileDiff, Hunk, LineKind, SplitRow};
-pub use forge::{ForgeHost, ForgeKind, RepoForge, TokenSource};
+pub use forge::{ForgeHost, ForgeKind, GhRepoAccount, RepoForge, TokenSource};
 pub use history::{Blame, BlameCommit, BlameLine, FileCommit};
 pub use ids::{ProfileId, RepoId};
 pub use ops::{PullMode, RepoOp, ResetMode};

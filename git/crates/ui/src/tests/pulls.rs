@@ -161,7 +161,7 @@ fn lists_filters_and_reviews_pull_requests_with_ai_hints(cx: &mut gpui::TestAppC
     )
     .expect("services")
     .with_token_store(tokens)
-    .with_forge_transport(fake.clone(), Arc::new(|_: &str| None))
+    .with_forge_transport(fake.clone(), Arc::new(|_: &[String]| None))
     .with_model_store(store);
     cx.update(|cx| {
         ferrum_ui::init_for_tests(cx);

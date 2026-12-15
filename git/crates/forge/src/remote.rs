@@ -391,7 +391,7 @@ mod tests {
             &RepoForge {
                 kind: Some(ForgeKind::GitHub),
                 api_url: "https://git.example.com/custom/api/".into(),
-                remote: String::new(),
+                ..RepoForge::default()
             },
         )
         .expect("ghe");

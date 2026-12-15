@@ -9,8 +9,8 @@ use crate::components::widgets::{
 };
 use ferrum_ui::TextInput;
 use ferrum_ui::components::{
-    Checkbox, Clickable, Color, Disableable, Label, LabelCommon, LabelSize, ToggleState, h_flex,
-    v_flex,
+    Checkbox, Clickable, Color, Disableable, Label, LabelCommon, LabelSize, ToggleState,
+    Toggleable, h_flex, v_flex,
 };
 use ferrumgit_application::forge::{MergeMethod, NewPullRequest, ReviewEvent};
 use ferrumgit_domain::{ForgeKind, PendingReview, RefKind, RepoForge, RepoId, TokenSource};
@@ -22,6 +22,10 @@ pub struct ForgeSettingsForm {
     pub token: Entity<TextInput>,
     pub api_url: Entity<TextInput>,
     pub remote: Entity<TextInput>,
+    /// GitHub CLI account chosen for this repository (empty = automatic).
+    pub account: String,
+    /// The GitHub CLI's accounts on the host; `None` while loading.
+    pub accounts: Option<Vec<String>>,
 }
 
 pub struct CreatePrForm {
@@ -90,6 +94,8 @@ impl ForgeSettingsForm {
             token,
             api_url,
             remote,
+            account: forge.account,
+            accounts: None,
         }
     }
 }
@@ -237,6 +243,54 @@ fn form_mut<T>(
     app.dialog.as_mut().and_then(f)
 }
 
+/// "GitHub CLI account for this repository: Automatic · work · home", shown
+/// when gh has several accounts on the host (or one was chosen). Saves at once.
+fn account_row(
+    app: &GitView,
+    form: &ForgeSettingsForm,
+    cx: &mut Context<GitView>,
+) -> Option<AnyElement> {
+    let accounts = form.accounts.as_ref()?;
+    if accounts.len() < 2 && form.account.is_empty() {
+        return None;
+    }
+    let id = form.id;
+    let entry = app.state.entry(id)?;
+    let choices = std::iter::once(String::new()).chain(accounts.iter().cloned());
+    let buttons: Vec<AnyElement> = choices
+        .map(|login| {
+            let label = if login.is_empty() {
+                "Automatic".to_owned()
+            } else {
+                login.clone()
+            };
+            let forge = RepoForge {
+                account: login.clone(),
+                ..entry.forge.clone()
+            };
+            small_button(SharedString::from(format!("forge-account-{login}")), label)
+                .toggle_state(form.account == login)
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if let Some(DialogState::ForgeSettings(f)) = &mut app.dialog {
+                        f.account.clone_from(&forge.account);
+                    }
+                    app.save_repo_forge(id, forge.clone(), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    Some(
+        v_flex()
+            .gap_1()
+            .child(Label::new("GitHub CLI account for this repository").size(LabelSize::Small))
+            .child(h_flex().gap_1().flex_wrap().children(buttons))
+            .child(hint(
+                "Automatic tries each logged-in account and remembers the one that can see this repository.",
+            ))
+            .into_any_element(),
+    )
+}
+
 pub fn render_forge_settings(
     app: &GitView,
     form: &ForgeSettingsForm,
@@ -290,13 +344,22 @@ pub fn render_forge_settings(
             let host = info.repo.host.clone();
             let url = info.help.create_url.clone();
             let is_github = info.repo.kind == ForgeKind::GitHub;
-            let status = match (info.has_token, info.token_source) {
-                (true, TokenSource::GhCli) => {
+            let status = match (info.has_token, info.token_source, &info.account) {
+                _ if info.repo_token => {
+                    "This repository uses its own token from the OS keychain.".to_owned()
+                }
+                (true, _, Some(login)) => {
+                    format!("Using the GitHub CLI account `{login}` for this repository.")
+                }
+                (true, TokenSource::GhCli, None) => {
                     "Using the GitHub CLI login (`gh auth token`).".to_owned()
                 }
-                (true, TokenSource::Keychain) => "A token is stored in the OS keychain.".to_owned(),
-                (false, _) => "No token yet.".to_owned(),
+                (true, TokenSource::Keychain, None) => {
+                    "A token is stored in the OS keychain.".to_owned()
+                }
+                (false, ..) => "No token yet.".to_owned(),
             };
+            let repo_token = info.repo_token;
             let (h1, h2, h3) = (host.clone(), host.clone(), host.clone());
             card(cx)
                 .child(Label::new(format!(
@@ -332,6 +395,19 @@ pub fn render_forge_settings(
                                 app.save_forge_token(id, h1.clone(), token, cx);
                             }),
                         ))
+                        .child(
+                            small_button("forge-save-repo-token", "Save for this repository only")
+                                .on_click(cx.listener(move |app, _, window, cx| {
+                                    let token = match &app.dialog {
+                                        Some(DialogState::ForgeSettings(f)) => {
+                                            f.token.read(cx).text().to_owned()
+                                        }
+                                        _ => return,
+                                    };
+                                    app.close_dialog(window, cx);
+                                    app.save_repo_token(id, Some(token), cx);
+                                })),
+                        )
                         .when(is_github, |d| {
                             d.child(
                                 small_button("forge-use-gh", "Use GitHub CLI login").on_click(
@@ -342,15 +418,25 @@ pub fn render_forge_settings(
                                 ),
                             )
                         })
-                        .when(info.has_token, |d| {
+                        .when(info.has_token && !repo_token, |d| {
                             d.child(danger_button("forge-clear-token", "Remove token").on_click(
                                 cx.listener(move |app, _, window, cx| {
                                     app.close_dialog(window, cx);
                                     app.clear_forge_token(id, h3.clone(), cx);
                                 }),
                             ))
+                        })
+                        .when(repo_token, |d| {
+                            d.child(
+                                danger_button("forge-clear-repo-token", "Remove repository token")
+                                    .on_click(cx.listener(move |app, _, window, cx| {
+                                        app.close_dialog(window, cx);
+                                        app.save_repo_token(id, None, cx);
+                                    })),
+                            )
                         }),
                 )
+                .when_some(account_row(app, form, cx), |d, row| d.child(row))
                 .into_any_element()
         }
         None => hint(match &info {
@@ -379,6 +465,8 @@ pub fn render_forge_settings(
                 remote: f.remote.read(cx).text().to_owned(),
                 kind: f.kind,
                 api_url: f.api_url.read(cx).text().to_owned(),
+                account: f.account.clone(),
+                own_token: false, // kept as it is by the service
             };
             app.close_dialog(window, cx);
             app.save_repo_forge(id, forge, cx);

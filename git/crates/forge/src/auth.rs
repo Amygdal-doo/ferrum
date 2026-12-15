@@ -1,9 +1,10 @@
-//! Token onboarding text and the `gh` CLI token source. Tokens are passed
-//! around as [`Secret`] so they never reach `Debug` output or logs.
+//! Token onboarding text and pasted-token checks (the `gh` CLI source is in
+//! [`crate::gh`]). Tokens are passed around as `Secret`s so they never
+//! reach `Debug` output or logs.
 
 use crate::error::scope_hint;
 use crate::remote::ForgeRepo;
-use ferrumgit_domain::{ForgeKind, Secret};
+use ferrumgit_domain::ForgeKind;
 
 /// What to show when a host has no token yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,35 +50,6 @@ pub fn token_help(repo: &ForgeRepo) -> TokenHelp {
             ),
         },
     }
-}
-
-/// Arguments for asking the GitHub CLI for its token on `host`.
-#[must_use]
-pub fn gh_token_args(host: &str) -> [String; 4] {
-    [
-        "auth".into(),
-        "token".into(),
-        "--hostname".into(),
-        host.to_owned(),
-    ]
-}
-
-/// `gh auth token --hostname <host>`; `None` when gh is missing or logged out.
-/// Blocks: call it from a blocking thread.
-#[must_use]
-pub fn gh_cli_token(host: &str) -> Option<Secret> {
-    let output = std::process::Command::new("gh")
-        .args(gh_token_args(host))
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let token = String::from_utf8(output.stdout).ok()?;
-    let token = token.trim();
-    (!token.is_empty()).then(|| Secret::new(token))
 }
 
 /// Trims a pasted token; rejects empty or multi-line input.
@@ -130,7 +102,6 @@ mod tests {
                 .starts_with("https://git.corp:8443/-/user_settings/personal_access_tokens")
         );
         assert!(h.text.contains("`api`"));
-        assert_eq!(gh_token_args("ghe.corp")[3], "ghe.corp");
     }
 
     #[test]
