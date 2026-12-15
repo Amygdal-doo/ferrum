@@ -8,6 +8,9 @@
 # `<app>-v<version>` (made with scripts/release.sh) and uploads everything.
 #   TARGETS   Mac targets to build (default: both)
 #   REPO      release repository (default: Amygdal-doo/ferrum-releases)
+#   REMOTE_SERVER_DIR  the ferrum-remote-server builds FerrumIDE (editor)
+#             ships, from scripts/build-remote-server.sh <dir>; required for
+#             editor releases (give build-linux.sh the same one)
 set -euo pipefail
 
 [ $# -ge 2 ] || { echo "usage: $0 <out-dir> <app>:<version> [...]" >&2; exit 2; }
@@ -23,6 +26,12 @@ REPO="${REPO:-Amygdal-doo/ferrum-releases}"
 mkdir -p "$1"
 out="$(cd "$1" && pwd)"
 shift
+if [ -n "${REMOTE_SERVER_DIR:-}" ]; then
+  REMOTE_SERVER_DIR="$(cd "$REMOTE_SERVER_DIR" && pwd)"
+fi
+export REMOTE_SERVER_DIR REMOTE_SERVER_REQUIRED=1
+# Before building anything: a FerrumIDE release needs every server build.
+for pair in "$@"; do ferrum_remote_servers "${pair%%:*}"; done
 
 for pair in "$@"; do
   app=${pair%%:*}; version=${pair#*:}; tag="$app-v$version"
@@ -43,6 +52,7 @@ for pair in "$@"; do
     target_dir="$root/target/$target/release"
     staging="$(mktemp -d)"
     for b in $APP_BINARIES; do cp "$target_dir/$b" "$staging/"; done
+    ferrum_remote_servers "$app" "$staging"
     tar -C "$staging" -czf "$dir/$app-$version-$target.tar.gz" .
     bundles="$(mktemp -d)"
     bundle="$(scripts/bundle-macos.sh "$app" "$version" "$target" "$target_dir" "$bundles")"

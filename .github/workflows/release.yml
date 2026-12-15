@@ -101,8 +101,45 @@ jobs:
               --title "$tag" --notes "$notes" $prerelease
           fi
 
-  build:
+  # FerrumIDE ships ferrum-remote-server for every remote platform in each of
+  # its packages (editor/crates/remote/README.md); scripts/build-remote-server.sh
+  # does the same on the release Mac.
+  remote-server:
     needs: prepare
+    if: needs.prepare.outputs.app == 'editor'
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: x86_64-apple-darwin
+            os: macos-14
+          - target: aarch64-apple-darwin
+            os: macos-14
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          rustup target add "${{ matrix.target }}"
+          cargo build --release --locked --target "${{ matrix.target }}" \
+            -p ferrumeditor-remote-server --bin ferrum-remote-server
+          mkdir -p remote-server
+          cp "target/${{ matrix.target }}/release/ferrum-remote-server" \
+            "remote-server/ferrum-remote-server-${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-server-${{ matrix.target }}
+          path: remote-server/
+
+  build:
+    needs: [prepare, remote-server]
+    # Runs when remote-server was skipped (every app but FerrumIDE).
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.remote-server.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -140,6 +177,20 @@ jobs:
           fi
       - uses: actions/checkout@v4
         if: env.FERRUM_SKIP != 'true'
+      - uses: actions/download-artifact@v4
+        if: env.FERRUM_SKIP != 'true' && runner.os != 'Windows' && env.APP == 'editor'
+        with:
+          pattern: remote-server-*
+          path: remote-server
+          merge-multiple: true
+      - name: Remote server builds (FerrumIDE)
+        if: env.FERRUM_SKIP != 'true' && runner.os != 'Windows' && env.APP == 'editor'
+        run: |
+          chmod 755 remote-server/*
+          {
+            echo "REMOTE_SERVER_DIR=$PWD/remote-server"
+            echo "REMOTE_SERVER_REQUIRED=1"
+          } >> "$GITHUB_ENV"
       - name: Linux dependencies
         if: env.FERRUM_SKIP != 'true' && runner.os == 'Linux'
         # GPUI's build dependencies (same list as packaging/linux/Dockerfile).
@@ -213,6 +264,7 @@ jobs:
           for binary in $BINARIES; do
             cp "$TARGET_DIR/$binary" "$staging/"
           done
+          ferrum_remote_servers "$APP" "$staging"
           tar -C "$staging" -czf "$name" .
           checksum "$name"
 
