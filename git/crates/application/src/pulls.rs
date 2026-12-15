@@ -1,86 +1,20 @@
-//! Pull / merge requests: forge detection from remotes, tokens (OS keychain
-//! or the `gh` CLI), REST calls, and the git side (PR refs, diffs, checkout).
+//! Pull / merge requests: forge detection from remotes, REST calls through
+//! the token [`crate::forge_auth`] picks, and the git side (PR refs, diffs,
+//! checkout).
 
 use crate::{AppError, AppResult, AppServices};
-use ferrumgit_credentials::CredentialStore;
 use ferrumgit_domain::{
-    FileDiff, ForgeHost, ForgeKind, PendingReview, Profile, RepoEntry, RepoForge, RepoId, RepoOp,
-    Secret, TokenSource,
+    FileDiff, PendingReview, Profile, RepoEntry, RepoForge, RepoId, RepoOp, TokenSource,
 };
-use ferrumgit_forge::auth::{TokenHelp, clean_token, gh_cli_token, token_help};
+use ferrumgit_forge::auth::{TokenHelp, token_help};
 use ferrumgit_forge::checkout::{
     CheckoutPlan, checkout_plan, local_base_ref, local_head_ref, sanitize_branch,
 };
 use ferrumgit_forge::{
-    Api, Forge, ForgeError, ForgeRepo, MergeMethod, NewLineComment, NewPullRequest, NewReview,
-    PrDetail, PrFilter, PrList, PrQuery, PullRequest, RateLimits, ReqwestTransport, ReviewEvent,
-    Transport, client, resolve,
+    ForgeError, ForgeRepo, MergeMethod, NewLineComment, NewPullRequest, NewReview, PrDetail,
+    PrFilter, PrList, PrQuery, PullRequest, ReviewEvent, resolve,
 };
 use ferrumgit_git::CancellationToken;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-
-/// Looks up the `gh` CLI token for a host (blocking).
-pub type GhLookup = Arc<dyn Fn(&str) -> Option<Secret> + Send + Sync>;
-
-/// Forge plumbing shared by all clones of [`AppServices`].
-pub(crate) struct ForgeState {
-    tokens: Arc<dyn CredentialStore>,
-    transport: OnceLock<Result<Arc<dyn Transport>, String>>,
-    gh: GhLookup,
-    /// Rate-limit state per API base URL.
-    limits: Mutex<HashMap<String, Arc<RateLimits>>>,
-    /// Tokens read this session, by host (saves keychain prompts and `gh` runs).
-    cache: Mutex<HashMap<String, Secret>>,
-}
-
-impl ForgeState {
-    pub(crate) fn new(tokens: Arc<dyn CredentialStore>) -> Self {
-        Self {
-            tokens,
-            transport: OnceLock::new(),
-            gh: Arc::new(gh_cli_token),
-            limits: Mutex::default(),
-            cache: Mutex::default(),
-        }
-    }
-
-    fn transport(&self) -> AppResult<Arc<dyn Transport>> {
-        self.transport
-            .get_or_init(|| {
-                ReqwestTransport::new()
-                    .map(|t| Arc::new(t) as Arc<dyn Transport>)
-                    .map_err(|e| e.to_string())
-            })
-            .clone()
-            .map_err(AppError::Invalid)
-    }
-
-    fn limits(&self, api_url: &str) -> Arc<RateLimits> {
-        self.limits
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(api_url.to_owned())
-            .or_default()
-            .clone()
-    }
-
-    fn cached(&self, host: &str) -> Option<Secret> {
-        self.cache
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(host)
-            .cloned()
-    }
-
-    fn remember(&self, host: &str, token: Option<Secret>) {
-        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        match token {
-            Some(t) => cache.insert(host.to_owned(), t),
-            None => cache.remove(host),
-        };
-    }
-}
 
 /// What the pull requests panel needs to know before listing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +24,10 @@ pub struct ForgeInfo {
     /// A token is available from the selected source.
     pub has_token: bool,
     pub help: TokenHelp,
+    /// The GitHub CLI account this repository uses (chosen or remembered).
+    pub account: Option<String>,
+    /// This repository uses its own token from the keychain.
+    pub repo_token: bool,
 }
 
 /// A pull request's changes, diffed locally against the merge base.
@@ -100,33 +38,7 @@ pub struct PrChanges {
     pub merge_base: String,
 }
 
-fn blocking_err(e: tokio::task::JoinError) -> AppError {
-    AppError::Credentials(e.to_string())
-}
-
 impl AppServices {
-    /// Uses `tokens` for forge tokens instead of the OS keychain (tests).
-    #[must_use]
-    pub fn with_token_store(mut self, tokens: Arc<dyn CredentialStore>) -> Self {
-        self.forge = Arc::new(ForgeState::new(tokens));
-        self
-    }
-
-    /// Sends forge API requests through `transport` (tests replay fixtures)
-    /// and answers `gh` token lookups with `gh` (tests never run the real CLI).
-    #[must_use]
-    pub fn with_forge_transport(mut self, transport: Arc<dyn Transport>, gh: GhLookup) -> Self {
-        let state = ForgeState {
-            tokens: self.forge.tokens.clone(),
-            transport: OnceLock::from(Ok(transport)),
-            gh,
-            limits: Mutex::default(),
-            cache: Mutex::default(),
-        };
-        self.forge = Arc::new(state);
-        self
-    }
-
     /// The forge project for `entry`, from its remotes and overrides. URLs
     /// rewritten by `url.<base>.insteadOf` are tried as configured too.
     pub async fn forge_repo(&self, entry: &RepoEntry) -> AppResult<ForgeRepo> {
@@ -146,114 +58,23 @@ impl AppServices {
         }
     }
 
-    async fn token_source(&self, host: &str, kind: ForgeKind) -> AppResult<TokenSource> {
-        if kind != ForgeKind::GitHub {
-            return Ok(TokenSource::Keychain);
-        }
-        Ok(self
-            .store
-            .load_forge_hosts()
-            .await?
-            .into_iter()
-            .find(|h| h.host == host)
-            .map(|h| h.token_source)
-            .unwrap_or_default())
-    }
-
-    async fn set_token_source(&self, host: &str, source: TokenSource) -> AppResult<()> {
-        let mut hosts = self.store.load_forge_hosts().await?;
-        hosts.retain(|h| h.host != host);
-        if source != TokenSource::default() {
-            hosts.push(ForgeHost {
-                host: host.to_owned(),
-                token_source: source,
-            });
-        }
-        self.store.save_forge_hosts(&hosts).await?;
-        Ok(())
-    }
-
-    /// The token for `repo`'s host from its configured source, if any.
-    async fn forge_token(&self, repo: &ForgeRepo) -> AppResult<Option<Secret>> {
-        if let Some(t) = self.forge.cached(&repo.host) {
-            return Ok(Some(t));
-        }
-        let source = self.token_source(&repo.host, repo.kind).await?;
-        let host = repo.host.clone();
-        let state = self.forge.clone();
-        let token = tokio::task::spawn_blocking(move || match source {
-            TokenSource::GhCli => Ok((state.gh)(&host)),
-            TokenSource::Keychain => state
-                .tokens
-                .get(&host)
-                .map(|t| t.filter(|t| !t.trim().is_empty()).map(Secret::new)),
-        })
-        .await
-        .map_err(blocking_err)?
-        .map_err(|e| AppError::Credentials(e.to_string()))?;
-        if let Some(t) = &token {
-            self.forge.remember(&repo.host, Some(t.clone()));
-        }
-        Ok(token)
-    }
-
     /// Forge, token source and onboarding text for `entry`.
     pub async fn forge_info(&self, entry: &RepoEntry) -> AppResult<ForgeInfo> {
         let repo = self.forge_repo(entry).await?;
         let token_source = self.token_source(&repo.host, repo.kind).await?;
-        let has_token = self.forge_token(&repo).await?.is_some();
+        let cred = self.forge_cred(&repo, &entry.forge).await?;
         Ok(ForgeInfo {
             help: token_help(&repo),
             repo,
             token_source,
-            has_token,
+            has_token: cred.is_some(),
+            account: cred.as_ref().and_then(|c| c.via.login().map(str::to_owned)),
+            repo_token: cred.is_some_and(|c| c.via == crate::forge_auth::Via::RepoToken),
         })
     }
 
-    /// Saves a personal access token for `host` in the OS keychain and uses it.
-    pub async fn set_forge_token(&self, host: &str, token: &str) -> AppResult<()> {
-        let token = clean_token(token).map_err(|m| AppError::Invalid(m.to_owned()))?;
-        let (state, account) = (self.forge.clone(), host.to_owned());
-        let value = token.clone();
-        tokio::task::spawn_blocking(move || state.tokens.set(&account, &value))
-            .await
-            .map_err(blocking_err)?
-            .map_err(|e| AppError::Credentials(e.to_string()))?;
-        self.set_token_source(host, TokenSource::Keychain).await?;
-        self.forge.remember(host, Some(Secret::new(token)));
-        tracing::info!(host, "forge token saved to the keychain");
-        Ok(())
-    }
-
-    /// Uses `gh auth token --hostname <host>` for `host` (checked now, read on demand).
-    pub async fn use_gh_cli(&self, host: &str) -> AppResult<()> {
-        let (gh, h) = (self.forge.gh.clone(), host.to_owned());
-        let token = tokio::task::spawn_blocking(move || gh(&h))
-            .await
-            .map_err(blocking_err)?;
-        let Some(token) = token else {
-            return Err(AppError::Invalid(format!(
-                "The GitHub CLI has no login for {host}. Run `gh auth login --hostname {host}` in a terminal, or paste a token instead."
-            )));
-        };
-        self.set_token_source(host, TokenSource::GhCli).await?;
-        self.forge.remember(host, Some(token));
-        Ok(())
-    }
-
-    /// Removes the stored token for `host` and stops using the `gh` CLI for it.
-    pub async fn clear_forge_token(&self, host: &str) -> AppResult<()> {
-        let (state, account) = (self.forge.clone(), host.to_owned());
-        tokio::task::spawn_blocking(move || state.tokens.delete(&account))
-            .await
-            .map_err(blocking_err)?
-            .map_err(|e| AppError::Credentials(e.to_string()))?;
-        self.set_token_source(host, TokenSource::Keychain).await?;
-        self.forge.remember(host, None);
-        Ok(())
-    }
-
-    /// Saves per-repository forge overrides (remote, forge type, API URL).
+    /// Saves per-repository forge overrides (remote, forge type, API URL,
+    /// `gh` account; the own-token flag is kept as it is).
     pub async fn set_repo_forge(
         &self,
         mut entry: RepoEntry,
@@ -263,6 +84,8 @@ impl AppServices {
             remote: forge.remote.trim().to_owned(),
             kind: forge.kind,
             api_url: forge.api_url.trim().trim_end_matches('/').to_owned(),
+            account: forge.account.trim().to_owned(),
+            own_token: entry.forge.own_token,
         };
         if !entry.forge.api_url.is_empty()
             && !entry.forge.api_url.starts_with("https://")
@@ -276,40 +99,9 @@ impl AppServices {
         Ok(entry)
     }
 
-    async fn forge_client(&self, entry: &RepoEntry) -> AppResult<Box<dyn Forge>> {
-        let repo = self.forge_repo(entry).await?;
-        let Some(token) = self.forge_token(&repo).await? else {
-            return Err(ForgeError::NoToken {
-                host: repo.host.clone(),
-                hint: ferrumgit_forge::scope_hint(repo.kind).to_owned(),
-            }
-            .into());
-        };
-        let api = Api::new(
-            self.forge.transport()?,
-            repo.kind,
-            &repo.host,
-            &repo.api_url,
-            token,
-            self.forge.limits(&repo.api_url),
-        );
-        Ok(client(repo, api))
-    }
-
-    /// A rejected token is forgotten so a new one is read next time.
-    fn checked<T>(&self, forge: &dyn Forge, result: Result<T, ForgeError>) -> AppResult<T> {
-        if let Err(ForgeError::Unauthorized { .. }) = &result {
-            self.forge.remember(&forge.repo().host, None);
-        }
-        Ok(result?)
-    }
-
     pub async fn pull_requests(&self, entry: &RepoEntry, filter: PrFilter) -> AppResult<PrList> {
-        {
-            let f = self.forge_client(entry).await?;
-            let r = f.list(filter).await;
-            self.checked(f.as_ref(), r)
-        }
+        self.forge_call(entry, |f| async move { f.list(filter).await })
+            .await
     }
 
     /// One page of pull requests in a state, with the viewer's filter.
@@ -318,9 +110,8 @@ impl AppServices {
         entry: &RepoEntry,
         query: &PrQuery,
     ) -> AppResult<PrList> {
-        let f = self.forge_client(entry).await?;
-        let r = f.list_page(query).await;
-        self.checked(f.as_ref(), r)
+        self.forge_call(entry, |f| async move { f.list_page(query).await })
+            .await
     }
 
     /// The pending review of pull request `number` (empty when there is none).
@@ -359,11 +150,9 @@ impl AppServices {
             comments: review.accepted().map(NewLineComment::from).collect(),
         };
         let posted = new.comments.len();
-        {
-            let f = self.forge_client(entry).await?;
-            let r = f.submit_review(pr, &new).await;
-            self.checked(f.as_ref(), r)?;
-        }
+        let new = &new;
+        self.forge_call(entry, |f| async move { f.submit_review(pr, new).await })
+            .await?;
         self.store
             .delete_pending_review(entry.id, pr.pr.number)
             .await?;
@@ -371,11 +160,8 @@ impl AppServices {
     }
 
     pub async fn pull_request(&self, entry: &RepoEntry, number: u64) -> AppResult<PrDetail> {
-        {
-            let f = self.forge_client(entry).await?;
-            let r = f.detail(number).await;
-            self.checked(f.as_ref(), r)
-        }
+        self.forge_call(entry, |f| async move { f.detail(number).await })
+            .await
     }
 
     pub async fn comment_pull_request(
@@ -384,11 +170,8 @@ impl AppServices {
         number: u64,
         body: &str,
     ) -> AppResult<()> {
-        {
-            let f = self.forge_client(entry).await?;
-            let r = f.comment(number, body).await;
-            self.checked(f.as_ref(), r)
-        }
+        self.forge_call(entry, |f| async move { f.comment(number, body).await })
+            .await
     }
 
     pub async fn review_pull_request(
@@ -398,11 +181,11 @@ impl AppServices {
         event: ReviewEvent,
         body: &str,
     ) -> AppResult<()> {
-        {
-            let f = self.forge_client(entry).await?;
-            let r = f.review(number, event, body).await;
-            self.checked(f.as_ref(), r)
-        }
+        self.forge_call(
+            entry,
+            |f| async move { f.review(number, event, body).await },
+        )
+        .await
     }
 
     /// Starts a review thread on a diff line of `pr`.
@@ -412,9 +195,8 @@ impl AppServices {
         pr: &PrDetail,
         comment: &NewLineComment,
     ) -> AppResult<()> {
-        let f = self.forge_client(entry).await?;
-        let r = f.line_comment(pr, comment).await;
-        self.checked(f.as_ref(), r)
+        self.forge_call(entry, |f| async move { f.line_comment(pr, comment).await })
+            .await
     }
 
     /// Replies in a review thread.
@@ -425,9 +207,11 @@ impl AppServices {
         thread: &str,
         body: &str,
     ) -> AppResult<()> {
-        let f = self.forge_client(entry).await?;
-        let r = f.reply(number, thread, body).await;
-        self.checked(f.as_ref(), r)
+        self.forge_call(
+            entry,
+            |f| async move { f.reply(number, thread, body).await },
+        )
+        .await
     }
 
     /// Merges on the forge if the head is still `head_sha`.
@@ -438,11 +222,11 @@ impl AppServices {
         method: MergeMethod,
         head_sha: &str,
     ) -> AppResult<()> {
-        {
-            let f = self.forge_client(entry).await?;
-            let r = f.merge(number, method, head_sha).await;
-            self.checked(f.as_ref(), r)
-        }
+        self.forge_call(
+            entry,
+            |f| async move { f.merge(number, method, head_sha).await },
+        )
+        .await
     }
 
     /// Fetches the PR head and base into `refs/ferrumgit/pr/<n>/…` and diffs
@@ -596,7 +380,7 @@ impl AppServices {
             ));
         }
         // A token is needed anyway; fail before pushing if there is none.
-        self.forge_client(entry).await?;
+        self.require_token(entry).await?;
         if status.branch.upstream.is_none() || status.branch.ahead > 0 {
             let remote = status.branch.upstream.is_none().then(|| fr.remote.clone());
             self.run_op(
@@ -610,10 +394,8 @@ impl AppServices {
             )
             .await?;
         }
-        {
-            let f = self.forge_client(entry).await?;
-            let r = f.create(&new).await;
-            self.checked(f.as_ref(), r)
-        }
+        let new = &new;
+        self.forge_call(entry, |f| async move { f.create(new).await })
+            .await
     }
 }

@@ -4,7 +4,8 @@
 
 use chrono::Utc;
 use ferrumgit_domain::{
-    AppSettings, ForgeHost, PendingReview, Profile, ProfileId, RepoEntry, RepoId, WorkspaceState,
+    AppSettings, ForgeHost, GhRepoAccount, PendingReview, Profile, ProfileId, RepoEntry, RepoId,
+    WorkspaceState,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -28,6 +29,8 @@ const SETTINGS_KEY: &str = "app";
 const WORKSPACE_KEY: &str = "workspace";
 /// Per-host forge token source (never the token itself).
 const FORGE_HOSTS_KEY: &str = "forge_hosts";
+/// GitHub CLI account remembered per repository (a login, never a token).
+const GH_ACCOUNTS_KEY: &str = "gh_repo_accounts";
 
 /// Handle to the app-state database. Cheap to clone.
 #[derive(Debug, Clone)]
@@ -157,6 +160,14 @@ impl Store {
 
     pub async fn save_forge_hosts(&self, hosts: &[ForgeHost]) -> StoreResult<()> {
         self.save_key(FORGE_HOSTS_KEY, &hosts).await
+    }
+
+    pub async fn load_gh_accounts(&self) -> StoreResult<Vec<GhRepoAccount>> {
+        self.load_key(GH_ACCOUNTS_KEY).await
+    }
+
+    pub async fn save_gh_accounts(&self, accounts: &[GhRepoAccount]) -> StoreResult<()> {
+        self.save_key(GH_ACCOUNTS_KEY, &accounts).await
     }
 
     /// The pending review of pull request `number` in `repo` (empty if none).
@@ -376,6 +387,14 @@ mod tests {
         }];
         s.save_forge_hosts(&hosts).await.expect("save hosts");
         assert_eq!(s.load_forge_hosts().await.expect("hosts"), hosts);
+        assert!(s.load_gh_accounts().await.expect("accounts").is_empty());
+        let accounts = vec![ferrumgit_domain::GhRepoAccount {
+            host: "github.com".into(),
+            repo: "o/r".into(),
+            login: "work".into(),
+        }];
+        s.save_gh_accounts(&accounts).await.expect("save accounts");
+        assert_eq!(s.load_gh_accounts().await.expect("accounts"), accounts);
 
         let ws = WorkspaceState {
             open: vec![RepoId::new()],

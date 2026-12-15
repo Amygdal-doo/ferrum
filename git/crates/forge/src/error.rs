@@ -16,6 +16,16 @@ pub enum ForgeError {
     Forbidden(String),
     #[error("Not found (404). The project may not exist, or the token cannot see it.{0}")]
     NotFound(String),
+    #[error(
+        "None of your GitHub logins can see {repo} on {host} (tried {tried}). Run `gh auth login --hostname {host}` with the account that owns it, or paste a token for this repository in Repository settings → Token & forge."
+    )]
+    NoAccess {
+        host: String,
+        /// `owner/repo`.
+        repo: String,
+        /// Who was tried, ready to print: "`work`, `home`".
+        tried: String,
+    },
     #[error("{0}")]
     Rejected(String),
     #[error("API rate limit reached; try again {}.", reset_text(*.reset_at))]
@@ -38,6 +48,18 @@ pub enum ForgeError {
 }
 
 pub type ForgeResult<T> = Result<T, ForgeError>;
+
+impl ForgeError {
+    /// The token may just not see the project (401 / 403 / 404), so another
+    /// account could do better. Rate limits are not this.
+    #[must_use]
+    pub const fn is_access(&self) -> bool {
+        matches!(
+            self,
+            Self::Unauthorized { .. } | Self::Forbidden(_) | Self::NotFound(_)
+        )
+    }
+}
 
 fn reset_text(reset_at: Option<i64>) -> String {
     let Some(at) = reset_at else {

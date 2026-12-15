@@ -174,6 +174,13 @@ impl GitView {
             Dialog::ForgeSettings(id) => {
                 let form = pulls::ForgeSettingsForm::new(self, id, window, cx);
                 focus = Some(form.token.clone());
+                let github = self.state.view(id).prs.info.ready().and_then(|i| {
+                    (i.repo.kind == ferrumgit_domain::ForgeKind::GitHub)
+                        .then(|| i.repo.host.clone())
+                });
+                if let Some(host) = github {
+                    self.load_gh_accounts(host, cx);
+                }
                 DialogState::ForgeSettings(form)
             }
             Dialog::CreatePr => {

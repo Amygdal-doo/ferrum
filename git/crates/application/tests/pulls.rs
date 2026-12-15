@@ -12,10 +12,10 @@ use ferrumgit_application::forge::{
     ForgeResult, HttpRequest, HttpResponse, NewPullRequest, PrDetail, PrFilter, ReviewEvent,
     Transport,
 };
-use ferrumgit_application::{AppServices, CancellationToken, ReviewProgress};
+use ferrumgit_application::{AppServices, CancellationToken, GhOutput, ReviewProgress};
 use ferrumgit_credentials::{CredentialStore, SessionStore};
 use ferrumgit_domain::{DraftComment, PendingReview, Severity};
-use ferrumgit_domain::{RepoEntry, Secret, TokenSource};
+use ferrumgit_domain::{RepoEntry, TokenSource};
 use ferrumgit_git::Git;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -203,7 +203,15 @@ fn services(env: &Env) -> (AppServices, Arc<FakeGitHub>, Arc<SessionStore>, GhTo
     .with_token_store(tokens.clone())
     .with_forge_transport(
         fake.clone(),
-        Arc::new(move |_host: &str| gh_lookup.lock().expect("lock").clone().map(Secret::new)),
+        // A fake `gh`: `auth token` prints the token while one is set.
+        Arc::new(move |args: &[String]| {
+            let token = gh_lookup.lock().expect("lock").clone();
+            Some(GhOutput {
+                success: token.is_some() && args[1] == "token",
+                stdout: token.unwrap_or_default(),
+                stderr: String::new(),
+            })
+        }),
     );
     (svc, fake, tokens, gh)
 }

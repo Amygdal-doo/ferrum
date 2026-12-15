@@ -30,6 +30,16 @@ pub fn render(app: &GitView, id: RepoId, _: &mut Window, cx: &mut Context<GitVie
         .unwrap_or_default();
     let ssh_remote = remotes.iter().any(ferrumgit_domain::Remote::is_ssh);
     let path = entry.path.clone();
+    let forge_override = if entry.forge.own_token {
+        Some("This repository uses its own token.".to_owned())
+    } else if entry.forge.account.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "This repository uses the GitHub CLI account `{}`.",
+            entry.forge.account
+        ))
+    };
     let settings = app.state.settings;
     let (pull_mode, prune, show_ws) = (
         settings.pull_mode,
@@ -212,8 +222,11 @@ pub fn render(app: &GitView, id: RepoId, _: &mut Window, cx: &mut Context<GitVie
                     ),
                 ))
                 .child(hint(
-                    "GitHub and GitLab (including self-hosted) are detected from the remote. Tokens are kept in the OS keychain.",
-                )),
+                    "GitHub and GitLab (including self-hosted) are detected from the remote. Tokens are kept in the OS keychain. Set a GitHub CLI account or a token for this repository only under Token & forge.",
+                ))
+                .when_some(forge_override, |d, text| {
+                    d.child(Label::new(text).size(LabelSize::Small).color(Color::Accent))
+                }),
         )
         .child(
             v_flex()
