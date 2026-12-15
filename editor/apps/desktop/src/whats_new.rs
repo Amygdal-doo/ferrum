@@ -6,6 +6,15 @@ use ferrum_ui::whats_new::{Highlight, Release};
 
 pub const RELEASES: &[Release] = &[
     Release {
+        version: "0.24.1",
+        date: "Dec 15",
+        highlights: &[Highlight::new(
+            "Remote server included",
+            "FerrumIDE now ships the small server it installs on the other machine, for Linux (x86_64 and ARM, static, so any distribution or container works, Alpine included) and macOS (Intel and Apple Silicon). Nothing to build or download: the first connection uploads the right one.",
+        )],
+        fixed: &[],
+    },
+    Release {
         version: "0.24.0",
         date: "Dec 14",
         highlights: &[
@@ -24,10 +33,6 @@ pub const RELEASES: &[Release] = &[
             Highlight::new(
                 "Remote: SSH and Dev Containers",
                 "File › Open Remote Folder (SSH)… opens a folder on any host of your ~/.ssh/config (or user@host), and Reopen in Container opens the folder's dev container. Files, the tree, search, git, language servers, terminals and tasks all run on that machine; ports forward to it. The status bar shows the connection: when it drops, files turn read-only and it reconnects by itself.",
-            ),
-            Highlight::new(
-                "Remote server included",
-                "FerrumIDE now ships the small server it installs on the other machine, for Linux (x86_64 and ARM, static, so any distribution or container works, Alpine included) and macOS (Intel and Apple Silicon). Nothing to build or download: the first connection uploads the right one.",
             ),
             Highlight::new(
                 "Run notebook cells",
