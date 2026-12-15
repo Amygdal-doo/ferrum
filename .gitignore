@@ -1,6 +1,7 @@
 /target
 /web/target
 /dist
+/dist-remote
 .env.local
 .env*.local
 node_modules/

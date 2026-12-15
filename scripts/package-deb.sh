@@ -3,7 +3,9 @@
 #   scripts/package-deb.sh <app-id> <version> <binary-dir> <out-dir> [arch]
 #
 # Layout: binaries in /opt/ferrum/<app-id>/, symlinks in /usr/bin, a .desktop
-# entry and hicolor icons from brand/png. Prints the .deb path.
+# entry and hicolor icons from brand/png. Prints the .deb path. FerrumIDE also
+# gets the ferrum-remote-server builds from $REMOTE_SERVER_DIR
+# (scripts/build-remote-server.sh) in /opt/ferrum/editor, not on PATH.
 #
 # Uses dpkg-deb (and dpkg-shlibdeps for library Depends) when available, as on
 # Ubuntu CI; elsewhere it assembles the ar archive itself so the layout can be
@@ -52,6 +54,7 @@ for binary in $APP_BINARIES; do
   install -m 755 "$binary_dir/$binary" "$pkg$install_dir/$binary"
   ln -s "$install_dir/$binary" "$pkg/usr/bin/$binary"
 done
+ferrum_remote_servers "$app" "$pkg$install_dir"
 
 # Ferrum Toolbox's command name, kept for one release after the rename.
 [ "$app" = "launcher" ] && ln -s "$install_dir/$main_binary" "$pkg/usr/bin/ferrum-toolbox"

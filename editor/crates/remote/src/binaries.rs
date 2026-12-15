@@ -12,9 +12,11 @@
 //!
 //! The Linux builds are static (musl), so they run on any distribution and
 //! in any container. The directory is `$FERRUM_REMOTE_SERVER_DIR` when set,
-//! else the one holding the app's executable. A plain
-//! `ferrum-remote-server` there also serves this machine's own platform
-//! (a development build next to the app).
+//! else the one holding the app's executable, except in a macOS app bundle:
+//! there it is `Contents/Resources/remote-server`, since `codesign` can only
+//! seal the Linux (ELF) builds as resources. A plain `ferrum-remote-server`
+//! in the directory also serves this machine's own platform (a development
+//! build next to the app).
 
 use std::ffi::OsString;
 use std::fmt;
@@ -26,6 +28,9 @@ pub const SERVER_DIR_ENV: &str = "FERRUM_REMOTE_SERVER_DIR";
 
 /// The server binary's name, on the remote side too.
 pub const SERVER_NAME: &str = "ferrum-remote-server";
+
+/// Where a macOS app bundle keeps the builds, relative to `Contents`.
+pub const BUNDLE_DIR: &str = "Resources/remote-server";
 
 /// A platform the server is built for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -114,12 +119,25 @@ impl ServerBinaries {
         )
     }
 
-    /// `env` (the override) when non-empty, else `exe`'s directory.
+    /// `env` (the override) when non-empty, else `exe`'s directory, or
+    /// [`BUNDLE_DIR`] for an executable in a `.app`'s `Contents/MacOS`.
     pub fn resolve(env: Option<OsString>, exe: Option<PathBuf>) -> Option<Self> {
         if let Some(dir) = env.filter(|d| !d.is_empty()) {
             return Some(Self::new(dir));
         }
-        Some(Self::new(exe?.parent()?))
+        let dir = exe?.parent()?.to_path_buf();
+        let contents = dir.parent().filter(|contents| {
+            dir.file_name() == Some("MacOS".as_ref())
+                && contents.file_name() == Some("Contents".as_ref())
+                && contents
+                    .parent()
+                    .and_then(Path::extension)
+                    .is_some_and(|ext| ext == "app")
+        });
+        Some(match contents {
+            Some(contents) => Self::new(contents.join(BUNDLE_DIR)),
+            None => Self::new(dir),
+        })
     }
 
     /// The build for `platform`, if present.

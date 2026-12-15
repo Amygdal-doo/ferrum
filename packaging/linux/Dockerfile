@@ -14,3 +14,9 @@ ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/ca
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal \
       --default-toolchain "$RUST_TOOLCHAIN" \
     && chmod -R a+w "$RUSTUP_HOME" "$CARGO_HOME"
+
+# ferrum-remote-server's static builds (scripts/build-remote-server.sh): the
+# musl target of the image's own architecture. The server is pure Rust, so gcc
+# links it against Rust's bundled musl CRT; no musl-gcc needed.
+RUN rustup target add "$(uname -m)-unknown-linux-musl" \
+    && chmod -R a+w "$RUSTUP_HOME"

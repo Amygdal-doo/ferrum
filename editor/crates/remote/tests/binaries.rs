@@ -49,16 +49,37 @@ fn the_env_override_wins_over_the_app_directory() {
     assert_eq!(
         ServerBinaries::resolve(Some(OsString::new()), exe.clone()),
         Some(ServerBinaries::new(
-            "/Applications/Ferrum.app/Contents/MacOS"
+            "/Applications/Ferrum.app/Contents/Resources/remote-server"
         ))
     );
     assert_eq!(
         ServerBinaries::resolve(None, exe),
         Some(ServerBinaries::new(
-            "/Applications/Ferrum.app/Contents/MacOS"
+            "/Applications/Ferrum.app/Contents/Resources/remote-server"
         ))
     );
     assert_eq!(ServerBinaries::resolve(None, None), None);
+}
+
+#[test]
+fn outside_an_app_bundle_the_builds_sit_next_to_the_executable() {
+    let cases = [
+        ("/opt/ferrum/editor/ferrumeditor", "/opt/ferrum/editor"),
+        (
+            "/home/me/.ferrum/apps/editor/1.2.0/ferrumeditor",
+            "/home/me/.ferrum/apps/editor/1.2.0",
+        ),
+        // `Contents/MacOS` outside a `.app` is just a directory.
+        ("/tmp/Contents/MacOS/ferrumeditor", "/tmp/Contents/MacOS"),
+        ("/repo/target/release/ferrumeditor", "/repo/target/release"),
+    ];
+    for (exe, dir) in cases {
+        assert_eq!(
+            ServerBinaries::resolve(None, Some(PathBuf::from(exe))),
+            Some(ServerBinaries::new(dir)),
+            "{exe}"
+        );
+    }
 }
 
 #[test]

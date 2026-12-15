@@ -52,3 +52,38 @@ ferrum_app() {
   esac
   APP_FILE_NAME="${APP_NAME// /}"
 }
+
+# FerrumIDE's ferrum-remote-server builds, made once per release with
+# scripts/build-remote-server.sh <dir>. They ship where
+# editor/crates/remote/src/binaries.rs looks for them: next to `ferrumeditor`
+# (the archives' root, /opt/ferrum/editor), and in the .app's
+# Contents/Resources/remote-server.
+FERRUM_REMOTE_SERVERS="ferrum-remote-server-x86_64-unknown-linux-musl
+ferrum-remote-server-aarch64-unknown-linux-musl
+ferrum-remote-server-x86_64-apple-darwin
+ferrum-remote-server-aarch64-apple-darwin"
+
+# ferrum_remote_servers <app-id> [dest-dir]: copies the server builds from
+# $REMOTE_SERVER_DIR into dest-dir (only checks them without one). Does
+# nothing for apps other than FerrumIDE. Without REMOTE_SERVER_DIR it warns
+# and skips (a development package), or fails when REMOTE_SERVER_REQUIRED=1
+# (releases). Fails when a build is missing.
+ferrum_remote_servers() {
+  [ "$1" = editor ] || return 0
+  if [ -z "${REMOTE_SERVER_DIR:-}" ]; then
+    if [ "${REMOTE_SERVER_REQUIRED:-0}" = 1 ]; then
+      echo "error: FerrumIDE releases ship ferrum-remote-server: run scripts/build-remote-server.sh <dir> and set REMOTE_SERVER_DIR=<dir>" >&2
+      return 1
+    fi
+    echo "warning: REMOTE_SERVER_DIR is not set; FerrumIDE is packaged without ferrum-remote-server (no Remote SSH / Dev Containers)" >&2
+    return 0
+  fi
+  local server
+  for server in $FERRUM_REMOTE_SERVERS; do
+    if [ ! -f "$REMOTE_SERVER_DIR/$server" ]; then
+      echo "error: $REMOTE_SERVER_DIR/$server not found (scripts/build-remote-server.sh)" >&2
+      return 1
+    fi
+    [ -z "${2:-}" ] || install -m 755 "$REMOTE_SERVER_DIR/$server" "$2/$server"
+  done
+}

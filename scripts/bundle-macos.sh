@@ -10,6 +10,14 @@
 # set, otherwise ad-hoc. Notarize afterwards with scripts/notarize-macos.sh.
 # Prints the bundle path on success.
 #
+# FerrumIDE (editor) also gets the ferrum-remote-server builds from
+# $REMOTE_SERVER_DIR (scripts/build-remote-server.sh) in
+# Contents/Resources/remote-server (editor/crates/remote/src/binaries.rs). Not
+# Contents/MacOS: codesign would sign the Linux (ELF) builds there through
+# extended attributes, which the release tarballs drop, breaking the seal. As
+# resources they are hashed into the app's seal; the macOS builds are also
+# signed themselves (hardened runtime, no entitlements) for notarization.
+#
 # The files and links the app opens (CFBundleDocumentTypes, imported and
 # exported type declarations, CFBundleURLTypes) come from
 # packaging/macos/associations/<app-id>.plist, generated from the table in
@@ -138,6 +146,20 @@ for binary in $binaries; do
   chmod 755 "$bundle/Contents/MacOS/$binary"
 done
 
+# shellcheck source=lib/apps.sh
+. "$root/scripts/lib/apps.sh"
+server_dir="$bundle/Contents/Resources/remote-server"
+mkdir -p "$server_dir"
+ferrum_remote_servers "$app" "$server_dir"
+rmdir "$server_dir" 2>/dev/null || true
+# The Mach-O server builds in the bundle, signed before the app.
+servers=""
+for server in $FERRUM_REMOTE_SERVERS; do
+  if [[ "$server" == *-apple-darwin ]] && [ -f "$server_dir/$server" ]; then
+    servers="$servers $server"
+  fi
+done
+
 icon_entry=""
 if [ -f "$icon" ]; then
   cp "$icon" "$bundle/Contents/Resources/$app.icns"
@@ -160,6 +182,11 @@ if [ -n "${FERRUM_SIGN_IDENTITY:-}" ]; then
   # (unlike arm64) come out of the linker without even an ad-hoc signature.
   entitlements="$root/packaging/macos/ferrum.entitlements"
   main=${binaries%% *}
+  # The remote servers run elsewhere and need none of the app's exceptions.
+  for server in $servers; do
+    codesign --force --options runtime --timestamp --sign "$FERRUM_SIGN_IDENTITY" \
+      --identifier "dev.ferrum.$app.$server" "$server_dir/$server"
+  done
   for binary in ${binaries#"$main"} $main; do
     codesign --force --options runtime --timestamp --entitlements "$entitlements" \
       --sign "$FERRUM_SIGN_IDENTITY" --identifier "dev.ferrum.$app.$binary" \
@@ -169,6 +196,10 @@ if [ -n "${FERRUM_SIGN_IDENTITY:-}" ]; then
     --sign "$FERRUM_SIGN_IDENTITY" --identifier "dev.ferrum.$app" "$bundle"
   codesign --verify --strict "$bundle"
 elif command -v codesign >/dev/null; then
+  # --deep doesn't reach code in Resources.
+  for server in $servers; do
+    codesign --force --sign - --identifier "dev.ferrum.$app.$server" "$server_dir/$server"
+  done
   codesign --force --deep --sign - --identifier "dev.ferrum.$app" "$bundle" 2>/dev/null
 fi
 
