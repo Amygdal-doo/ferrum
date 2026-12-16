@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tags a Ferrum app release: scripts/release.sh <app-id> <version> [-m "notes"]
-# Creates the annotated tag `<app-id>-v<version>` locally. Pushing it runs
-# .github/workflows/release.yml, which builds and publishes the release that
-# FerrumLauncher picks up. This script never pushes.
+# Creates the annotated tag `<app-id>-v<version>` locally. The release itself is
+# built and published from this Mac with scripts/release-local.sh (GitHub
+# Actions are off since AMY-260). This script never pushes.
 set -euo pipefail
 
 usage() {

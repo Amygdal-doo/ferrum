@@ -227,9 +227,18 @@ Each app is versioned on its own, through GitHub Releases tagged
 `<app-id>-v<semver>` (for example `api-v0.2.0`):
 
 ```bash
-scripts/release.sh api 0.2.0 -m "Release notes"
-git push origin api-v0.2.0     # runs .github/workflows/release.yml
+scripts/release.sh api 0.2.0 -m "Release notes"   # tag only, never pushes
+git push origin api-v0.2.0
+scripts/build-linux.sh arm64 out api:0.2.0        # Linux files (Docker through Colima)
+scripts/build-linux.sh amd64 out api:0.2.0
+scripts/release-local.sh out api:0.2.0             # Mac builds, then the GitHub release + upload
 ```
+
+GitHub Actions are switched off (AMY-260): releases are built and published from
+the Mac. The old `.github/workflows/release.yml` is in git history; Windows builds
+(`scripts/package-windows.ps1`) need a Windows machine and are not part of the
+local flow. Before a pull request, run `scripts/ci-local.sh` (the checks from
+CONTRIBUTING.md) and paste its last lines into the task: "local `ci-local` green".
 
 FerrumLauncher reads these releases to install and update the apps; a new
 app shows up in it once it has an entry in `catalog.json`. For

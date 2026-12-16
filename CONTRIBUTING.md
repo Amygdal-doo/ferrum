@@ -36,7 +36,8 @@ even in dev because GPUI is too slow unoptimized.
 
 ## Before you open a pull request
 
-Run these from the repository root; CI and reviewers expect them to pass:
+Run these from the repository root (or all at once: `scripts/ci-local.sh`;
+there is no GitHub CI, AMY-260); reviewers expect them to pass:
 
 ```bash
 cargo fmt --all --check
