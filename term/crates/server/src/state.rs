@@ -39,6 +39,8 @@ pub struct State {
     /// Notes shared by each session's agents (`Context`), oldest first;
     /// they go with the session.
     pub context: HashMap<SessionId, Vec<String>>,
+    /// Closed panes, tabs and sessions that `Reopen` can bring back, oldest first.
+    pub closed: Vec<crate::closed::Closed>,
 }
 
 /// A resolved target.

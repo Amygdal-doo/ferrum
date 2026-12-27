@@ -379,7 +379,7 @@ async fn prefix_command(
             .await
         }
         KeyCode::Char('x') => match target {
-            Some(t) => c.request(Request::Close { target: t }).await,
+            Some(t) => c.request(Request::Close { target: t, keep: false }).await,
             None => return Ok(None),
         },
         KeyCode::Char('o') | KeyCode::Right | KeyCode::Down | KeyCode::Left | KeyCode::Up => {

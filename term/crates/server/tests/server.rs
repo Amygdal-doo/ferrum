@@ -176,6 +176,7 @@ async fn sessions_input_capture_split_and_close() {
     // Closing one block collapses the layout; closing the session removes it.
     c.request(Request::Close {
         target: right.to_string(),
+        keep: false,
     })
     .await
     .unwrap();
@@ -185,6 +186,7 @@ async fn sessions_input_capture_split_and_close() {
     assert_eq!(sessions[0].windows[0].blocks.len(), 1);
     c.request(Request::Close {
         target: "work".into(),
+        keep: false,
     })
     .await
     .unwrap();
@@ -759,4 +761,105 @@ async fn capture_can_join_wrapped_lines() {
         panic!()
     };
     assert!(text.lines().any(|l| l == "x".repeat(150)), "{text:?}");
+}
+
+async fn list(c: &Client) -> Vec<ferrumterm_protocol::SessionInfo> {
+    let Response::Sessions { sessions } = c.request(Request::List).await.unwrap() else {
+        panic!()
+    };
+    sessions
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn closed_tabs_panes_and_sessions_reopen_as_they_were() {
+    let h = start(false).await;
+    let c = &h.client;
+    assert!(
+        c.request(Request::Reopen).await.is_err(),
+        "nothing closed yet"
+    );
+    let Response::Created { block: first, .. } = c
+        .request(Request::NewSession {
+            name: Some("work".into()),
+            spawn: sh("cat"),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    let Response::Created {
+        window: tab,
+        block: second,
+        ..
+    } = c
+        .request(Request::NewWindow {
+            session: Some("work".into()),
+            name: Some("logs".into()),
+            spawn: sh("echo still-here; cat"),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    eventually(c, &second.to_string(), "still-here").await;
+
+    // A tab: gone from the list, back with its output and name.
+    c.request(Request::Close {
+        target: tab.to_string(),
+        keep: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(list(c).await[0].windows.len(), 1);
+    let Response::Created { window, block, .. } = c.request(Request::Reopen).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!((window, block), (tab, second));
+    let sessions = list(c).await;
+    assert_eq!(sessions[0].active_window, tab);
+    assert_eq!(sessions[0].windows[1].name, "logs");
+    eventually(c, &second.to_string(), "still-here").await;
+
+    // A pane of a split: back in its half of the same split.
+    let Response::Created { block: right, .. } = c
+        .request(Request::Split {
+            target: Some(first.to_string()),
+            dir: Direction::Right,
+            ratio: None,
+            spawn: sh("cat"),
+            focus: true,
+        })
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    let split = list(c).await[0].windows[0].layout.clone();
+    c.request(Request::Close {
+        target: right.to_string(),
+        keep: true,
+    })
+    .await
+    .unwrap();
+    assert_eq!(list(c).await[0].windows[0].blocks.len(), 1);
+    c.request(Request::Reopen).await.unwrap();
+    let sessions = list(c).await;
+    assert_eq!(sessions[0].windows[0].layout, split);
+    assert_eq!(sessions[0].windows[0].focused, right);
+
+    // The whole session, then nothing more to reopen.
+    c.request(Request::Close {
+        target: "work".into(),
+        keep: true,
+    })
+    .await
+    .unwrap();
+    assert!(list(c).await.is_empty());
+    c.request(Request::Reopen).await.unwrap();
+    let sessions = list(c).await;
+    assert_eq!(sessions[0].name, "work");
+    assert_eq!(sessions[0].windows.len(), 2);
+    assert!(c.request(Request::Reopen).await.is_err());
 }

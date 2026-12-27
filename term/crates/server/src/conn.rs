@@ -180,7 +180,8 @@ where
             }
             Request::Resize { target, cols, rows } => ops::resize(&server, &target, cols, rows),
             Request::Focus { target } => ops::focus(&server, &target),
-            Request::Close { target } => ops::close(&server, &target),
+            Request::Close { target, keep } => ops::close(&server, &target, keep),
+            Request::Reopen => ops::reopen(&server),
             Request::Rename { target, name } => ops::rename(&server, &target, &name),
             Request::SetStatus { target, status } => {
                 let block = lock(&server.state).resolve_block(target.as_deref());

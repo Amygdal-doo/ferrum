@@ -33,7 +33,8 @@ use std::cmp::Ordering;
 ///   `CommandOutput`).
 /// - 4: `Context` (notes shared by a session's agents); `Capture::unwrapped`;
 ///   `CommandMark::input` (click to move the cursor at the prompt).
-pub const SERVER_REVISION: u32 = 4;
+/// - 5: `Close::keep` and `Reopen` (⌘⇧W brings back a closed tab).
+pub const SERVER_REVISION: u32 = 5;
 
 /// The release version of this build: `FERRUM_VERSION` at compile time
 /// (set by the release scripts), else the crate version.

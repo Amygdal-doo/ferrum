@@ -5,6 +5,7 @@
 //! and Rex, closing a window only disconnects a client.
 
 mod block;
+mod closed;
 mod conn;
 mod detect;
 mod forward;
@@ -318,6 +319,7 @@ impl Server {
         }
         let keep = {
             let state = lock(&self.state);
+            closed::exited(&state, id, code);
             state.blocks.get(&id).map(|b| {
                 *lock(&b.exited) = Some(code);
                 // Transient states end with the process; done/error stay.
@@ -445,8 +447,14 @@ pub async fn run_until(
     server.stopping.store(true, Ordering::Relaxed);
     tracing::info!("shutting down");
     server.emit(Event::Bye);
-    for b in lock(&server.state).blocks.values() {
-        b.kill();
+    {
+        let mut st = lock(&server.state);
+        for b in st.blocks.values() {
+            b.kill();
+        }
+        for c in st.closed.drain(..) {
+            c.kill();
+        }
     }
     lock(&server.forwards).stop_all();
     lock(&server.awake).update(false);

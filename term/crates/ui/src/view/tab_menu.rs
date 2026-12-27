@@ -123,6 +123,7 @@ impl TermView {
                         on(Box::new(move |view, _, _| {
                             view.app.send(Request::Close {
                                 target: target.clone(),
+                                keep: true,
                             });
                         })),
                     )

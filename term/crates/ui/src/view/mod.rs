@@ -362,6 +362,13 @@ impl TermView {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 self.app.notify_brief(message);
             }
+            UiEvent::Reopened(session) => {
+                if self.app.current != Some(session) {
+                    self.app.current = Some(session);
+                    self.app.subscribed.clear();
+                }
+                self.app.refresh();
+            }
         }
         self.after_change(cx);
     }

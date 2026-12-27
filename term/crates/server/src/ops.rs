@@ -299,7 +299,27 @@ pub fn remove_block(server: &Server, id: BlockId) {
     }
 }
 
-pub fn close(server: &Server, target: &str) -> Response {
+pub fn close(server: &Arc<Server>, target: &str, keep: bool) -> Response {
+    if keep {
+        let ended = {
+            let mut st = lock(&server.state);
+            let Some(t) = st.resolve(target) else {
+                return Response::Error {
+                    message: format!("no session, window or block matches “{target}”"),
+                };
+            };
+            match crate::closed::detach(&mut st, t) {
+                Some(closed) => crate::closed::keep(&mut st, closed),
+                None => Vec::new(),
+            }
+        };
+        for b in ended {
+            b.kill();
+        }
+        crate::closed::schedule_expiry(server);
+        server.emit(Event::Changed);
+        return Response::Ok;
+    }
     let blocks: Vec<BlockId> = {
         let st = lock(&server.state);
         match st.resolve(target) {
@@ -324,6 +344,26 @@ pub fn close(server: &Server, target: &str) -> Response {
         remove_block(server, b);
     }
     Response::Ok
+}
+
+/// Brings back the most recently closed pane, tab or session.
+pub fn reopen(server: &Server) -> Response {
+    let Some(((session, window, block), dead)) = crate::closed::reopen(&mut lock(&server.state))
+    else {
+        return Response::Error {
+            message: "nothing to reopen".into(),
+        };
+    };
+    // Programs that exited while closed go as on any exit.
+    for b in dead {
+        remove_block(server, b);
+    }
+    server.emit(Event::Changed);
+    Response::Created {
+        session,
+        window,
+        block,
+    }
 }
 
 pub fn rename(server: &Server, target: &str, name: &str) -> Response {

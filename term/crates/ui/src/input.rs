@@ -12,6 +12,8 @@ pub enum Shortcut {
     SplitRight,
     SplitDown,
     CloseBlock,
+    /// Brings back the last closed pane, tab or session (⌘⇧W).
+    ReopenClosed,
     NextBlock,
     PrevBlock,
     NextTab,
@@ -85,7 +87,8 @@ fn shortcut(key: &str, shift: bool) -> Option<Shortcut> {
         ("n", false) => Shortcut::NewSession,
         ("d", false) => Shortcut::SplitRight,
         ("d", true) => Shortcut::SplitDown,
-        ("w", _) => Shortcut::CloseBlock,
+        ("w", false) => Shortcut::CloseBlock,
+        ("w", true) => Shortcut::ReopenClosed,
         ("]", false) => Shortcut::NextBlock,
         ("[", false) => Shortcut::PrevBlock,
         ("]", true) | ("}", _) => Shortcut::NextTab,

@@ -241,10 +241,18 @@ pub enum Request {
     Focus {
         target: String,
     },
-    /// Close a block, window or session.
+    /// Close a block, window or session. With `keep` its programs run on
+    /// for a while, so [`Request::Reopen`] can bring it back (server
+    /// revision 5; older servers end them at once).
     Close {
         target: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep: bool,
     },
+    /// Put back the most recently closed (with `keep`) block, window or
+    /// session; answered with [`Response::Created`] naming what is shown.
+    /// Server revision 5.
+    Reopen,
     Rename {
         target: String,
         name: String,

@@ -300,6 +300,7 @@ impl TermView {
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.app.send(ferrumterm_protocol::Request::Close {
                             target: target.clone(),
+                            keep: true,
                         });
                         view.after_change(cx);
                     })),

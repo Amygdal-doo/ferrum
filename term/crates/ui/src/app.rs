@@ -52,6 +52,8 @@ pub enum UiEvent {
     ),
     /// Text for the clipboard, and what to say about it.
     Copied(String, String),
+    /// A closed pane, tab or session came back (⌘⇧W), in this session.
+    Reopened(SessionId),
 }
 
 pub type UiSender = futures::channel::mpsc::UnboundedSender<UiEvent>;
@@ -626,9 +628,13 @@ impl App {
             Shortcut::SplitDown => self.split(target, Direction::Down),
             Shortcut::CloseBlock => {
                 if let Some(t) = target {
-                    self.send(Request::Close { target: t });
+                    self.send(Request::Close {
+                        target: t,
+                        keep: true,
+                    });
                 }
             }
+            Shortcut::ReopenClosed => self.reopen(),
             Shortcut::NextBlock | Shortcut::PrevBlock => {
                 if let Some(t) = self.cycle_block(if s == Shortcut::NextBlock { 1 } else { -1 }) {
                     self.send(Request::Focus { target: t });
@@ -739,6 +745,24 @@ impl App {
             TabKind::Window(id) => self.send(Request::Focus { target: id }),
             TabKind::NewWindow => self.shortcut(Shortcut::NewTab, None),
         }
+    }
+
+    /// Brings back the last closed pane, tab or session and shows it.
+    pub fn reopen(&mut self) {
+        let Some(c) = self.client.clone() else { return };
+        let proxy = self.proxy.clone();
+        self.rt.spawn(async move {
+            let event = match c.request(Request::Reopen).await {
+                Ok(Response::Created { session, .. }) => UiEvent::Reopened(session),
+                Ok(Response::Error { message }) if message == "nothing to reopen" => {
+                    UiEvent::Message("Nothing to reopen".into())
+                }
+                Ok(Response::Error { message }) => UiEvent::Message(message),
+                Ok(_) => return,
+                Err(e) => UiEvent::Message(e.to_string()),
+            };
+            let _ = proxy.unbounded_send(event);
+        });
     }
 
     /// Splits `target` (else the focused pane), focusing the new pane.

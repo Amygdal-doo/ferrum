@@ -337,7 +337,7 @@ pub async fn run(cmd: Cmd, ctx: &Ctx) -> Result<ExitCode, String> {
                 return Err("name what to kill: fterm kill <session|window|block>…".into());
             }
             for t in targets {
-                req(Request::Close { target: t }).await.map_err(e)?;
+                req(Request::Close { target: t, keep: false }).await.map_err(e)?;
             }
         }
         Cmd::Rename { target, name } => {
