@@ -46,9 +46,10 @@ pub const DOWNLOAD_LABEL: &str = "Download Launcher";
 pub const REPO_SLUG: &str = "Amygdal-doo/ferrum-releases";
 /// Human-facing release list. Also the fallback for [`MACOS_DOWNLOAD_PATH`].
 pub const RELEASES_URL: &str = "https://github.com/Amygdal-doo/ferrum-releases/releases";
-/// Public GitHub API listing used to resolve the newest launcher installer.
+/// Public GitHub API listing used to resolve the newest installers (read
+/// page by page, see `releases::github_fetcher`).
 pub const RELEASES_API_URL: &str =
-    "https://api.github.com/repos/Amygdal-doo/ferrum-releases/releases?per_page=100";
+    "https://api.github.com/repos/Amygdal-doo/ferrum-releases/releases";
 
 /// Redirects (302) to the newest stable FerrumLauncher DMG (Apple Silicon).
 pub const MACOS_DOWNLOAD_PATH: &str = "/download/macos";

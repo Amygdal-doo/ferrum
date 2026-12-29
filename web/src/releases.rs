@@ -208,7 +208,24 @@ pub type FetchFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Sen
 /// Returns the body of the releases API response.
 pub type Fetcher = Arc<dyn Fn() -> FetchFuture + Send + Sync>;
 
-/// Fetches [`site::RELEASES_API_URL`] anonymously (public repo).
+/// Releases per page of [`site::RELEASES_API_URL`] (GitHub's maximum).
+const PER_PAGE: usize = 100;
+/// Most pages read; each is one call of the anonymous 60-an-hour limit.
+const MAX_PAGES: usize = 5;
+
+/// Appends one page of the releases API to `all`; `false` once it was the
+/// last page (fewer than [`PER_PAGE`] releases).
+fn add_page(all: &mut Vec<serde_json::Value>, page: &str) -> Result<bool, String> {
+    let releases: Vec<serde_json::Value> =
+        serde_json::from_str(page).map_err(|e| format!("releases page: {e}"))?;
+    let full = releases.len() >= PER_PAGE;
+    all.extend(releases);
+    Ok(full)
+}
+
+/// Fetches every page of [`site::RELEASES_API_URL`] anonymously (public
+/// repo, newest first) and returns them as one release list, so an app
+/// whose newest release is older than the newest 100 still resolves.
 pub fn github_fetcher() -> Fetcher {
     let client = reqwest::Client::builder()
         .user_agent(concat!("web-ferrum/", env!("CARGO_PKG_VERSION")))
@@ -218,15 +235,23 @@ pub fn github_fetcher() -> Fetcher {
     Arc::new(move || {
         let client = client.clone();
         Box::pin(async move {
-            let res = client
-                .get(site::RELEASES_API_URL)
-                .header("Accept", "application/vnd.github+json")
-                .header("X-GitHub-Api-Version", "2022-11-28")
-                .send()
-                .await
-                .and_then(reqwest::Response::error_for_status)
-                .map_err(|e| e.to_string())?;
-            res.text().await.map_err(|e| e.to_string())
+            let mut all = Vec::new();
+            for page in 1..=MAX_PAGES {
+                let res = client
+                    .get(site::RELEASES_API_URL)
+                    .query(&[("per_page", PER_PAGE), ("page", page)])
+                    .header("Accept", "application/vnd.github+json")
+                    .header("X-GitHub-Api-Version", "2022-11-28")
+                    .send()
+                    .await
+                    .and_then(reqwest::Response::error_for_status)
+                    .map_err(|e| e.to_string())?;
+                let body = res.text().await.map_err(|e| e.to_string())?;
+                if !add_page(&mut all, &body)? {
+                    break;
+                }
+            }
+            serde_json::to_string(&all).map_err(|e| e.to_string())
         })
     })
 }
@@ -473,6 +498,16 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
+
+    #[test]
+    fn a_full_page_asks_for_the_next_and_a_short_one_ends() {
+        let full = format!("[{}]", vec!["{}"; PER_PAGE].join(","));
+        let mut all = Vec::new();
+        assert_eq!(add_page(&mut all, &full), Ok(true));
+        assert_eq!(add_page(&mut all, r#"[{"tag_name":"api-v0.1.0"}]"#), Ok(false));
+        assert_eq!(all.len(), PER_PAGE + 1);
+        assert!(add_page(&mut all, r#"{"message":"rate limited"}"#).is_err());
+    }
 
     const SAMPLE: &str = r#"[
       {"tag_name": "api-v0.9.0", "draft": false, "prerelease": false,
